@@ -95,62 +95,65 @@ void ClipInspector::resized() {
     const int gap = clip_style::kGap;
 
     // Clip: column headings, the Clip row, the Loop row with PHASE under its third field.
-    beginSection(clipHeader_);
-    if (!clipHeader_.isCollapsed()) {
-        const int rowLabelW = 62;
-        const bool threeColumns = width >= 270;
-        const int columns = threeColumns ? 3 : 2;
-        const int fieldW = (width - rowLabelW - 4 * columns) / columns;
+    if (clipHeader_.isVisible()) {
+        beginSection(clipHeader_);
+        if (!clipHeader_.isCollapsed()) {
+            const int rowLabelW = 62;
+            const bool threeColumns = width >= 270;
+            const int columns = threeColumns ? 3 : 2;
+            const int fieldW = (width - rowLabelW - 4 * columns) / columns;
 
-        auto fieldCells = [&](juce::Rectangle<int> row) {
-            row.removeFromLeft(rowLabelW);
-            std::array<juce::Rectangle<int>, 3> cells{};  // the third stays empty when narrow
-            for (int i = 0; i < columns; ++i) {
-                row.removeFromLeft(4);
-                cells[static_cast<size_t>(i)] = row.removeFromLeft(fieldW);
-            }
-            return cells;
-        };
+            auto fieldCells = [&](juce::Rectangle<int> row) {
+                row.removeFromLeft(rowLabelW);
+                std::array<juce::Rectangle<int>, 3> cells{};  // the third stays empty when narrow
+                for (int i = 0; i < columns; ++i) {
+                    row.removeFromLeft(4);
+                    cells[static_cast<size_t>(i)] = row.removeFromLeft(fieldW);
+                }
+                return cells;
+            };
 
-        auto headings = fieldCells(addRow(kHeadingHeight));
-        startColumnLabel_.setBounds(headings[0]);
-        endColumnLabel_.setBounds(headings[1]);
-        lengthColumnLabel_.setBounds(headings[2]);
-        addSpace(2);
+            auto headings = fieldCells(addRow(kHeadingHeight));
+            startColumnLabel_.setBounds(headings[0]);
+            endColumnLabel_.setBounds(headings[1]);
+            lengthColumnLabel_.setBounds(headings[2]);
+            addSpace(2);
 
-        if (clipStartValue_->isVisible()) {
-            auto row = addRow(fieldH);
-            clipRowLabel_.setBounds(row.withWidth(rowLabelW));
-            auto cells = fieldCells(row);
-            clipStartValue_->setBounds(cells[0]);
-            clipEndValue_->setBounds(cells[1]);
-            clipLengthValue_->setBounds(cells[2]);
-            addSpace(gap);
-        }
-
-        auto row = addRow(fieldH);
-        auto label = row.withWidth(rowLabelW);
-        clipLoopSwitch_.setBounds(label.removeFromLeft(ToggleSwitch::kWidth));
-        label.removeFromLeft(6);
-        loopRowLabel_.setBounds(label);
-        auto cells = fieldCells(row);
-        clipLoopStartValue_->setBounds(cells[0]);
-        clipLoopEndValue_->setBounds(cells[1]);
-        clipLoopPhaseValue_->setBounds(cells[2]);
-        clipLoopPhaseLabel_.setBounds(fieldCells(addRow(kHeadingHeight + 2))[2].withTrimmedTop(2));
-
-        for (juce::Component* section : std::initializer_list<juce::Component*>{
-                 takesSection_.get(), chordProgressionSection_.get()}) {
-            const int h = section == takesSection_.get()
-                              ? takesSection_->getPreferredHeight()
-                              : chordProgressionSection_->getPreferredHeight();
-            if (section->isVisible() && h > 0) {
+            if (clipStartValue_->isVisible()) {
+                auto row = addRow(fieldH);
+                clipRowLabel_.setBounds(row.withWidth(rowLabelW));
+                auto cells = fieldCells(row);
+                clipStartValue_->setBounds(cells[0]);
+                clipEndValue_->setBounds(cells[1]);
+                clipLengthValue_->setBounds(cells[2]);
                 addSpace(gap);
-                section->setBounds(addRow(h));
+            }
+
+            auto row = addRow(fieldH);
+            auto label = row.withWidth(rowLabelW);
+            clipLoopSwitch_.setBounds(label.removeFromLeft(ToggleSwitch::kWidth));
+            label.removeFromLeft(6);
+            loopRowLabel_.setBounds(label);
+            auto cells = fieldCells(row);
+            clipLoopStartValue_->setBounds(cells[0]);
+            clipLoopEndValue_->setBounds(cells[1]);
+            clipLoopPhaseValue_->setBounds(cells[2]);
+            clipLoopPhaseLabel_.setBounds(
+                fieldCells(addRow(kHeadingHeight + 2))[2].withTrimmedTop(2));
+
+            for (juce::Component* section : std::initializer_list<juce::Component*>{
+                     takesSection_.get(), chordProgressionSection_.get()}) {
+                const int h = section == takesSection_.get()
+                                  ? takesSection_->getPreferredHeight()
+                                  : chordProgressionSection_->getPreferredHeight();
+                if (section->isVisible() && h > 0) {
+                    addSpace(gap);
+                    section->setBounds(addRow(h));
+                }
             }
         }
+        endSection(!clipHeader_.isCollapsed());
     }
-    endSection(!clipHeader_.isCollapsed());
 
     // Mix: Volume | Pan | Gain, then Reverse | Gain envelope.
     if (mixHeader_.isVisible()) {

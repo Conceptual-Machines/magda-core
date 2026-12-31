@@ -40,6 +40,7 @@ target_sources(magda_daw PRIVATE
     ArticulationSet.cpp
     ClipArticulations.cpp
     NamedDeviceStates.cpp
+    InspectorSections.cpp
     ExtensionLaneEdits.cpp
     AutomationStateCapture.cpp
     ClipStateCapture.cpp
@@ -147,6 +148,7 @@ target_sources(magda_daw PRIVATE
     ArticulationSet.hpp
     ClipArticulations.hpp
     NamedDeviceStates.hpp
+    InspectorSections.hpp
     StateSelectMessage.hpp
     ExtensionLaneEdits.hpp
     ClipBatchEdit.hpp

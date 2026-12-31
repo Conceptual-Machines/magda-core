@@ -8,6 +8,7 @@
 #include "core/DeviceCatalogMetadata.hpp"
 #include "core/RackInfo.hpp"
 #include "core/SelectionManager.hpp"
+#include "core/StringTable.hpp"
 #include "core/TrackManager.hpp"
 
 namespace magda::daw::ui {
@@ -48,6 +49,11 @@ DeviceInspector::DeviceInspector() {
         repaint();
     };
     addChildComponent(modulation_);
+
+    sectionMenu_ =
+        std::make_unique<InspectorSectionMenu>(*this, InspectorSectionMenu::Inspector::Device,
+                                               std::vector<const juce::Component*>{&modulation_});
+    sectionMenu_->onSectionsChanged = [this] { updateFromSelectedChainNode(); };
 }
 
 DeviceInspector::~DeviceInspector() {
@@ -147,7 +153,8 @@ void DeviceInspector::paint(juce::Graphics& g) {
         // Same face and colour as the clip and track inspectors' section headings.
         g.setFont(kickerFont());
         g.setColour(ActiveTheme::getColour(ActiveTheme::TEXT_SECONDARY));
-        g.drawText("ABOUT", aboutLabelBounds_, juce::Justification::centredLeft, false);
+        g.drawText(tr("inspector.about").toUpperCase(), aboutLabelBounds_,
+                   juce::Justification::centredLeft, false);
     }
 }
 
@@ -181,7 +188,8 @@ void DeviceInspector::resized() {
         take(8);
         modulation_.setBounds(take(modulation_.getPreferredHeight()).reduced(kPad, 0));
         take(8);
-        modulationRuleY_ = y;
+        if (descriptionValue_.isVisible())
+            modulationRuleY_ = y;
         take(1);
     }
 
@@ -267,7 +275,9 @@ void DeviceInspector::updateFromSelectedChainNode() {
 
     descriptionValue_.setStyledText(description);
     descriptionValue_.setTooltip(stripStyleTags(description));
-    descriptionValue_.setVisible(description.isNotEmpty());
+    using magda::inspector_sections::Section;
+    descriptionValue_.setVisible(description.isNotEmpty() &&
+                                 magda::inspector_sections::isShown(Section::DeviceAbout));
     modulation_.setOwner(selectedChainNode_);
 
     resized();

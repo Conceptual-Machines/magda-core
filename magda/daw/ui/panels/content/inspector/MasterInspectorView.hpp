@@ -89,7 +89,7 @@ class MasterInspectorView : public juce::Component, private juce::Timer {
     magda::MonitorCorrectionButton correctionButton_{
         magda::MonitorCorrectionButton::WithoutDevice::Add};
 
-    CollapsibleSectionHeader outputHeader_{"Output", "master.output"};
+    CollapsibleSectionHeader outputHeader_{tr("inspector.output"), "master.output"};
     juce::Label volumeCaption_;
     std::unique_ptr<magda::DraggableValueLabel> volume_;
     magda::LevelMeter meter_;
@@ -107,7 +107,8 @@ class MasterInspectorView : public juce::Component, private juce::Timer {
     juce::Viewport fxViewport_;
     magda::MiniChainList fxList_;
 
-    CollapsibleSectionHeader latencyHeader_{"Latency", "master.latency", /*startCollapsed=*/true};
+    CollapsibleSectionHeader latencyHeader_{tr("inspector.latency"), "master.latency",
+                                            /*startCollapsed=*/true};
     double totalMs_ = 0.0;
     int totalSamples_ = 0;
     double sampleRate_ = 0.0;
@@ -120,7 +121,8 @@ class MasterInspectorView : public juce::Component, private juce::Timer {
     juce::Rectangle<int> contributorsArea_;
     std::vector<int> separatorYs_;
 
-    ModulationSection modulation_;
+    ModulationSection modulation_{magda::inspector_sections::Section::MasterMods,
+                                  magda::inspector_sections::Section::MasterMacros};
     int preferredHeight_ = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(MasterInspectorView)

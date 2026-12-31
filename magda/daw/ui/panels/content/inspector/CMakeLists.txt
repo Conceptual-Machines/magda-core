@@ -7,6 +7,7 @@ target_sources(magda_daw_app PRIVATE
     AutomationPointInspector.cpp
     DeviceInspector.cpp
     InspectorFactory.cpp
+    InspectorSectionMenu.cpp
     InspectorContainer.cpp
     ModulationSection.cpp
     ArticulationsSection.hpp
@@ -17,6 +18,7 @@ target_sources(magda_daw_app PRIVATE
     AutomationPointInspector.hpp
     DeviceInspector.hpp
     InspectorFactory.hpp
+    InspectorSectionMenu.hpp
     InspectorContainer.hpp
     ModulationSection.hpp
 )

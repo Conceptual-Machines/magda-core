@@ -9,6 +9,7 @@
 #include <memory>
 
 #include "core/ChainNodePath.hpp"
+#include "core/InspectorSections.hpp"
 #include "core/SelectionManager.hpp"
 #include "ui/components/common/CollapsibleSectionHeader.hpp"
 
@@ -28,7 +29,9 @@ class MacroEditorPanel;
  */
 class ModulationSection : public juce::Component {
   public:
-    ModulationSection();
+    /// @p modsSection and @p macrosSection: the host inspector's own, which the user can hide.
+    ModulationSection(magda::inspector_sections::Section modsSection,
+                      magda::inspector_sections::Section macrosSection);
     ~ModulationSection() override;
 
     /// A device, rack or track-level path; anything without mods or macros shows nothing.
@@ -55,6 +58,8 @@ class ModulationSection : public juce::Component {
     void resized() override;
 
   private:
+    const magda::inspector_sections::Section modsSection_;
+    const magda::inspector_sections::Section macrosSection_;
     magda::ChainNodePath owner_;
     bool showsMods_ = false;
     bool showsMacros_ = false;

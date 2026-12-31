@@ -11,6 +11,7 @@
 #include "../../common/SvgButton.hpp"
 #include "../../common/TextSlider.hpp"
 #include "BaseInspector.hpp"
+#include "InspectorSectionMenu.hpp"
 #include "clip/sections/ChordProgressionSection.hpp"
 #include "clip/sections/ClipFadesSection.hpp"
 #include "clip/sections/ClipLabelsSection.hpp"
@@ -123,7 +124,7 @@ class ClipInspector : public BaseInspector,
     juce::String sublineFor(const magda::ClipInfo& clip) const;
 
     // ---- Clip: position and loop -----------------------------------------
-    CollapsibleSectionHeader clipHeader_{"Clip", "clipInspector.clip"};
+    CollapsibleSectionHeader clipHeader_{tr("inspector.clip"), "clipInspector.clip"};
     juce::Label startColumnLabel_, endColumnLabel_, lengthColumnLabel_;
     juce::Label clipRowLabel_;
     std::unique_ptr<magda::BarsBeatsTicksLabel> clipStartValue_;
@@ -140,7 +141,7 @@ class ClipInspector : public BaseInspector,
     std::unique_ptr<ChordProgressionSection> chordProgressionSection_;
 
     // ---- Mix (audio) -----------------------------------------------------
-    CollapsibleSectionHeader mixHeader_{"Mix", "clipInspector.mix"};
+    CollapsibleSectionHeader mixHeader_{tr("inspector.mix"), "clipInspector.mix"};
     juce::Label volumeLabel_, panLabel_, gainLabel_;
     std::unique_ptr<magda::DraggableValueLabel> clipVolumeValue_;
     std::unique_ptr<magda::DraggableValueLabel> clipPanValue_;
@@ -149,7 +150,7 @@ class ClipInspector : public BaseInspector,
     juce::TextButton gainEnvelopeToggle_;  // shows the clip's gain envelope (#3064)
 
     // ---- Warp & pitch (audio) --------------------------------------------
-    CollapsibleSectionHeader warpHeader_{"Warp & Pitch", "clipInspector.warp"};
+    CollapsibleSectionHeader warpHeader_{tr("inspector.warp"), "clipInspector.warp"};
     ToggleSwitch clipWarpSwitch_;
     SegmentStrip playbackModeStrip_;  // Beat | Free: the clip's PlaybackIntent
     juce::ComboBox stretchModeCombo_;
@@ -178,7 +179,7 @@ class ClipInspector : public BaseInspector,
     bool araNoteInMix_ = false;
 
     // ---- Pitch (MIDI) ----------------------------------------------------
-    CollapsibleSectionHeader midiPitchHeader_{"Pitch", "clipInspector.midiPitch"};
+    CollapsibleSectionHeader midiPitchHeader_{tr("inspector.pitch"), "clipInspector.midiPitch"};
     juce::Label midiTransposeLabel_;
     std::array<juce::TextButton, 4> midiTransposeButtons_;  // -12, -1, +1, +12
     juce::Label midiTransposeHint_;
@@ -194,7 +195,7 @@ class ClipInspector : public BaseInspector,
     void initTimeBendSection();
 
     // ---- Launch (session) ------------------------------------------------
-    CollapsibleSectionHeader launchHeader_{"Launch", "clipInspector.launch"};
+    CollapsibleSectionHeader launchHeader_{tr("inspector.launch"), "clipInspector.launch"};
     juce::Label launchQuantizeLabel_;
     juce::ComboBox launchQuantizeCombo_;
     juce::Label followActionLabel_;
@@ -247,6 +248,8 @@ class ClipInspector : public BaseInspector,
     void computeClipRange();
     void refreshClipRangeDisplay();
     void applyPitchDelta(double semitones);
+
+    std::unique_ptr<InspectorSectionMenu> sectionMenu_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ClipInspector)
 };

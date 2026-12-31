@@ -42,7 +42,7 @@ class ClipLabelsSection : public juce::Component {
     class Row;
 
     magda::ClipId clipId_ = magda::INVALID_CLIP_ID;
-    CollapsibleSectionHeader header_{"Labels", "clipLabels"};
+    CollapsibleSectionHeader header_{tr("inspector.labels"), "clipLabels"};
     juce::Label emptyHint_;
     std::vector<std::unique_ptr<Row>> rows_;
     std::vector<magda::LabelRegion> shown_;

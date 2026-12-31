@@ -106,9 +106,38 @@ class ClipInspectorJuceTest final : public juce::UnitTest {
         magda::test::runWithCleanJuceState(
             [this] { testSelectingInterpretationLoopLeavesRegionAlone(); });
         magda::test::runWithCleanJuceState([this] { testSessionMidiClipRowIsItsContentSpan(); });
+        magda::test::runWithCleanJuceState([this] { testHiddenSectionLeavesNoGap(); });
     }
 
   private:
+    void testHiddenSectionLeavesNoGap() {
+        beginTest("A hidden section leaves no gap or rule (#3890)");
+        namespace sections = magda::inspector_sections;
+        sections::showAll(sections::Inspector::Clip);
+
+        const auto seed = makeInspectorAudioClip();
+        ClipManager::getInstance().restoreClip(seed);
+        ClipInspector inspector;
+        inspector.setBounds(0, 0, 360, 640);
+        inspector.setSelectedClip(seed.id);
+        const int mixY = inspector.mixHeader_.getY();
+        const auto rules = inspector.clipPropsContainer_.separatorYPositions.size();
+        expect(inspector.mixHeader_.isVisible() && inspector.warpHeader_.getY() > mixY);
+
+        sections::setShown(sections::Section::ClipMix, false);
+        expect(!inspector.mixHeader_.isVisible() && !inspector.clipVolumeValue_->isVisible());
+        expectEquals(inspector.warpHeader_.getY(), mixY);
+        expectEquals(inspector.clipPropsContainer_.separatorYPositions.size(), rules - 1);
+
+        for (const auto section : sections::sectionsOf(sections::Inspector::Clip))
+            sections::setShown(section, false);
+        expectEquals(inspector.clipPropsContainer_.getHeight(), 0);
+
+        sections::showAll(sections::Inspector::Clip);
+        expectEquals(inspector.mixHeader_.getY(), mixY);
+        ClipManager::getInstance().clearAllClips();
+    }
+
     void testFullRefreshTracksSourceBeatEdits() {
         beginTest("Loop end follows source Beats after full inspector refresh");
 

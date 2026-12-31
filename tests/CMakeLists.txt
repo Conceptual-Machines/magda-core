@@ -54,6 +54,8 @@ set(TEST_SOURCES
     extensions/test_midi_event_generators.cpp
     extensions/test_drawer_lanes.cpp
     extensions/test_articulations.cpp
+    # The inspector sections the user hides, kept in the preferences (#3890)
+    ui/test_inspector_sections.cpp
     # An extension's device faceplates (#3535)
     ui/test_device_faceplate_registry.cpp
     ui/test_registered_presentation.cpp
@@ -1243,6 +1245,7 @@ target_sources(magda_juce_tests PRIVATE
     ../magda/daw/ui/components/chain/layout/DeviceShellPainter.cpp
     ../magda/daw/ui/dialogs/ParameterConfigDialog.cpp
     ../magda/daw/ui/dialogs/ArticulationSetDialog.cpp
+    ../magda/daw/ui/panels/content/inspector/InspectorSectionMenu.cpp
     ../magda/daw/ui/panels/content/inspector/clip/ClipInspectorInit.cpp
     ../magda/daw/ui/panels/content/inspector/clip/ClipInspectorSections.cpp
     ../magda/daw/ui/panels/content/inspector/clip/ClipInspectorLifecycle.cpp

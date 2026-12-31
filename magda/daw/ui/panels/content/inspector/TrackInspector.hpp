@@ -18,6 +18,7 @@
 #include "../../mixer/RoutingSelector.hpp"
 #include "ArticulationsSection.hpp"
 #include "BaseInspector.hpp"
+#include "InspectorSectionMenu.hpp"
 #include "MasterInspectorView.hpp"
 #include "ModulationSection.hpp"
 #include "audio/MidiBridge.hpp"
@@ -168,7 +169,8 @@ class TrackInspector : public BaseInspector,
     bool controlsShown_ = false;
 
     // The track's own mods and macros; the master's live in masterView_.
-    ModulationSection modulation_;
+    ModulationSection modulation_{magda::inspector_sections::Section::TrackMods,
+                                  magda::inspector_sections::Section::TrackMacros};
     ModulationSection& activeModulation() {
         return masterView_.isVisible() ? masterView_.modulation() : modulation_;
     }
@@ -253,6 +255,8 @@ class TrackInspector : public BaseInspector,
     // MIDI device change detection
     size_t lastMidiInputCount_ = 0;
     size_t lastMidiOutputCount_ = 0;
+
+    std::unique_ptr<InspectorSectionMenu> sectionMenu_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(TrackInspector)
 };

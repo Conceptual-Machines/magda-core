@@ -154,8 +154,11 @@ int sectionHeight(bool open, bool editorOpen) {
 
 }  // namespace
 
-ModulationSection::ModulationSection()
-    : modsHeader_(tr("inspector.mods"), "inspector.mods", /*startCollapsed=*/true),
+ModulationSection::ModulationSection(magda::inspector_sections::Section modsSection,
+                                     magda::inspector_sections::Section macrosSection)
+    : modsSection_(modsSection),
+      macrosSection_(macrosSection),
+      modsHeader_(tr("inspector.mods"), "inspector.mods", /*startCollapsed=*/true),
       macrosHeader_(tr("inspector.macros"), "inspector.macros", /*startCollapsed=*/true),
       modsPanel_(std::make_unique<ModsPanelComponent>()),
       modEditor_(std::make_unique<ModulatorEditorPanel>()),
@@ -355,8 +358,9 @@ void ModulationSection::setOwner(const magda::ChainNodePath& owner) {
 
 void ModulationSection::refresh() {
     const auto [offersMods, offersMacros] = offeredModulation(owner_);
-    const auto* mods = offersMods ? rawMods(owner_) : nullptr;
-    const auto* macros = offersMacros ? rawMacros(owner_) : nullptr;
+    using magda::inspector_sections::isShown;
+    const auto* mods = offersMods && isShown(modsSection_) ? rawMods(owner_) : nullptr;
+    const auto* macros = offersMacros && isShown(macrosSection_) ? rawMacros(owner_) : nullptr;
     showsMods_ = mods != nullptr;
     showsMacros_ = macros != nullptr;
 
@@ -385,7 +389,8 @@ void ModulationSection::refresh() {
         macroPanel_->setParentPath(owner_);
         macroPanel_->setAvailableDevices(devices);
         macroPanel_->setDeviceParamNames(params);
-        macroPanel_->setAvailableModifiers(enabledModifiers(mods));
+        macroPanel_->setAvailableModifiers(
+            enabledModifiers(offersMods ? rawMods(owner_) : nullptr));
         macroPanel_->setMacros(*macros);
         macroPanel_->setSelectedMacroIndex(openMacroIndex_);
         updateMacroEditor();
