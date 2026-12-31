@@ -20,10 +20,12 @@ namespace magda {
 namespace {
 
 constexpr int kInset = 3;
-/// How close to the line between two blocks, in pixels, a press grabs it.
+/// How close to a block's edge, in pixels, a press grabs it.
 constexpr int kEdgeGrabPixels = 4;
 constexpr int kNoteMarkHeight = 4;
 constexpr double kSameBeat = 1.0e-6;
+/// The shortest block an edge dragged off the grid leaves.
+constexpr double kShortestBeats = 1.0 / 64.0;
 
 }  // namespace
 
@@ -99,13 +101,18 @@ std::vector<ArticulationLaneComponent::Block> ArticulationLaneComponent::blocks(
     const auto lane = shown->extensionLanes.find(articulations::kLaneId);
     if (lane == shown->extensionLanes.end())
         return all;
-    for (const auto& event : lane->second) {
-        const bool moving = move_ && std::abs(event.beatPosition - move_->from) <= kSameBeat;
+    const auto range = content();
+    auto events = lane->second;
+    if (move_ && move_->edge.isEnd)
+        events =
+            articulations::ended(std::move(events), move_->edge.block.start, move_->to, range.end);
+    for (const auto& event : events) {
+        const bool moving = move_ && !move_->edge.isEnd &&
+                            std::abs(event.beatPosition - move_->edge.block.start) <= kSameBeat;
         all.push_back(
             {.start = moving ? move_->to : event.beatPosition, .name = event.value.toString()});
     }
     std::ranges::stable_sort(all, {}, &Block::start);
-    const auto range = content();
     for (size_t i = 0; i < all.size(); ++i)
         all[i].end = i + 1 < all.size() ? all[i + 1].start : std::max(all[i].start, range.end);
     return all;
@@ -114,15 +121,33 @@ std::vector<ArticulationLaneComponent::Block> ArticulationLaneComponent::blocks(
 std::optional<ArticulationLaneComponent::Block> ArticulationLaneComponent::blockAt(
     double beat) const {
     for (const auto& block : blocks())
-        if (beat >= block.start && beat < block.end)
+        if (block.name.isNotEmpty() && beat >= block.start && beat < block.end)
             return block;
     return std::nullopt;
 }
 
-std::optional<ArticulationLaneComponent::Block> ArticulationLaneComponent::boundaryAt(int x) const {
-    for (const auto& block : blocks())
-        if (std::abs(xFor(block.start) - x) <= kEdgeGrabPixels)
-            return block;
+std::optional<ArticulationLaneComponent::Edge> ArticulationLaneComponent::edgeAt(int x) const {
+    const auto under = [&](double beat) { return std::abs(xFor(beat) - x) <= kEdgeGrabPixels; };
+    const auto range = content();
+    const auto all = blocks();
+    for (size_t i = 0; i < all.size(); ++i) {
+        // Between its neighbours, so a drag never reorders the articulations.
+        const auto& block = all[i];
+        if (block.name.isEmpty())
+            continue;
+        if (under(block.start)) {
+            const double low = i > 0 ? std::max(range.start, all[i - 1].start) : range.start;
+            return Edge{block, false, {low, std::max(low, block.end)}};
+        }
+        if (block.start >= range.end)
+            continue;
+        const double end = std::min(block.end, range.end);
+        const bool gapFollows = i + 1 < all.size() && all[i + 1].name.isEmpty();
+        if (under(end) && (gapFollows || end >= range.end - kSameBeat)) {
+            const double high = gapFollows ? std::min(all[i + 1].end, range.end) : range.end;
+            return Edge{block, true, {block.start, std::max(end, high)}};
+        }
+    }
     return std::nullopt;
 }
 
@@ -181,8 +206,9 @@ void ArticulationLaneComponent::paint(juce::Graphics& g) {
                    getLocalBounds().reduced(8, 0), juce::Justification::centredLeft, true);
     }
     for (const auto& block : all)
-        paintBlock(g, block, shown->colour,
-                   std::ranges::contains(choices, block.name, &articulations::Choice::name));
+        if (block.name.isNotEmpty())
+            paintBlock(g, block, shown->colour,
+                       std::ranges::contains(choices, block.name, &articulations::Choice::name));
 
     if (choosing_) {
         const auto area = juce::Rectangle<int>::leftTopRightBottom(
@@ -260,20 +286,21 @@ juce::String ArticulationLaneComponent::getTooltip() {
                 own.isNotEmpty() && beat >= note.startBeat &&
                 beat < note.startBeat + note.lengthBeats)
                 return "This note plays " + own + ", whatever the lane says.";
-    if (boundaryAt(at.x))
-        return "Drag to move where this articulation starts.";
+    if (const auto edge = edgeAt(at.x))
+        return edge->isEnd ? "Drag to move where this articulation ends."
+                           : "Drag to move where this articulation starts.";
     if (const auto block = blockAt(beat)) {
         const auto choices = articulations::choicesFor(*owner);
         if (!std::ranges::contains(choices, block->name, &articulations::Choice::name))
             return block->name + " is not one of this track's articulations, so it does nothing.";
         return "Click to change or remove " + block->name + ". Drag to choose for some beats.";
     }
-    return "Click or drag to choose an articulation. It lasts until the next one.";
+    return "Click or drag to choose an articulation. It lasts until the next one or its own end.";
 }
 
 void ArticulationLaneComponent::mouseMove(const juce::MouseEvent& e) {
-    setMouseCursor(canEdit() && boundaryAt(e.x) ? juce::MouseCursor::LeftRightResizeCursor
-                                                : juce::MouseCursor::NormalCursor);
+    setMouseCursor(canEdit() && edgeAt(e.x) ? juce::MouseCursor::LeftRightResizeCursor
+                                            : juce::MouseCursor::NormalCursor);
 }
 
 void ArticulationLaneComponent::mouseDown(const juce::MouseEvent& e) {
@@ -284,14 +311,10 @@ void ArticulationLaneComponent::mouseDown(const juce::MouseEvent& e) {
     if (!canEdit())
         return;
 
-    if (const auto edge = boundaryAt(e.x); edge && !e.mods.isPopupMenu()) {
-        // Between its neighbours, so a drag never reorders the articulations.
-        double low = content().start;
-        for (const auto& block : blocks())
-            if (block.start < edge->start - kSameBeat)
-                low = std::max(low, block.start);
-        selected_ = edge->start;
-        move_ = Move{edge->start, {low, std::max(low, edge->end)}, edge->start};
+    if (const auto edge = edgeAt(e.x); edge && !e.mods.isPopupMenu()) {
+        selected_ = edge->block.start;
+        move_ =
+            Move{*edge, edge->isEnd ? std::min(edge->block.end, content().end) : edge->block.start};
     } else {
         const auto block = blockAt(pressBeat_);
         selected_ = block ? std::optional<double>(block->start) : std::nullopt;
@@ -306,9 +329,16 @@ void ArticulationLaneComponent::mouseDrag(const juce::MouseEvent& e) {
     const double beat = view_.beatAtX(e.x);
 
     if (move_) {
-        move_->to =
-            std::clamp(free ? beat : snapped(beat, false), move_->limits.start, move_->limits.end);
-        selected_ = move_->to;
+        const auto& [block, isEnd, limits] = move_->edge;
+        // The block keeps some length, so dragging an edge onto the other never removes it.
+        const double shortest = free ? kShortestBeats : view_.gridBeats;
+        const double low =
+            isEnd ? std::min({limits.start + shortest, block.end, limits.end}) : limits.start;
+        const double high =
+            isEnd ? limits.end : std::max({limits.end - shortest, block.start, low});
+        move_->to = std::clamp(free ? beat : snapped(beat, false), low, high);
+        if (!isEnd)
+            selected_ = move_->to;
         repaint();
         return;
     }
@@ -328,8 +358,13 @@ void ArticulationLaneComponent::mouseUp(const juce::MouseEvent& e) {
         return;
 
     if (const auto moved = std::exchange(move_, std::nullopt)) {
-        if (std::abs(moved->to - moved->from) > kSameBeat)
-            articulations::moveEvent(view_.clipId, moved->from, moved->to);
+        const auto& block = moved->edge.block;
+        if (moved->edge.isEnd) {
+            if (std::abs(moved->to - std::min(block.end, content().end)) > kSameBeat)
+                articulations::moveEnd(view_.clipId, block.start, moved->to);
+        } else if (std::abs(moved->to - block.start) > kSameBeat) {
+            articulations::moveEvent(view_.clipId, block.start, moved->to);
+        }
         repaint();
         return;
     }
@@ -357,11 +392,19 @@ void ArticulationLaneComponent::mouseUp(const juce::MouseEvent& e) {
         showMenu({block->start, block->end}, block);
         return;
     }
-    // Before the first block, up to it; with no block, to the clip's end.
-    const auto all = blocks();
-    const double from =
-        std::max(range.start, e.mods.isAltDown() ? pressBeat_ : snapped(pressBeat_, true));
-    choosing_ = Range{from, all.empty() ? range.end : all.front().start};
+    // From the press to the next block, or to the clip's end.
+    auto space = range;
+    for (const auto& block : blocks()) {
+        if (block.name.isEmpty())
+            continue;
+        if (block.start > pressBeat_)
+            space.end = std::min(space.end, block.start);
+        else
+            space.start = std::max(space.start, block.end);
+    }
+    choosing_ =
+        Range{std::max(space.start, e.mods.isAltDown() ? pressBeat_ : snapped(pressBeat_, true)),
+              space.end};
     showMenu(*choosing_, std::nullopt);
     repaint();
 }

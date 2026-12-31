@@ -18,9 +18,9 @@ namespace magda {
 /**
  * @brief The MIDI editor lane where a clip's articulations are chosen by name (#3885).
  *
- * Each articulation is a block that lasts until the next one. Dragging over beats picks one for
- * them, a click on a block changes it, dragging the line between two blocks moves it, and Delete
- * removes the selected one. Notes with an articulation of their own are marked at the bottom.
+ * Each articulation is a block that lasts until the next one or its own end. Dragging over beats
+ * picks one for them, a click on a block changes it, dragging an edge moves it, and Delete removes
+ * the selected one. Notes with an articulation of their own are marked at the bottom.
  */
 class ArticulationLaneComponent : public DrawerLaneComponent,
                                   public juce::TooltipClient,
@@ -47,7 +47,7 @@ class ArticulationLaneComponent : public DrawerLaneComponent,
     bool keyPressed(const juce::KeyPress& key) override;
 
   private:
-    /// Content beats [start, end) held at one articulation.
+    /// Content beats [start, end) held at one articulation, or at none when it has no name.
     struct Block {
         double start = 0.0;
         double end = 0.0;
@@ -56,6 +56,13 @@ class ArticulationLaneComponent : public DrawerLaneComponent,
     struct Range {
         double start = 0.0;
         double end = 0.0;
+    };
+    /// A block's edge that a drag can move.
+    struct Edge {
+        Block block;
+        bool isEnd = false;
+        /// Where the edge may go.
+        Range limits;
     };
 
     void tracksChanged() override {}
@@ -69,8 +76,8 @@ class ArticulationLaneComponent : public DrawerLaneComponent,
     Range content() const;
     std::vector<Block> blocks() const;
     std::optional<Block> blockAt(double beat) const;
-    /// The block whose start is the line under @p x.
-    std::optional<Block> boundaryAt(int x) const;
+    /** @brief The edge under @p x: a block's start, or its end where no other block starts. */
+    std::optional<Edge> edgeAt(int x) const;
     double snapped(double beat, bool down) const;
     int xFor(double beat) const;
 
@@ -88,10 +95,9 @@ class ArticulationLaneComponent : public DrawerLaneComponent,
     /// The beats a drag, or the menu it opened, is choosing for.
     std::optional<Range> choosing_;
     double pressBeat_ = 0.0;
-    /// A block being moved: where it starts, where it may go and where it is drawn.
+    /// An edge being dragged, and where it is drawn.
     struct Move {
-        double from = 0.0;
-        Range limits;
+        Edge edge;
         double to = 0.0;
     };
     std::optional<Move> move_;

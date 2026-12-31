@@ -132,9 +132,22 @@ std::vector<Instant> instantsOf(const ClipInfo& clip) {
     return merged;
 }
 
-/// In beat order, without events that repeat the one before.
+/// An event that holds nothing: the articulation before it ends there.
+bool isEnd(const ExtensionLaneEvent& event) {
+    return event.value.toString().isEmpty();
+}
+
+/** @brief In beat order, one event per beat, without those that change nothing. */
 std::vector<ExtensionLaneEvent> tidied(std::vector<ExtensionLaneEvent> events) {
     std::ranges::stable_sort(events, {}, &ExtensionLaneEvent::beatPosition);
+    std::vector<ExtensionLaneEvent> kept;
+    for (auto& event : events) {
+        if (!kept.empty() && event.beatPosition - kept.back().beatPosition <= kSameBeat)
+            kept.pop_back();
+        kept.push_back(std::move(event));
+    }
+    events = std::move(kept);
+    events.erase(events.begin(), std::ranges::find_if_not(events, isEnd));
     const auto [first, last] = std::ranges::unique(events, {}, &ExtensionLaneEvent::value);
     events.erase(first, last);
     return events;
@@ -255,11 +268,17 @@ std::vector<GeneratedMidiEvent> playbackEvents(const ClipInfo& clip, const Track
     };
 
     std::vector<GeneratedMidiEvent> events;
+    std::vector<double> laneEnds;
     juce::String laneName;
     juce::String current;
     for (const auto& at : instantsOf(clip)) {
-        if (at.lane && known(at.laneName) != nullptr)
+        if (at.lane && at.laneName.isEmpty()) {
+            laneEnds.push_back(at.beat);
+            laneName.clear();
+            current.clear();
+        } else if (at.lane && known(at.laneName) != nullptr) {
             laneName = at.laneName;
+        }
         if (at.entry)
             current.clear();
         const auto& wanted = at.note && known(at.ownName) != nullptr ? at.ownName : laneName;
@@ -273,16 +292,22 @@ std::vector<GeneratedMidiEvent> playbackEvents(const ClipInfo& clip, const Track
         events.back().beat = at.beat;
     }
 
-    // A key is held until the next switch: a locate then strikes it again, and an instrument
-    // whose keys only work while held stays on the articulation.
+    // A key is held until the next switch or the lane's end: a locate then strikes it again, and an
+    // instrument whose keys only work while held stays on the articulation.
     const double first = std::ranges::min(entriesOf(clip));
     std::erase_if(events, [&](const auto& event) { return event.beat < first - kSameBeat; });
     const double contentEnd = ClipOperations::getMidiVisibleRange(clip).endBeat();
-    for (std::size_t i = 0; i < events.size(); ++i)
-        if ((events[i].status & 0xf0) == 0x90)
-            events[i].lengthBeats = (i + 1 < events.size() ? events[i + 1].beat
-                                                           : std::max(contentEnd, events[i].beat)) -
-                                    events[i].beat;
+    for (std::size_t i = 0; i < events.size(); ++i) {
+        auto& event = events[i];
+        if ((event.status & 0xf0) != 0x90)
+            continue;
+        double release =
+            i + 1 < events.size() ? events[i + 1].beat : std::max(contentEnd, event.beat);
+        if (const auto laneEnd = std::ranges::upper_bound(laneEnds, event.beat + kSameBeat);
+            laneEnd != laneEnds.end())
+            release = std::min(release, *laneEnd);
+        event.lengthBeats = release - event.beat;
+    }
     return events;
 }
 
@@ -290,7 +315,7 @@ std::vector<ExtensionLaneEvent> painted(std::vector<ExtensionLaneEvent> events, 
                                         double to, const juce::String& name, double end) {
     const bool goesOn = to < end - kSameBeat;
     std::ranges::stable_sort(events, {}, &ExtensionLaneEvent::beatPosition);
-    juce::String after;
+    std::optional<juce::String> after;
     for (const auto& event : events)
         if (event.beatPosition <= to + kSameBeat)
             after = event.value.toString();
@@ -300,8 +325,22 @@ std::vector<ExtensionLaneEvent> painted(std::vector<ExtensionLaneEvent> events, 
                event.beatPosition <= (goesOn ? to + kSameBeat : to - kSameBeat);
     });
     events.push_back({from, juce::var(name)});
-    if (goesOn && after.isNotEmpty())
-        events.push_back({to, juce::var(after)});
+    if (goesOn && after)
+        events.push_back({to, juce::var(*after)});
+    return tidied(std::move(events));
+}
+
+std::vector<ExtensionLaneEvent> ended(std::vector<ExtensionLaneEvent> events, double start,
+                                      double to, double end) {
+    std::ranges::stable_sort(events, {}, &ExtensionLaneEvent::beatPosition);
+    auto next = std::ranges::find_if(events, [&](const ExtensionLaneEvent& event) {
+        return event.beatPosition > start + kSameBeat;
+    });
+    if (next != events.end() && isEnd(*next) && next->beatPosition < end - kSameBeat)
+        next = events.erase(next);
+    // Ahead of the next one, which wins when the two meet.
+    if (to < end - kSameBeat)
+        events.insert(next, {to, juce::var(juce::String())});
     return tidied(std::move(events));
 }
 
@@ -334,6 +373,21 @@ bool moveEvent(ClipId clipId, double from, std::optional<double> to) {
         events.erase(moved);
     return extension_lanes::setEvents(clipId, kLaneId, tidied(std::move(events)),
                                       to ? "Move Articulation" : "Remove Articulation");
+}
+
+bool moveEnd(ClipId clipId, double start, double to) {
+    const auto* clip = ClipManager::getInstance().getClip(clipId);
+    const auto* lane = clip != nullptr ? laneOf(*clip) : nullptr;
+    if (lane == nullptr || to <= start + kSameBeat)
+        return false;
+    const bool there = std::ranges::any_of(*lane, [&](const ExtensionLaneEvent& event) {
+        return !isEnd(event) && std::abs(event.beatPosition - start) <= kSameBeat;
+    });
+    return there &&
+           extension_lanes::setEvents(
+               clipId, kLaneId,
+               ended(*lane, start, to, ClipOperations::getMidiVisibleRange(*clip).endBeat()),
+               "Resize Articulation");
 }
 
 bool setNotes(ClipId clipId, const std::vector<EventId>& noteIds, const juce::String& name) {
