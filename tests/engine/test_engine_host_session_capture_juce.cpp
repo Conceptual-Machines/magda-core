@@ -13,7 +13,12 @@
 
 #include "JuceTestStateGuard.hpp"
 #include "magda/daw/audio/analysis/TrackMeasurementTap.hpp"
+#include "magda/daw/audio/plugins/MagdaSamplerPlugin.hpp"
+#include "magda/daw/audio/sampling/SamplerArticulations.hpp"
+#include "magda/daw/audio/sampling/SamplerModelEdits.hpp"
+#include "magda/daw/core/ClipArticulations.hpp"
 #include "magda/daw/core/ClipManager.hpp"
+#include "magda/daw/core/DeviceState.hpp"
 #include "magda/daw/core/TrackManager.hpp"
 #include "magda/daw/engine/AudioEngine.hpp"
 #include "magda/daw/engine/host/EngineHost.hpp"
@@ -163,6 +168,7 @@ class EngineHostSessionCaptureTest final : public juce::UnitTest {
         magda::test::runWithCleanJuceState([this] { projectBoundaryForgetsOldSources(); });
         magda::test::runWithCleanJuceState([this] { masterCaptureWritesCallbackOutput(); });
         magda::test::runWithCleanJuceState([this] { trackTapKeepsTheRingsPasses(); });
+        magda::test::runWithCleanJuceState([this] { saveReadsTheArticulationPlayed(); });
     }
 
   private:
@@ -227,6 +233,77 @@ class EngineHostSessionCaptureTest final : public juce::UnitTest {
             if (const auto* clip = clips.getClip(id))
                 result.push_back(*clip);
         return result;
+    }
+
+    /// A track whose sampler plays @p wav as Sustain on key 24, where it starts, and Staccato on
+    /// key 25, chosen by the articulation lane.
+    static magda::ChainNodePath articulatedSampler(const juce::File& wav) {
+        using Sampler = magda::daw::audio::MagdaSamplerPlugin;
+        auto& tracks = magda::TrackManager::getInstance();
+        const auto track = tracks.createTrack("Strings", magda::TrackType::Media);
+        magda::DeviceInfo device;
+        device.name = "Sampler";
+        device.pluginId = Sampler::xmlTypeName;
+        device.format = magda::PluginFormat::Internal;
+        device.deviceType = magda::DeviceType::Instrument;
+        device.isInstrument = true;
+        device.canReceiveMidi = true;
+        const Sampler metadata;
+        for (auto info : metadata.parameters()) {
+            info.currentValue = info.defaultValue;
+            device.parameters.push_back(info);
+        }
+        const auto path =
+            magda::ChainNodePath::topLevelDevice(track, tracks.addDeviceToTrack(track, device));
+
+        const auto sfz = wav.withFileExtension(".sfz");
+        sfz.replaceWithText("<global> sample=" + wav.getFileName() +
+                            " <region> sw_last=24 sw_label=Sustain"
+                            " <region> sw_last=25 sw_label=Staccato\n");
+        magda::sampler_articulations::publish();
+        magda::sampler_edits::importInstrument(path, sfz);
+        sfz.deleteFile();
+        tracks.setTrackArticulations(track, {}, path.topLevelDeviceId);
+        return path;
+    }
+
+    static int savedArticulation(const magda::ChainNodePath& path) {
+        const auto* device = magda::TrackManager::getInstance().getDeviceInChainByPath(path);
+        const auto doc =
+            device != nullptr ? magda::device_state::decode(device->pluginState) : std::nullopt;
+        return doc ? static_cast<int>(
+                         doc->root.props[magda::daw::audio::SamplerStateIDs::articulationKey])
+                   : -1;
+    }
+
+    void saveReadsTheArticulationPlayed() {
+        beginTest("A save records the articulation the lane switched a sampler to (#3892)");
+        CapturePumpManager devices;
+        expect(open(devices));
+        if (devices.device == nullptr)
+            return;
+
+        const auto wav = silentWav();
+        const auto path = articulatedSampler(wav);
+        auto& clips = magda::ClipManager::getInstance();
+        const auto clip = clips.createMidiClipBeats(path.trackId, 0.0, 4.0);
+        expect(magda::articulations::paint(clip, 0.0, 4.0, "Staccato"));
+
+        magda::daw::engine_host::EngineHost host;
+        host.start(devices);
+        settle(host);
+        host.captureExternalPluginStates();
+        expectEquals(savedArticulation(path), 24, "Nothing has played yet");
+
+        host.play();
+        pump(*devices.device, 10);
+        expectEquals(savedArticulation(path), 24, "Playing alone does not edit the project");
+        host.captureExternalPluginStates();
+        expectEquals(savedArticulation(path), 25);
+
+        host.stop();
+        devices.closeAudioDevice();
+        wav.deleteFile();
     }
 
     void launchWithoutRecordCreatesNothing() {

@@ -132,6 +132,8 @@ class MagdaSamplerPlugin : public MagdaDevice {
     void setDisplayValue(int index, float value);
 
     sdk::RestoreResult restoreState(const sdk::StateNode& state) override;
+    /// The key switch in use (#3892).
+    sdk::StateNode takePerformedState() override;
 
     /// What choosing @p file means for a sampler, read off the file itself: the
     /// note its metadata names and the marker span covering it. Invalid when no
@@ -206,6 +208,8 @@ class MagdaSamplerPlugin : public MagdaDevice {
     /// Put the sampler back to holding no audio. What an authored document
     /// with no source means (see restoreState).
     void unloadSample();
+    /// Restore the zones: a list, or the one on the root.
+    void restoreZones(const sdk::StateNode& state);
     /// Restore the one root zone: its file, its settings and the marker parameters.
     void restoreRootZone(const sdk::StateNode& state);
 

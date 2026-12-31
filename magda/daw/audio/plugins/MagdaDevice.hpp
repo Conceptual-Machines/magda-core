@@ -62,6 +62,17 @@ class MagdaDevice : public sdk::Device {
         return false;
     }
 
+    /**
+     * @brief State that playing has moved and the model's document does not hold yet, as a patch
+     *        in the form sdk::DeviceHost::stateChanged takes; empty when there is none.
+     *
+     * Asked before the document is saved or copied, rather than reported at each change, so
+     * playback does not dirty the project. Message thread.
+     */
+    virtual sdk::StateNode takePerformedState() {
+        return {};
+    }
+
   protected:
     /// The host this device reports to, or null when it runs detached. Control thread.
     sdk::DeviceHost* host() const {

@@ -11,6 +11,7 @@
 #include <magda/sdk/state/StateNode.hpp>
 #include <map>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "plugins/DeviceJuceInterop.hpp"
@@ -88,6 +89,17 @@ class SamplerEngine {
     /// The document's `zone` children; empty for a one-zone sampler.
     static std::vector<SamplerZoneSettings> listedZones(const sdk::StateNode& state);
 
+    /**
+     * @brief Take the document's key switch in use (#3892), after setZones().
+     *
+     * Only when it is news: a zone edit restores the whole document, whose key may be older than
+     * the one playing has switched to since. @p instrument is the file the zones came from.
+     */
+    void restoreSwitchKey(int key, const juce::String& instrument);
+
+    /** @brief The key switch in use when the document does not hold it, once per change. */
+    std::optional<int> takeSwitchKey();
+
     //==============================================================================
     /// Where in its sample the first sounding voice is, in seconds, and its zone or -1. Written
     /// by the audio thread, read by the UI.
@@ -135,6 +147,13 @@ class SamplerEngine {
 
     std::atomic<double> playbackPosition_{0.0};
     std::atomic<int> playbackZone_{-1};
+
+    /// A key switch for the audio thread to take up, or -1, and the one it plays.
+    std::atomic<int> requestedSwitch_{-1};
+    std::atomic<int> playingSwitch_{-1};
+    /// What the document holds. Message thread.
+    int documentSwitch_ = -1;
+    juce::String documentInstrument_;
 
     std::vector<SamplerZoneSettings> zones_;
     bool zoneList_ = false;
