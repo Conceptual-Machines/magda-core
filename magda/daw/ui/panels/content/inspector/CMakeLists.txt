@@ -1,4 +1,5 @@
 target_sources(magda_daw_app PRIVATE
+    ArticulationsSection.cpp
     TrackInspector.cpp
     MasterInspectorView.cpp
     NoteInspector.cpp
@@ -8,6 +9,7 @@ target_sources(magda_daw_app PRIVATE
     InspectorFactory.cpp
     InspectorContainer.cpp
     ModulationSection.cpp
+    ArticulationsSection.hpp
     BaseInspector.hpp
     TrackInspector.hpp
     ClipInspector.hpp

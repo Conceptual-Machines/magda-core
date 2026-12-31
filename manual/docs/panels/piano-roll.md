@@ -95,19 +95,19 @@ First name the track's articulations. Click the box under the lane's name, or th
 - **CC**: a controller number and its value.
 - **Program change**: a program number.
 
-The set is saved with the track in the project. **Save As...** writes it to a file and **Load...** reads one, so you can use it on other tracks and projects. If you rename an articulation, the track's clips follow.
+The set is saved with the track in the project. **Save As...** writes it to a file and **Load...** reads one, so you can use it on other tracks and projects. If you rename an articulation, the track's clips follow. The **Articulations** section at the bottom of the track inspector lists the set and opens the same window.
 
 Then choose articulations in the lane:
 
 - **Drag** over some beats and pick a name for them. Hold ++alt++ to ignore the grid.
 - **Click** the empty lane to pick a name from there on, or a block to change or remove it.
-- **Drag the line** between two blocks to move it. ++delete++ removes the selected block.
+- **Drag an edge** of a block to move where it starts or ends. ++delete++ removes the selected block.
 
-An articulation lasts until the next one. A block drawn with a dashed outline has a name that is not in the track's set, and does nothing.
+An articulation lasts until the next one, or until its right end if you drag that earlier. After its end the lane sends nothing, so an instrument that remembers its last switch stays on that articulation. A block drawn with a dashed outline has a name that is not in the track's set, and does nothing.
 
-To give single notes their own articulation, select them, right-click and choose **Articulation**. It stays with the note when you move or copy it, and shows on the note in orange. **Follow the Lane** takes it off again. If notes that start together have different articulations, the first one is used for all of them.
+To give single notes their own articulation, select them, right-click and choose **Articulation**. It stays with the note when you move or copy it, and shows on the note in orange. **Follow the Lane** takes it off again. The inspector shows the same choice for the selected notes. If notes that start together have different articulations, the first one is used for all of them.
 
-On playback MAGDA sends each switch ahead of the notes that start with it. A key switch is held until the next articulation.
+On playback MAGDA sends each switch ahead of the notes that start with it. A key switch is held until the articulation ends or the next one starts.
 
 ## Editing Velocity with the Wheel
 

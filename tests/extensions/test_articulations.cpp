@@ -277,6 +277,68 @@ TEST_CASE("An articulation is moved and removed", "[articulations][3885]") {
     CHECK_FALSE(articulations::moveEvent(id, 5.0, std::nullopt));
 }
 
+TEST_CASE("An articulation's right end is moved", "[articulations]") {
+    const Fixture f;
+    auto clip = midiClip(1, 0.0, 8.0);
+    clip.extensionLanes[articulations::kLaneId] = {held(0.0, "Legato"), held(2.0, "Staccato")};
+    const auto id = f.place(clip);
+
+    REQUIRE(articulations::moveEnd(id, 2.0, 5.0));
+    CHECK(laneOf(id) == Lane{{0.0, "Legato"}, {2.0, "Staccato"}, {5.0, ""}});
+    REQUIRE(articulations::moveEnd(id, 2.0, 6.0));
+    CHECK(laneOf(id) == Lane{{0.0, "Legato"}, {2.0, "Staccato"}, {6.0, ""}});
+
+    // Painting after the end leaves the space on both sides.
+    REQUIRE(articulations::paint(id, 6.5, 7.0, "Tremolo"));
+    CHECK(laneOf(id) ==
+          Lane{{0.0, "Legato"}, {2.0, "Staccato"}, {6.0, ""}, {6.5, "Tremolo"}, {7.0, ""}});
+
+    // Up to the next one closes the space; to the clip's end holds it on.
+    REQUIRE(articulations::moveEnd(id, 2.0, 6.5));
+    REQUIRE(articulations::moveEnd(id, 6.5, 8.0));
+    CHECK(laneOf(id) == Lane{{0.0, "Legato"}, {2.0, "Staccato"}, {6.5, "Tremolo"}});
+
+    CHECK_FALSE(articulations::moveEnd(id, 2.0, 2.0));
+    CHECK_FALSE(articulations::moveEnd(id, 3.0, 4.0));
+    UndoManager::getInstance().undo();
+    CHECK(laneOf(id) == Lane{{0.0, "Legato"}, {2.0, "Staccato"}, {6.5, "Tremolo"}, {7.0, ""}});
+}
+
+TEST_CASE("Removing the only articulation removes its end", "[articulations]") {
+    const Fixture f;
+    auto clip = midiClip(1, 0.0, 8.0);
+    clip.extensionLanes[articulations::kLaneId] = {held(1.0, "Legato"), held(4.0, "")};
+    const auto id = f.place(clip);
+    REQUIRE(articulations::moveEvent(id, 1.0, std::nullopt));
+    CHECK(laneOf(id).empty());
+}
+
+TEST_CASE("A key switch is let go where its articulation ends", "[articulations]") {
+    auto clip = midiClip(1, 0.0, 8.0);
+    clip.extensionLanes[articulations::kLaneId] = {held(0.0, "Legato"), held(3.0, ""),
+                                                   held(6.0, "Legato")};
+    clip.midiNotes = {noteAt(1, 0.0), noteAt(2, 4.0)};
+    const auto events = articulations::playbackEvents(clip, trackWithSet());
+    REQUIRE(events.size() == 2);
+    CHECK(events[0].beat == Approx(0.0));
+    CHECK(events[0].lengthBeats == Approx(3.0));
+    // Struck again, since the key was up in between.
+    CHECK(events[1].beat == Approx(6.0));
+    CHECK(events[1].lengthBeats == Approx(2.0));
+}
+
+TEST_CASE("A note keeps its own key switch past the lane's end", "[articulations]") {
+    auto clip = midiClip(1, 0.0, 8.0);
+    clip.extensionLanes[articulations::kLaneId] = {held(0.0, "Legato"), held(3.0, "")};
+    clip.midiNotes = {noteAt(1, 0.0), noteAt(2, 1.0, "Staccato"), noteAt(3, 2.0, "Staccato")};
+    clip.midiNotes[2].lengthBeats = 3.0;
+    const auto events = articulations::playbackEvents(clip, trackWithSet());
+    REQUIRE(events.size() == 2);
+    CHECK(events[1].data1 == 25);
+    CHECK(events[1].beat == Approx(1.0));
+    CHECK(events[1].lengthBeats == Approx(4.0));
+}
+
 TEST_CASE("Notes get an articulation of their own in one undo step", "[articulations][3885]") {
     const Fixture f;
     auto clip = midiClip(1, 0.0, 8.0);

@@ -16,6 +16,7 @@
 #include "../../mixer/InputTypeSelector.hpp"
 #include "../../mixer/MiniChainList.hpp"
 #include "../../mixer/RoutingSelector.hpp"
+#include "ArticulationsSection.hpp"
 #include "BaseInspector.hpp"
 #include "MasterInspectorView.hpp"
 #include "ModulationSection.hpp"
@@ -38,6 +39,7 @@ namespace magda::daw::ui {
  * - Sends/Receives
  * - The track's own mods and macros
  * - Clip count
+ * - Articulations
  */
 class TrackInspector : public BaseInspector,
                        public magda::TrackManagerListener,
@@ -170,6 +172,8 @@ class TrackInspector : public BaseInspector,
     ModulationSection& activeModulation() {
         return masterView_.isVisible() ? masterView_.modulation() : modulation_;
     }
+
+    ArticulationsSection articulations_;
 
     /// The master's own layout, shown over everything above while it is selected.
     MasterInspectorView masterView_;

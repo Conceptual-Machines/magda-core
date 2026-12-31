@@ -9,11 +9,20 @@
 #include "../../themes/ActiveTheme.hpp"
 #include "../../themes/FontManager.hpp"
 #include "clip/ClipInspectorStyle.hpp"
+#include "core/ClipArticulations.hpp"
 #include "core/ClipManager.hpp"
 #include "core/MidiNoteCommands.hpp"
+#include "core/NamedDeviceStates.hpp"
 #include "core/UndoManager.hpp"
 
 namespace magda::daw::ui {
+
+namespace {
+
+constexpr int kFollowLaneId = 1;
+constexpr int kFirstArticulationId = 2;
+
+}  // namespace
 
 NoteInspector::NoteInspector() {
     headerName_.setFont(FontManager::getInstance().getUIFont(14.0f));
@@ -193,17 +202,32 @@ NoteInspector::NoteInspector() {
     noteLengthValue_->setTooltip(
         "Length of the selected notes. Drag up or down, or Alt-click to type.");
     addChildComponent(*noteLengthValue_);
+
+    clip_style::caption(articulationLabel_, "Articulation");
+    addChildComponent(articulationLabel_);
+    clip_style::combo(articulation_);
+    articulation_.setTooltip(
+        "The articulation of the selected notes, or the one the Articulation lane holds.");
+    articulation_.onChange = [this] { articulationChosen(); };
+    addChildComponent(articulation_);
 }
 
 NoteInspector::~NoteInspector() {
+    articulation_.setLookAndFeel(nullptr);
+    magda::TrackManager::getInstance().removeListener(this);
+    magda::NamedDeviceStates::getInstance().removeChangeListener(this);
     magda::ClipManager::getInstance().removeListener(this);
 }
 
 void NoteInspector::onActivated() {
+    magda::TrackManager::getInstance().addListener(this);
+    magda::NamedDeviceStates::getInstance().addChangeListener(this);
     magda::ClipManager::getInstance().addListener(this);
 }
 
 void NoteInspector::onDeactivated() {
+    magda::TrackManager::getInstance().removeListener(this);
+    magda::NamedDeviceStates::getInstance().removeChangeListener(this);
     magda::ClipManager::getInstance().removeListener(this);
 }
 
@@ -217,7 +241,7 @@ void NoteInspector::resized() {
         return;
 
     constexpr int kHeaderHeight = 40;
-    constexpr int kRowLabelWidth = 62;
+    constexpr int kRowLabelWidth = 66;
     auto header = bounds.removeFromTop(kHeaderHeight).reduced(0, 2);
     headerName_.setBounds(header.removeFromTop(20));
     headerSubline_.setBounds(header.removeFromTop(14));
@@ -234,6 +258,7 @@ void NoteInspector::resized() {
     row(noteVelocityLabel_, *noteVelocityValue_);
     row(noteStartLabel_, *noteStartValue_);
     row(noteLengthLabel_, *noteLengthValue_);
+    row(articulationLabel_, articulation_);
 }
 
 void NoteInspector::setSelectedNotes(const magda::NoteSelection& selection) {
@@ -246,9 +271,9 @@ void NoteInspector::updateFromSelectedNotes() {
 
     showNoteControls(hasSelection);
 
-    if (!hasSelection) {
+    refreshArticulation();
+    if (!hasSelection)
         return;
-    }
 
     // Show note count for multi-selection
     computeMultiRange();
@@ -430,6 +455,69 @@ void NoteInspector::refreshDisplayValues() {
     // Refresh range display without resetting drag state
     computeMultiRange();
     refreshMultiRangeDisplay();
+    refreshArticulation();
+}
+
+void NoteInspector::trackPropertyChanged(int trackId) {
+    const auto* clip = magda::ClipManager::getInstance().getClip(noteSelection_.clipId);
+    if (clip != nullptr && clip->trackId == trackId)
+        refreshArticulation();
+}
+
+void NoteInspector::changeListenerCallback(juce::ChangeBroadcaster*) {
+    refreshArticulation();
+}
+
+void NoteInspector::refreshArticulation() {
+    const auto* clip = magda::ClipManager::getInstance().getClip(noteSelection_.clipId);
+    const auto* track =
+        clip != nullptr ? magda::TrackManager::getInstance().getTrack(clip->trackId) : nullptr;
+    const auto choices = track != nullptr ? magda::articulations::choicesFor(*track)
+                                          : std::vector<magda::articulations::Choice>{};
+    const bool shown = noteSelection_.isValid() && !choices.empty();
+    articulationLabel_.setVisible(shown);
+    articulation_.setVisible(shown);
+    articulation_.clear(juce::dontSendNotification);
+    if (!shown)
+        return;
+
+    articulation_.setEnabled(!track->frozen);
+    articulation_.addItem("Follow the Lane", kFollowLaneId);
+    for (size_t i = 0; i < choices.size(); ++i)
+        articulation_.addItem(choices[i].name, kFirstArticulationId + static_cast<int>(i));
+
+    juce::StringArray names;
+    for (const size_t index : noteSelection_.noteIndices)
+        if (index < clip->midiNotes.size())
+            names.addIfNotAlreadyThere(magda::articulations::ofNote(clip->midiNotes[index]));
+    if (names.size() != 1) {
+        articulation_.setTextWhenNothingSelected("Mixed");
+        return;
+    }
+    // A name the track no longer has still shows, though no item matches it.
+    articulation_.setTextWhenNothingSelected(names[0]);
+    if (names[0].isEmpty()) {
+        articulation_.setSelectedId(kFollowLaneId, juce::dontSendNotification);
+        return;
+    }
+    const auto known = std::ranges::find(choices, names[0], &magda::articulations::Choice::name);
+    if (known != choices.end())
+        articulation_.setSelectedId(kFirstArticulationId +
+                                        static_cast<int>(known - choices.begin()),
+                                    juce::dontSendNotification);
+}
+
+void NoteInspector::articulationChosen() {
+    const auto* clip = magda::ClipManager::getInstance().getClip(noteSelection_.clipId);
+    const int id = articulation_.getSelectedId();
+    if (clip == nullptr || id == 0)
+        return;
+    std::vector<magda::EventId> notes;
+    for (const size_t index : noteSelection_.noteIndices)
+        if (index < clip->midiNotes.size())
+            notes.push_back(clip->midiNotes[index].id);
+    magda::articulations::setNotes(noteSelection_.clipId, notes,
+                                   id == kFollowLaneId ? juce::String() : articulation_.getText());
 }
 
 }  // namespace magda::daw::ui
