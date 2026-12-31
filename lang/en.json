@@ -321,6 +321,7 @@
     "fader_height.tooltip": "Drag to change the height of the fader. Alt-drag gives all strips the same height. Double-click to reset it.",
     "strip_width.tooltip": "Drag to change the width of the strip. Alt-drag gives all strips the same width. Double-click to reset it.",
     "aux_width.tooltip": "Drag to change the width of the aux section. Double-click for automatic width.",
+    "monitor_correction_add.tooltip": "Add Monitor Correction to the master.",
     "monitor_correction_on.tooltip": "Monitor Correction is on. Click to hear the monitors without it, at the same loudness.",
     "monitor_correction_off.tooltip": "Monitor Correction is bypassed. Click to turn it on.",
     "device_power.tooltip": "Click to bypass the device, or to turn it on again.",

@@ -23,7 +23,8 @@ Which of these a track shows depends on its type: a group or aux has no record o
 
 Displayed when the master is selected:
 
-- **Header** — The master's channel layout and how many devices its chain holds, with a mute button
+- **Header** — The master's channel layout, with a mute button
+- **Monitor Correction** — Beside the mute button, green while [the correction](../devices/effects.md#monitor-correction) is on. Click it to turn the correction on or bypass it; the first click adds the device
 - **Output** — Volume and a live peak meter. Click the peak readout to reset it
 - **FX** — The master chain, in the same rows as the track inspector's FX section
 - **Latency** — The master chain's total latency in milliseconds and samples, and the devices that add the most (up to five)

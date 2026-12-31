@@ -1962,10 +1962,28 @@ void TrackChainContent::refreshAnalysisToggles() {
                                      magda::INVALID_DEVICE_ID);
     levelsToggleButton_->setActive(hasTrack && tm.findPostFxDevice(selectedTrackId_, "levels") !=
                                                    magda::INVALID_DEVICE_ID);
-    correctionToggleButton_->setActive(
-        hasTrack &&
-        tm.findPostFxDevice(selectedTrackId_, audio::MonitorCorrectionPlugin::xmlTypeName) !=
-            magda::INVALID_DEVICE_ID);
+    refreshCorrectionToggle();
+}
+
+void TrackChainContent::refreshCorrectionToggle() {
+    auto& tm = magda::TrackManager::getInstance();
+    const auto id =
+        tm.findPostFxDevice(magda::MASTER_TRACK_ID, audio::MonitorCorrectionPlugin::xmlTypeName);
+    const auto* device =
+        tm.getDeviceInChainByPath(magda::ChainNodePath::postFxDevice(magda::MASTER_TRACK_ID, id));
+
+    // Green while correcting, as in the mixer; bypassed, lit like the analyzers beside it.
+    auto& button = *correctionToggleButton_;
+    button.clearTintedChip();
+    applyChainHeaderIconStyle(button, false);
+    if (device != nullptr && !device->bypassed)
+        button.setTintedChip(ActiveTheme::DEVICE_GREEN);
+    button.setActive(device != nullptr);
+}
+
+void TrackChainContent::devicePropertyChanged(const magda::ChainNodePath& devicePath) {
+    if (devicePath.trackId == magda::MASTER_TRACK_ID && correctionToggleButton_)
+        refreshCorrectionToggle();
 }
 
 void TrackChainContent::modulationNamesChanged(magda::TrackId trackId) {

@@ -12,17 +12,20 @@
 namespace magda {
 
 /**
- * @brief The mixer's bypass for the master's Monitor Correction device (#3831).
+ * @brief The mixer's and inspector's bypass for the master's Monitor Correction device (#3831).
  *
- * Lit while the monitors are corrected, and visible only while the master's post-FX holds the
- * device. It is the device's own bypass, so it follows one set anywhere else.
+ * Lit while the monitors are corrected. It is the device's own bypass, so it follows one set
+ * anywhere else.
  */
 class MonitorCorrectionButton final : public SvgButton, private TrackManagerListener {
   public:
-    MonitorCorrectionButton();
+    /// With no device on the master: hidden, or there to add it.
+    enum class WithoutDevice { Hide, Add };
+
+    explicit MonitorCorrectionButton(WithoutDevice withoutDevice = WithoutDevice::Hide);
     ~MonitorCorrectionButton() override;
 
-    /// The device was added or removed: the owner lays out again.
+    /// The button was shown or hidden: the owner lays out again.
     std::function<void()> onShownChanged;
 
   private:
@@ -31,8 +34,10 @@ class MonitorCorrectionButton final : public SvgButton, private TrackManagerList
     void devicePropertyChanged(const ChainNodePath& devicePath) override;
 
     static ChainNodePath devicePath();
-    void toggleBypass();
+    void clickedByUser();
     void sync();
+
+    const WithoutDevice withoutDevice_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(MonitorCorrectionButton)
 };

@@ -9,15 +9,17 @@
 #include <memory>
 
 #include "audio/plugins/InternalPluginRegistry.hpp"
+#include "audio/plugins/MonitorCorrectionPlugin.hpp"
 #include "core/StringTable.hpp"
 #include "core/TrackCommands.hpp"
 #include "core/UndoManager.hpp"
 
 namespace magda {
 
-MonitorCorrectionButton::MonitorCorrectionButton()
+MonitorCorrectionButton::MonitorCorrectionButton(WithoutDevice withoutDevice)
     : SvgButton("Monitor Correction", BinaryData::monitor_correction_svg,
-                BinaryData::monitor_correction_svgSize) {
+                BinaryData::monitor_correction_svgSize),
+      withoutDevice_(withoutDevice) {
     setBorderColor(ActiveTheme::BORDER);
     setNormalBackgroundColor(ActiveTheme::SURFACE);
     setTintedChip(ActiveTheme::DEVICE_GREEN);
@@ -25,7 +27,7 @@ MonitorCorrectionButton::MonitorCorrectionButton()
                               ActiveTheme::DEVICE_GREEN);
     setIconPadding(3.0f);
     setVisible(false);
-    onClick = [this] { toggleBypass(); };
+    onClick = [this] { clickedByUser(); };
     TrackManager::getInstance().addListener(this);
     sync();
 }
@@ -46,23 +48,35 @@ ChainNodePath MonitorCorrectionButton::devicePath() {
                                    : ChainNodePath{};
 }
 
-void MonitorCorrectionButton::toggleBypass() {
+void MonitorCorrectionButton::clickedByUser() {
+    auto& undo = UndoManager::getInstance();
     const auto path = devicePath();
-    if (const auto* device = TrackManager::getInstance().getDeviceInChainByPath(path))
-        UndoManager::getInstance().executeCommand(
-            std::make_unique<SetDeviceBypassedCommand>(path, !device->bypassed));
+    if (const auto* device = TrackManager::getInstance().getDeviceInChainByPath(path)) {
+        undo.executeCommand(std::make_unique<SetDeviceBypassedCommand>(path, !device->bypassed));
+        return;
+    }
+    DeviceInfo device;
+    device.name = "Monitor Correction";
+    device.manufacturer = "MAGDA";
+    device.pluginId = daw::audio::MonitorCorrectionPlugin::xmlTypeName;
+    device.deviceType = DeviceType::Effect;
+    device.format = PluginFormat::Internal;
+    undo.executeCommand(std::make_unique<AddDeviceByPathCommand>(
+        ChainNodePath::postFxSection(MASTER_TRACK_ID), device));
 }
 
 void MonitorCorrectionButton::sync() {
     const auto* device = TrackManager::getInstance().getDeviceInChainByPath(devicePath());
-    if (device != nullptr) {
-        setActive(!device->bypassed);
-        setTooltip(tr(device->bypassed ? "mixer.monitor_correction_off.tooltip"
-                                       : "mixer.monitor_correction_on.tooltip"));
-    }
-    if (isVisible() == (device != nullptr))
+    const bool on = device != nullptr && !device->bypassed;
+    setActive(on);
+    const bool adds = device == nullptr && withoutDevice_ == WithoutDevice::Add;
+    setTooltip(tr(adds ? "mixer.monitor_correction_add.tooltip"
+                  : on ? "mixer.monitor_correction_on.tooltip"
+                       : "mixer.monitor_correction_off.tooltip"));
+    const bool shown = device != nullptr || adds;
+    if (isVisible() == shown)
         return;
-    setVisible(device != nullptr);
+    setVisible(shown);
     if (onShownChanged)
         onShownChanged();
 }

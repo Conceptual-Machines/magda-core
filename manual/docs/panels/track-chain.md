@@ -40,7 +40,7 @@ The header runs across the top of the panel. From the left:
 - **Gain staging** — start a [gain-staging](../fx-chain.md#gain-staging) pass
 - **Presets** — the [track preset](../fx-chain.md#track-chain-presets) box and the floppy disk that saves one
 - **Track name**
-- **Post-FX panel**, **Oscilloscope**, **Spectrum Analyzer**, **Levels** — show the [post-FX panel](../fx-chain.md#post-fx-section), and add or remove each analyzer there. The master also has **Monitor Correction**, which adds or removes [that device](../devices/effects.md#monitor-correction)
+- **Post-FX panel**, **Oscilloscope**, **Spectrum Analyzer**, **Levels** — show the [post-FX panel](../fx-chain.md#post-fx-section), and add or remove each analyzer there. The master also has **Monitor Correction**, which adds or removes [that device](../devices/effects.md#monitor-correction) and is green while the correction is on
 - **MIDI light**, **Mute** (speaker), **Solo** (ring)
 - **Volume** and **pan**
 - ![power](../assets/images/icons/power_on.svg){ width="16" } **Power** — switch the whole track chain on or off

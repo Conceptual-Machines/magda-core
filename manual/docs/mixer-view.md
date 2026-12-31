@@ -81,7 +81,7 @@ With the **Oscilloscope** or **Spectrum** toggle on, a mini [analyzer](devices/a
 
 ## Master Channel Strip
 
-The master strip controls the final output level of the mix. It has its own volume fader and meters, and a speaker button that mutes the master. It has no pan control and no solo or record buttons. With the **I/O** toggle on, an output selector above the speaker button sets the hardware outputs the master plays through (for example *Out 1 + Out 2*). While the master has a [Monitor Correction](devices/effects.md#monitor-correction) device, a button beside the speaker button bypasses it.
+The master strip controls the final output level of the mix. It has its own volume fader and meters, and a speaker button that mutes the master. It has no pan control and no solo or record buttons. With the **I/O** toggle on, an output selector above the speaker button sets the hardware outputs the master plays through (for example *Out 1 + Out 2*). While the master has a [Monitor Correction](devices/effects.md#monitor-correction) device, a button beside the speaker button is green while it is on, and bypasses it.
 
 ## Mix Analysis
 

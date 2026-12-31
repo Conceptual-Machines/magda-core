@@ -86,6 +86,9 @@ class SvgButton : public juce::Button, private ConfigListener {
         tintedChipRole_ = role;
         setActiveColor(role);
     }
+    void clearTintedChip() {
+        tintedChipRole_.reset();
+    }
 
     void setActiveBackgroundColor(ColourRole role) {
         activeBackgroundColor = ActiveTheme::getColour(role);
