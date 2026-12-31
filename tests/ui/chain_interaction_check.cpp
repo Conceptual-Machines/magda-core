@@ -1411,14 +1411,14 @@ int runCheck() {
             SegmentedChoice* tabs = nullptr;
             for (auto* child : sampler->getChildren())
                 if (auto* choice = dynamic_cast<SegmentedChoice*>(child);
-                    choice != nullptr && choice->isVisible() && choice->getWidth() == 240)
+                    choice != nullptr && choice->isVisible() && choice->getWidth() == 180)
                     tabs = choice;
             check(tabs != nullptr, "the Sampler has no tabs");
-            tabs->onChange(3);
-            check(waveform.isVisible() && !waveformExpand.isVisible(),
-                  "an envelope tab hid the lent waveform");
-            tabs->onChange(0);
-            check(waveformExpand.isVisible(), "the Sample tab lost its expand button");
+            for (const int tab : {0, 1, 2}) {
+                tabs->onChange(tab);
+                check(waveform.isVisible() && waveformExpand.isVisible(),
+                      "a tab changed the sample beside it");
+            }
 
             press(button(*slot, "Expand"));
             check(expanded.holds(*sampler), "the header button did not swap to the zones");
@@ -1435,42 +1435,60 @@ int runCheck() {
                       !waveform.getBounds().isEmpty(),
                   "the waveform did not come back");
 
-            // The sidebar's switch hides the plots and narrows the device (#3894).
-            auto& plotToggle = button(*slot, "Spectrum");
-            const auto plotShownInModel = [&] {
+            // The sidebar's switch hides the sample's panel and narrows the device (#3894).
+            auto& sampleToggle = button(*slot, "Spectrum");
+            auto& zonesToggle = button(*slot, "Zones");
+            auto& headerExpand = button(*slot, "Expand");
+            const auto sampleShownInModel = [&] {
                 return tracks.getDeviceInChainByPath(samplerPath)->vizShown;
             };
             const int fullWidth = slot->getPreferredWidth();
-            check(plotToggle.isVisible(), "the Sampler has no switch for its plots");
-            press(plotToggle);
-            check(!plotShownInModel(), "hiding the plots did not reach the device");
-            check(slot->getPreferredWidth() < fullWidth, "hiding the plots left the width");
+            press(sampleToggle);
+            check(!sampleShownInModel(), "hiding the sample did not reach the device");
+            check(!waveform.isVisible() && !waveformExpand.isVisible() && tabs->isVisible(),
+                  "hiding the sample hid the wrong panel");
             const int narrowWidth = slot->getPreferredWidth();
-            for (const int tab : {0, 1, 2, 3}) {
+            check(narrowWidth < fullWidth, "hiding the sample left the width");
+            for (const int tab : {0, 1, 2}) {
                 tabs->onChange(tab);
-                check(!waveform.isVisible(), "a tab shows the hidden waveform");
+                check(!waveform.isVisible(), "a tab shows the hidden sample");
                 check(slot->getPreferredWidth() == narrowWidth, "a tab changed the device's width");
             }
-            tabs->onChange(0);
-            check(button(*sampler, "Load Sample").isVisible(),
-                  "an empty Sampler with its plots hidden cannot load a sample");
+
+            // The expanded view shows the zone map and the sample, each unless hidden.
+            auto* zoneMap = findUI<SamplerZoneEditor>(*sampler);
+            check(zoneMap != nullptr && !zoneMap->isVisible(), "the device shows the zone map");
+            press(headerExpand);
+            check(zoneMap->isVisible() && !waveform.isVisible() && !tabs->isVisible(),
+                  "expanded with the sample hidden is not the zone map alone");
+            press(sampleToggle);
+            check(zoneMap->isVisible() && waveform.isVisible() &&
+                      waveform.getY() > zoneMap->getBottom(),
+                  "expanded is not the zone map over the sample");
+            press(zonesToggle);
+            check(!zoneMap->isVisible() && waveform.isVisible(),
+                  "expanded with the zones hidden is not the sample alone");
+            press(sampleToggle);
+            check(!expanded.isActive() && !headerExpand.isEnabled(),
+                  "an expansion with nothing to show stayed");
+            press(sampleToggle);
             press(waveformExpand);
-            check(expanded.holds(waveform) && waveform.isVisible(),
-                  "the hidden waveform cannot go to the arrangement");
-            press(waveformExpand);
-            check(waveform.getParentComponent() == sampler && !waveform.isVisible(),
-                  "the hidden waveform came back shown");
-            press(plotToggle);
-            check(plotShownInModel() && waveform.isVisible() &&
-                      slot->getPreferredWidth() == fullWidth,
-                  "the plots did not come back");
+            press(sampleToggle);
+            check(!expanded.isActive() && !waveform.isVisible() &&
+                      waveform.getParentComponent() == sampler,
+                  "hiding the sample left its waveform in the arrangement");
+            press(sampleToggle);
+            press(zonesToggle);
+            check(sampleShownInModel() && waveform.isVisible() && tabs->isVisible() &&
+                      !zoneMap->isVisible() && slot->getPreferredWidth() == fullWidth,
+                  "the panels did not come back");
             {
-                // A slot built for a device saved with them hidden.
+                // A slot built for a device saved with it hidden.
                 auto saved = *tracks.getDeviceInChainByPath(samplerPath);
                 saved.vizShown = false;
                 DeviceSlotComponent rebuilt(saved);
                 check(rebuilt.getPreferredWidth() == narrowWidth,
-                      "a rebuilt Sampler forgot that its plots are hidden");
+                      "a rebuilt Sampler forgot that its sample is hidden");
             }
 
             press(waveformExpand);

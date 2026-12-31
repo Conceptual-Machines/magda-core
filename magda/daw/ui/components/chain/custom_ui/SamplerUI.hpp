@@ -31,12 +31,12 @@ namespace magda::daw::ui {
  * @brief Custom inline UI for the Magda Sampler plugin
  *
  * The zone list on the left, as a rack lists its chains (#3098), or under its VOICE tab the
- * voice mode and glide (#3201); then four tabs, each a plot and its controls: Sample is the
- * recording with its start, end and loop markers and the playhead, the zone's name, root and
- * load button in a strip over it, beside the slice as frame boxes; Pitch, Filter and Amp are
- * that module's envelope with draggable handles beside its tiles.
- * Expanded into the arrangement, it is the zone map over the waveform and the loop switch; the
- * Sample tab's own button lends the waveform out alone.
+ * voice mode and glide (#3201). Then the sample: the recording with its start, end and loop
+ * markers and the playhead, the zone's name, root and load button in a strip over it, beside the
+ * slice as frame boxes. Then three tabs, Pitch, Filter and Amp, each that module's envelope with
+ * draggable handles beside its tiles (#3894).
+ * Expanded into the arrangement, it is the zone map over the selected zone's sample; the sample's
+ * own button lends the waveform out alone.
  *
  * With a list of zones (#3098) the name, root, markers and loop are the selected zone's and
  * edit it; with one zone they are the sampler's, the markers its parameters.
@@ -145,18 +145,19 @@ class SamplerUI : public juce::Component,
 
     /// The zone list beside the faceplate, from the slot footer's switch.
     void setZonesShown(bool shown);
-    /// Every tab's plot, the waveform and the envelopes alike, from the sidebar's switch (#3894).
-    /// Hidden, the device keeps the tabs and their controls.
-    void setPlotShown(bool shown);
+    /// The sample's panel, from the sidebar's switch (#3894).
+    void setSampleShown(bool shown);
     int preferredWidth() const;
     /// The zone the playhead belongs to, or -1.
     std::function<int()> getPlaybackZone;
 
-    /// The waveform alone, what the Sample tab's expand button lends to the arrangement.
+    /// Whether the header's button has the zones or the sample to expand.
+    bool isExpandable() const;
+    /// The waveform alone, what the sample's expand button lends to the arrangement.
     juce::Component& expandablePart() {
         return waveformPane_;
     }
-    /// The Sample tab's expand button was clicked for @p part.
+    /// The sample's expand button was clicked for @p part.
     std::function<void(juce::Component& part)> onExpandClicked;
     /// A loan ended: true when it was the waveform, now back; false for the whole faceplate.
     bool expandablePartReturned();
@@ -216,7 +217,7 @@ class SamplerUI : public juce::Component,
     void refreshZoneRows();
     void selectZone(int index);
     bool zonesShown_ = true;
-    bool plotShown_ = true;
+    bool sampleShown_ = true;
     bool selectAddedZone_ = false;  ///< Add zone was pressed; the next map selects the new one.
     /// The row under @p position, in this component's coordinates, or -1.
     int zoneRowAt(juce::Point<int> position) const;
@@ -299,8 +300,8 @@ class SamplerUI : public juce::Component,
     /// Dim what the chosen type does not read, and show the mode it plays.
     void refreshFilterTiles();
 
-    enum class View { Sample, Pitch, Filter, Amp };
-    View view_ = View::Sample;
+    enum class View { Pitch, Filter, Amp };
+    View view_ = View::Amp;
     /// What a tab shows beside its plot.
     std::vector<juce::Component*> controlsFor(View view);
 
@@ -326,18 +327,14 @@ class SamplerUI : public juce::Component,
     /// The envelope the tab shows, for the envelope view.
     SamplerEnvelopeView::Stages envelopeStages();
 
-    // Which tab shows: the recording or a module's envelope, each with its controls.
+    // Which module's envelope and controls show.
     magda::SegmentedChoice viewChoice_;
-    bool ampView_ = false;
-    bool pitchView_ = false;
-    bool filterView_ = false;
     bool dropHover_ = false;  ///< A sample is being dragged over the device.
-    bool expanded_ = false;   ///< Lent to the arrangement: the waveform and the loop switch.
+    bool expanded_ = false;   ///< Lent to the arrangement: the zone map and the sample.
     std::vector<juce::Component*> hiddenWhileExpanded_;
     void setExpanded(bool expanded);
-    bool showsEnvelope() const {
-        return (ampView_ || pitchView_ || filterView_) && !expanded_;
-    }
+    /// Collapse an expansion that hiding a panel left with nothing to show.
+    void endEmptyExpansion();
     void showView(int index);
 
     // The slice in frames, driving the hidden marker sliders.
@@ -349,11 +346,15 @@ class SamplerUI : public juce::Component,
     void lockLoopBoxes();
 
     // Areas resized() lays out and paint() draws into.
-    juce::Rectangle<int> waveArea_;      ///< Empty while the plots are hidden.
-    juce::Rectangle<int> controlsArea_;  ///< All that is under the tabs.
-    juce::Rectangle<int> sampleStrip_;   ///< Over the waveform once a sample is in.
-    void layoutSampleStrip(juce::Rectangle<int> area);
-    std::array<juce::Rectangle<int>, 2> sectionTitles_;
+    juce::Rectangle<int> waveArea_;     ///< Empty while the sample is hidden.
+    juce::Rectangle<int> sampleStrip_;  ///< Over the waveform once a sample is in.
+    juce::Rectangle<int> panelRule_;    ///< Between the sample and the tabs.
+    void layoutSample(juce::Rectangle<int> area);
+    void layoutSampleStrip();
+    void layoutShape(juce::Rectangle<int> area);
+    void placeTile(juce::Rectangle<int> bounds, juce::Label& label, juce::Component& slider);
+    /// The sample's, the module's and its envelope's.
+    std::array<juce::Rectangle<int>, 3> sectionTitles_;
     std::vector<juce::Rectangle<int>> tiles_;
     std::vector<juce::Component*> tileControls_;  ///< What each tile holds, for its help text.
     juce::Rectangle<int> rootChip_;

@@ -582,6 +582,8 @@ juce::Component* DeviceCustomUIManager::getExpandableUI() const {
         auto* lent = polyStepSequencerUI_->lentPart();
         return lent != nullptr ? lent : &polyStepSequencerUI_->expandablePart();
     }
+    if (samplerUI_ && !samplerUI_->isExpandable())
+        return nullptr;
     return getActiveUI();
 }
 
@@ -917,7 +919,7 @@ void DeviceCustomUIManager::setFaceplatePanelsShown(const magda::DeviceInfo& dev
     if (nimbusUI_)
         nimbusUI_->setCloudShown(device.vizShown);
     if (samplerUI_)
-        samplerUI_->setPlotShown(device.vizShown);
+        samplerUI_->setSampleShown(device.vizShown);
     if (impulseResponseUI_)
         impulseResponseUI_->setPanelsShown(device.filterPanelShown, device.outputShown);
     if (struckUI_)

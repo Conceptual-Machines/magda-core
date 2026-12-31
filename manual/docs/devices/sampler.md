@@ -6,9 +6,12 @@ The Sampler is MAGDA's built-in sample player. It plays one sample chromatically
 
 The Sampler has 8 voices. Every zone a note falls into plays on its own voice, so a note that answers two layered zones takes two. When all voices are busy, a playing voice is stolen for the new note.
 
-The faceplate has four tabs, **Sample**, **Pitch**, **Filter**, and **Amp**, each a plot with its controls beside it. The **Show the zones** toggle in the device's sidebar opens a left panel with two tabs: **ZONES**, the zone list, and **VOICE**.
+The faceplate has the sample on the left, with its waveform and markers, and three tabs beside it, **Pitch**, **Filter**, and **Amp**, each an envelope with its controls.
 
-The sidebar's **Show the sample and envelopes** toggle hides the plot on every tab, to make the device narrower. The tabs and their controls stay, with the sample's name, **ROOT**, and load button over the **START**, **END**, **LOOP IN**, and **LOOP OUT** boxes. The choice is saved with the project. While the plot is hidden, the [expand button](#expanding-the-waveform) still opens the waveform in the arrangement.
+Two toggles in the device's sidebar show and hide panels, and the device gets narrower without them. The choice is saved with the project:
+
+- **Show the zones** opens a left panel with two tabs: **ZONES**, the zone list, and **VOICE**.
+- **Show the sample** opens the sample's panel. Dropping a sample on the device works while it is hidden.
 
 ## Loading samples
 
@@ -19,19 +22,21 @@ Once a sample is loaded, a strip over the waveform shows its name, its **ROOT** 
 
 Dropping one sample on the device replaces the current one. Dropping several files, or a folder, builds a zone map from them (see [Mapping by name](#mapping-by-name)). Choosing several files in the file chooser does the same.
 
-## Sample tab
+## Sample
 
 The waveform draws the way an audio clip does, one lane per channel. A ruler runs along the top in seconds; right-click it to switch to samples. Use the scroll bar underneath to zoom and scroll.
 
 The **START**, **END**, **LOOP IN**, and **LOOP OUT** boxes beside the waveform set the playback region in frames. Type a value, or click the arrows to step one frame at a time. You can also drag the markers on the waveform.
 
-The **loop** switch beside the tabs turns looping on. While it is on, it lights, a held note repeats the stretch between the loop markers, and the waveform shows the loop region and its markers. While it is off, the waveform shows the start and end markers, and **LOOP IN** and **LOOP OUT** are greyed out and locked.
+The **loop** switch over the waveform turns looping on. While it is on, it lights, a held note repeats the stretch between the loop markers, and the waveform shows the loop region and its markers. While it is off, the waveform shows the start and end markers, and **LOOP IN** and **LOOP OUT** are greyed out and locked.
 
-### Expanding the waveform
+### Expanding the Sampler
 
-The expand button beside the loop switch (*Expand into the arrangement*) opens the waveform on its own across the arrangement area, with its ruler, scroll bar, and markers. While it is out, its place on the device reads *The waveform is in the arrangement*, and the Pitch, Filter, and Amp tabs stay usable. Click the collapse button in the expanded view, or press ++esc++, to put it back.
+The expand button in the device header opens the Sampler across the arrangement area: the [zone map](#zone-map) over the sample of the selected zone, with its waveform, markers, and boxes. A panel you hid in the sidebar is hidden there too, so with the sample hidden the zone map takes all the room. With both hidden, there is nothing to expand and the button is off.
 
-The expand button in the device header opens the [zone map](#zone-map) over the waveform instead. Only one is ever out: clicking the other button swaps them.
+The expand button over the waveform (*Expand into the arrangement*) opens the waveform on its own, with its ruler, scroll bar, and markers. While it is out, its place on the device reads *The waveform is in the arrangement*, and the rest of the device stays usable.
+
+Only one is ever out: clicking the other button swaps them. Click the collapse button in the expanded view, or press ++esc++, to put it back.
 
 ## Pitch tab
 

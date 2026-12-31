@@ -857,6 +857,7 @@ juce::Rectangle<int> DeviceSlotComponent::layoutHeaderControls(juce::Rectangle<i
         return area;
 
     expandToggle_->setToggleState(expandableLent(), juce::dontSendNotification);
+    expandToggle_->setEnabled(expandableUI() != nullptr);
     midiLedArea_ = area.removeFromRight(7).withSizeKeepingCentre(7, 7);
     area.removeFromRight(getHeaderButtonGap());
 
@@ -1001,7 +1002,7 @@ void DeviceSlotComponent::layoutSidebar(juce::Rectangle<int> bar) {
                            : customUI_.hasNimbusUI()     ? "Show the grain cloud"
                            : customUI_.hasMateriaUI()    ? "Show the modal response"
                            : customUI_.hasStruckUI()     ? "Show the body"
-                           : customUI_.hasSamplerUI()    ? "Show the sample and envelopes"
+                           : customUI_.hasSamplerUI()    ? "Show the sample"
                            : faustCustomView_ != nullptr ? "Show the patch's view"
                            : specNamesViz                ? spec->vizTooltip
                                                          : "Show the visualisation");
