@@ -1135,8 +1135,9 @@ sdk::WaveformMarkers SamplerUI::sliderMarkers() const {
 
 void SamplerUI::markersMoved(const sdk::WaveformMarkers& markers) {
     const auto push = [](LinkableTextSlider& slider, double value) {
+        // Unrounded, as the frame boxes: the view already puts a marker on a whole sample.
         if (slider.getValue() != value)
-            slider.setValue(value, juce::sendNotificationSync);
+            slider.getSlider().setValueWithInterval(value, 0.0, juce::sendNotificationSync);
     };
     push(startSlider_, markers.start);
     push(endSlider_, markers.end);
