@@ -351,7 +351,7 @@ class SamplerUI : public juce::Component,
     // Areas resized() lays out and paint() draws into.
     juce::Rectangle<int> waveArea_;      ///< Empty while the plots are hidden.
     juce::Rectangle<int> controlsArea_;  ///< All that is under the tabs.
-    juce::Rectangle<int> sampleStrip_;  ///< Over the waveform once a sample is in.
+    juce::Rectangle<int> sampleStrip_;   ///< Over the waveform once a sample is in.
     void layoutSampleStrip(juce::Rectangle<int> area);
     std::array<juce::Rectangle<int>, 2> sectionTitles_;
     std::vector<juce::Rectangle<int>> tiles_;
