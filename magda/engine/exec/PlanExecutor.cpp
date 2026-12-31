@@ -11,6 +11,7 @@
 #include <set>
 #include <utility>
 
+#include "core/StateSelectMessage.hpp"
 #include "exec/BlockProfile.hpp"
 #include "exec/ModulationLiveness.hpp"
 #include "plan/PlanHandoff.hpp"
@@ -1783,6 +1784,15 @@ void PlanExecutor::feedNoteTriggers(std::size_t op, const juce::MidiBuffer& midi
         for (const auto metadata : midi) {
             const auto message = metadata.getMessage();
             const auto at = metadata.samplePosition;
+
+            // The articulation lane's choice, for the modulators on the device it names (#3885).
+            if (const auto select = StateSelectMessage::parse(metadata.data, metadata.numBytes)) {
+                if (modifier.key.scope == ParamKey::Scope::Device &&
+                    modifier.key.device.deviceId == select->device)
+                    mods.queueNote(index, table, block, at, ModNote::State, select->state);
+                continue;
+            }
+
             const auto key = (message.getChannel() - 1) * 128 + message.getNoteNumber();
 
             if (message.isNoteOn())

@@ -5,6 +5,8 @@
 
 #include <algorithm>
 
+#include "core/StateSelectMessage.hpp"
+
 namespace magda::engine {
 
 LiveInsert::LiveInsert(const LiveInputFeed& inputs, LiveOutputFeed& outputs, LiveInsertRoute route)
@@ -40,6 +42,8 @@ void LiveInsert::send(const BlockInfo& block, juce::dsp::AudioBlock<const float>
         return;
 
     for (const auto event : midi) {
+        if (StateSelectMessage::parse(event.data, event.numBytes))
+            continue;
         track(event);
         route_.midi->send(outputs_.segmentStart() + event.samplePosition, event.data,
                           event.numBytes);

@@ -23,6 +23,7 @@
 
 #include "core/ParameterInfo.hpp"
 #include "core/ParameterUtils.hpp"
+#include "core/StateSelectMessage.hpp"
 #include "exec/EngineDevice.hpp"
 #include "magda/daw/audio/DeviceParameterDisplayTextProvider.hpp"
 #include "magda/daw/audio/Vst3Preset.hpp"
@@ -1252,6 +1253,27 @@ TEST_CASE("MIDI reaches the plugin and what it answers reaches the port", "[engi
     REQUIRE(out.getNumEvents() == 1);
     for (const auto event : out)
         CHECK(event.getMessage().getNoteNumber() == 64);
+}
+
+TEST_CASE("A state select never reaches a hosted plugin", "[engine][external][3885]") {
+    auto plugin = std::make_unique<StubPlugin>();
+    auto* raw = plugin.get();
+    adapter::EngineExternalDevice device(std::move(plugin), externalDevice(), false);
+    const auto context = contextFor();
+    device.prepare(context);
+
+    ParamArena arena({0.0f, 1.0f, 1.0f, 0.0f});
+    Block block(context, 2);
+    juce::MidiBuffer in;
+    in.addEvent(magda::StateSelectMessage{7, 2}.bytes().data(), magda::StateSelectMessage::kSize,
+                0);
+    in.addEvent(juce::MidiMessage::noteOn(1, 60, 0.8f), 0);
+    auto deviceBlock = block.deviceBlock(arena.params(context.maxBlockSize));
+    deviceBlock.midiIn = &in;
+    device.process(deviceBlock);
+
+    REQUIRE(raw->midiSeen.getNumEvents() == 1);
+    CHECK((*raw->midiSeen.begin()).getMessage().isNoteOn());
 }
 
 TEST_CASE("A panic on the port reaches the plugin as MIDI", "[engine][external][2418]") {

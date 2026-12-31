@@ -56,6 +56,18 @@ class DrawerLaneComponent : public juce::Component {
   public:
     /// On any change of clip, zoom, scroll or grid, and when the clip's data changes.
     virtual void setView(const DrawerLaneView& view) = 0;
+
+    /// What the box under the lane's name says; empty for no box.
+    virtual juce::String headerText() const {
+        return {};
+    }
+    virtual juce::String headerTooltip() const {
+        return {};
+    }
+    /// A click on that box, which is @p area on screen.
+    virtual void headerClicked(juce::Rectangle<int> area) {
+        juce::ignoreUnused(area);
+    }
 };
 
 /** @brief A lane an extension adds to the drawer. */

@@ -13,6 +13,7 @@
 #include "NullDiffGain.hpp"
 #include "core/DeviceState.hpp"
 #include "core/ParameterUtils.hpp"
+#include "core/StateSelectMessage.hpp"
 #include "core/StepPatternState.hpp"
 #include "exec/EngineDevice.hpp"
 #include "exec/PlanExecutor.hpp"
@@ -478,6 +479,24 @@ TEST_CASE("a live state restore has the adapter write every parameter again",
 
     run();
     CHECK(hosted->device().parameterValue(0) == Catch::Approx(position).margin(1.0e-5));
+}
+
+TEST_CASE("a device gets only the state selects addressed to it", "[engine][devices][3885]") {
+    auto counting = std::make_unique<CountingDevice>();
+    auto* device = counting.get();
+    adapter::EngineMagdaDevice hosted(std::move(counting), /*offlineRender=*/false);
+    hosted.setDeviceId(7);
+    const auto context = contextFor();
+    hosted.prepare(context);
+
+    Block block(context);
+    for (const magda::DeviceId id : {7, 8}) {
+        const auto bytes = magda::StateSelectMessage{id, 1}.bytes();
+        block.midi.addEvent(bytes.data(), magda::StateSelectMessage::kSize, 0);
+    }
+    auto deviceBlock = block.deviceBlock();
+    hosted.process(deviceBlock);
+    CHECK(device->received == 1);
 }
 
 TEST_CASE("the MIDI scratch holds every stream the port's budget admits",

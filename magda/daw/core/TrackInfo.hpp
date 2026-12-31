@@ -8,6 +8,7 @@
 
 #include <optional>
 
+#include "ArticulationSet.hpp"
 #include "ClipTypes.hpp"
 #include "RackInfo.hpp"
 #include "TrackChain.hpp"
@@ -157,6 +158,11 @@ struct TrackInfo {
     ModArray mods = createDefaultMods(0);
     MacroArray macros = createDefaultMacros();
 
+    /// The articulations the track's MIDI clips choose from (#3885).
+    ArticulationSet articulationSet;
+    /// A device in the FX chain whose named states they choose from instead.
+    DeviceId articulationDevice = INVALID_DEVICE_ID;
+
     /// The chain preset last loaded or saved here; the chain header's preset box shows it.
     juce::String chainPresetName;
 
@@ -215,6 +221,8 @@ struct TrackInfo {
             viewSettings = other.viewSettings;
             mods = other.mods;
             macros = other.macros;
+            articulationSet = other.articulationSet;
+            articulationDevice = other.articulationDevice;
             chainPresetName = other.chainPresetName;
             globalModsPanelOpen = other.globalModsPanelOpen;
             globalMacrosPanelOpen = other.globalMacrosPanelOpen;

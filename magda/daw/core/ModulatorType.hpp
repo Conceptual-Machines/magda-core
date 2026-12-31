@@ -24,13 +24,20 @@ namespace magda {
 
 struct ModInfo;
 
-/** @brief A note an extension modulator hears, at its sample of the block. */
+/** @brief A note or state select an extension modulator hears, at its sample of the block. */
 struct ModulatorNote {
-    enum class Kind : std::uint8_t { On, Off, AllOff };
+    enum class Kind : std::uint8_t {
+        On,
+        Off,
+        AllOff,
+        /// The articulation lane chose the state numbered @ref note on the modulator's device, as
+        /// NamedDeviceStates publishes it (#3885).
+        State,
+    };
 
     int sample = 0;
     Kind kind = Kind::On;
-    int channel = 1;  ///< 1 to 16; unset for AllOff
+    int channel = 1;  ///< 1 to 16; unset for AllOff and State
     int note = 0;     ///< 0 to 127; unset for AllOff
     float velocity = 0.0f;
 };

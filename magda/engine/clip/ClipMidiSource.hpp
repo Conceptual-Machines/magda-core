@@ -185,6 +185,9 @@ class ClipMidiSource final : public EngineMidiSource {
     /// Whether @p bytes more will fit, leaving room for every off still owed.
     bool fits(int bytes) const;
 
+    /// What emitting @p event costs against the port budget.
+    static int bytesOf(const MidiClipEvent& event);
+
     void emit(juce::MidiBuffer& out, EventSample sample, const MidiClipEvent& event);
 
     /// Note-off now, or owed if it will not fit. Always leaves the note not

@@ -16,7 +16,9 @@
 #include "clip/ClipMidiSource.hpp"
 #include "clip/ClipSnapshotCompiler.hpp"
 #include "clip/MidiClipCompiler.hpp"
+#include "core/ClipArticulations.hpp"
 #include "core/PitchExpressionCurve.hpp"
+#include "core/StateSelectMessage.hpp"
 
 /**
  * MIDI clip playback (#2039), on the audio thread.
@@ -2122,6 +2124,82 @@ TEST_CASE("A generated note under a clip note of its pitch does not cut it",
         CHECK(recorder.hanging().empty());
         REQUIRE(recorder.noteOffs().size() == 1);
         CHECK(recorder.noteOffs().front().beat() == Approx(2.0).margin(1e-9));
+    }
+}
+
+TEST_CASE("A device's state is selected before the notes, and again on a locate",
+          "[engine][clip][midi][3885]") {
+    constexpr auto kSelect = magda::GeneratedMidiEvent::kStateSelect;
+    auto clip = makeMidiClip(1, 0.0, 8.0);
+    clip.midiNotes.push_back(note(60, 4.0, 1.0));
+    ClipLane lane{kTrack, {clip}};
+    lane.generatedMidi[clip.id] = {{0.0, kSelect, 1, 0, 0.0, 700},
+                                   {0.0, kSelect, 3, 0, 0.0, 701},
+                                   {4.0, kSelect, 2, 0, 0.0, 700}};
+    Rig rig;
+    rig.publishLane(lane);
+
+    const auto selects = [](const Recorder& recorder) {
+        std::vector<std::pair<int, int>> out;
+        for (const auto& entry : recorder.captured)
+            if (const auto select = magda::StateSelectMessage::parse(
+                    entry.message.getRawData(), entry.message.getRawDataSize()))
+                out.emplace_back(select->device, select->state);
+        return out;
+    };
+    using Selects = std::vector<std::pair<int, int>>;
+
+    Recorder played;
+    rig.roll(0, blockOf(8.0) - 1, played);
+    CHECK(selects(played) == Selects{{700, 1}, {701, 3}, {700, 2}});
+    const auto on = std::ranges::find_if(
+        played.captured, [](const auto& entry) { return entry.message.isNoteOn(); });
+    CHECK(on == played.captured.end() - 2);
+
+    // Each device's own last state, not only the latest one.
+    Recorder located;
+    rig.locate(blockOf(6.0), located);
+    auto chased = selects(located);
+    std::ranges::sort(chased);
+    CHECK(chased == Selects{{700, 2}, {701, 3}});
+}
+
+TEST_CASE("Each loop pass starts on the articulation held at the loop's start",
+          "[engine][clip][midi][3885]") {
+    auto clip = makeMidiClip(1, 0.0, 12.0);
+    clip.loopEnabled = true;
+    magda::test::setMidiLoopStart(clip, 2.0);
+    magda::test::setMidiLoopLength(clip, 4.0);
+    clip.extensionLanes[magda::articulations::kLaneId] = {{0.0, juce::var("Legato")},
+                                                          {4.0, juce::var("Staccato")}};
+    magda::TrackInfo track;
+    track.articulationSet.articulations = {
+        {"Legato", magda::ArticulationSwitch::KeySwitch, 24, 100},
+        {"Staccato", magda::ArticulationSwitch::KeySwitch, 25, 100}};
+
+    ClipLane lane{kTrack, {clip}};
+    lane.generatedMidi[clip.id] = magda::articulations::playbackEvents(clip, track);
+    Rig rig;
+    rig.publishLane(lane);
+
+    // Which key is down at each beat, whichever pass it falls in.
+    const auto entry = clip.midiFold().anchorBeats;
+    for (int beat = 0; beat < 12; ++beat) {
+        CAPTURE(beat, entry);
+        Recorder recorder;
+        rig.roll(0, blockOf(beat + 0.5), recorder);
+        int down = -1;
+        for (const auto& event : recorder.captured)
+            if (event.message.isNoteOn())
+                down = event.message.getNoteNumber();
+            else if (event.message.isNoteOff() && event.message.getNoteNumber() == down)
+                down = -1;
+        double content = entry + beat;
+        while (content >= 6.0)
+            content -= 4.0;
+        CHECK(down == (content < 4.0 ? 24 : 25));
+        rig.stop(blockOf(beat + 0.5) + 1, recorder);
+        CHECK(recorder.hanging().empty());
     }
 }
 

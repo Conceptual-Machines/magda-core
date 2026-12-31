@@ -53,6 +53,7 @@ set(TEST_SOURCES
     extensions/test_track_decorations.cpp
     extensions/test_midi_event_generators.cpp
     extensions/test_drawer_lanes.cpp
+    extensions/test_articulations.cpp
     # An extension's device faceplates (#3535)
     ui/test_device_faceplate_registry.cpp
     ui/test_registered_presentation.cpp
@@ -1174,6 +1175,7 @@ target_sources(magda_juce_tests PRIVATE
     ../magda/daw/ui/components/pianoroll/MidiTakeLanesComponent.cpp
     ../magda/daw/ui/components/pianoroll/NoteExpressionLaneComponent.cpp
     ../magda/daw/ui/components/pianoroll/ProgramChangeLaneComponent.cpp
+    ../magda/daw/ui/components/pianoroll/ArticulationLaneComponent.cpp
     ../magda/daw/ui/components/pianoroll/VelocityLaneComponent.cpp
     ../magda/daw/ui/components/common/EditorRail.cpp
     ui/test_multiband_curve_view_juce.cpp
@@ -1240,6 +1242,7 @@ target_sources(magda_juce_tests PRIVATE
     ../magda/daw/ui/components/chain/compiled/CompiledMultibandCurveView.cpp
     ../magda/daw/ui/components/chain/layout/DeviceShellPainter.cpp
     ../magda/daw/ui/dialogs/ParameterConfigDialog.cpp
+    ../magda/daw/ui/dialogs/ArticulationSetDialog.cpp
     ../magda/daw/ui/panels/content/inspector/clip/ClipInspectorInit.cpp
     ../magda/daw/ui/panels/content/inspector/clip/ClipInspectorSections.cpp
     ../magda/daw/ui/panels/content/inspector/clip/ClipInspectorLifecycle.cpp

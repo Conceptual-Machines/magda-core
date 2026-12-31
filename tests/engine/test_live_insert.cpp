@@ -11,6 +11,7 @@
 
 #include "clip/ClipSnapshotFeed.hpp"
 #include "clip/ClipStreamFeed.hpp"
+#include "core/StateSelectMessage.hpp"
 #include "core/TrackInfo.hpp"
 #include "exec/RuntimeStateStore.hpp"
 #include "io/LiveInput.hpp"
@@ -166,6 +167,9 @@ TEST_CASE("A MIDI send is timed from the callback and releases what it holds",
         LiveInsert insert(device.inputs, device.outputs, {.midi = &port});
 
         juce::MidiBuffer midi;
+        // A device's state select stays inside the app (#3885).
+        midi.addEvent(magda::StateSelectMessage{7, 2}.bytes().data(),
+                      magda::StateSelectMessage::kSize, 0);
         midi.addEvent(juce::MidiMessage::noteOn(1, 60, 1.0f), 3);
         midi.addEvent(juce::MidiMessage::noteOn(2, 64, 1.0f), 5);
         midi.addEvent(juce::MidiMessage::noteOff(2, 64), 7);

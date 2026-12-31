@@ -135,6 +135,8 @@ void addNote(ModNoteEvent& event, ModNote note, float velocity) {
         case ModNote::Trigger:
             event.trigger = true;
             break;
+        case ModNote::State:
+            break;
     }
 }
 
@@ -538,9 +540,10 @@ void ModRuntime::queueNote(int index, const ParamTable& table, const BlockInfo& 
         using Kind = magda::ModulatorNote::Kind;
         magda::ModulatorNote event;
         event.sample = std::clamp(sample, 0, std::max(block.numSamples - 1, 0));
-        event.kind = note == ModNote::AllOff ? Kind::AllOff
-                     : note == ModNote::Off  ? Kind::Off
-                                             : Kind::On;
+        event.kind = note == ModNote::AllOff  ? Kind::AllOff
+                     : note == ModNote::Off   ? Kind::Off
+                     : note == ModNote::State ? Kind::State
+                                              : Kind::On;
         if (event.kind != Kind::AllOff) {
             event.channel = key / 128 + 1;
             event.note = key % 128;
@@ -592,6 +595,9 @@ void ModRuntime::queueNote(int index, const ParamTable& table, const BlockInfo& 
         case ModNote::AllOff:
             delayed.count = 0;
             break;
+
+        case ModNote::State:
+            return;
     }
 
     insertNote(state->notes, sample, note, velocity);

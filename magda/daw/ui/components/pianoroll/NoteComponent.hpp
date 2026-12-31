@@ -135,6 +135,8 @@ class NoteComponent : public juce::Component, public juce::TooltipClient, privat
     // Slice, Glue and Erase act on this note directly; returns true when the click was theirs.
     bool handleToolClick(juce::Point<float> local);
     void paintDrumHit(juce::Graphics& g, juce::Rectangle<float> bounds);
+    /// The note's own articulation, by name in @p room or as a dot where it does not fit.
+    void paintArticulation(juce::Graphics& g, juce::Rectangle<float> room);
 
     size_t noteIndex_;
     ClipId sourceClipId_;
@@ -149,6 +151,7 @@ class NoteComponent : public juce::Component, public juce::TooltipClient, privat
     double playedOffset_ = 0.0;
     juce::Colour colour_;
     bool muted_ = false;
+    juce::String articulation_;
     bool ghost_ = false;
     Style style_ = Style::Plain;
 
