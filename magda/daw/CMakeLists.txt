@@ -208,6 +208,7 @@ juce_add_binary_data(MagdaAssets
     ../../assets/icons/trackchain/device-time-bend.svg
     ../../assets/icons/trackchain/mb-faceplate.svg
     ../../assets/icons/trackchain/icon-spectrum-boldm.svg
+    ../../assets/icons/trackchain/icon-waveform-boldm.svg
     ../../assets/icons/trackchain/icon-levels-boldm.svg
     ../../assets/icons/trackchain/icon-checkmix-boldm.svg
     ../../assets/icons/trackchain/devices/audio-device.svg

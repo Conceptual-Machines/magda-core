@@ -361,6 +361,8 @@ class DeviceSlotComponent : public NodeComponent,
     juce::Label lentNote_;
     void toggleTimeBend();
     void toggleZones();
+    /// The panels device_ keeps shown or hidden, onto its custom UI.
+    void applyShownPanels();
     /// One of a faceplate's panels on or off, by its flag (#3201).
     void toggleFaceplatePanel(bool magda::DeviceInfo::*shown);
     void toggleViz();

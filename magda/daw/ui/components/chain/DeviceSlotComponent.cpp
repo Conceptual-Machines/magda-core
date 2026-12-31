@@ -935,7 +935,7 @@ std::vector<juce::Component*> DeviceSlotComponent::sidebarButtons() const {
     add(envelopePanelToggle_.get(), customUI_.hasPolySynthUI());
     add(vizToggle_.get(), customUI_.hasHaloUI() || customUI_.hasNimbusUI() ||
                               customUI_.hasMateriaUI() || customUI_.hasStruckUI() ||
-                              faustCustomView_ != nullptr ||
+                              customUI_.hasSamplerUI() || faustCustomView_ != nullptr ||
                               (traits_.compiledPresentation != nullptr &&
                                traits_.compiledPresentation->vizSlotWidth > 0));
     add(outputToggle_.get(), customUI_.hasImpulseResponseUI());
@@ -1001,6 +1001,7 @@ void DeviceSlotComponent::layoutSidebar(juce::Rectangle<int> bar) {
                            : customUI_.hasNimbusUI()     ? "Show the grain cloud"
                            : customUI_.hasMateriaUI()    ? "Show the modal response"
                            : customUI_.hasStruckUI()     ? "Show the body"
+                           : customUI_.hasSamplerUI()    ? "Show the sample and envelopes"
                            : faustCustomView_ != nullptr ? "Show the patch's view"
                            : specNamesViz                ? spec->vizTooltip
                                                          : "Show the visualisation");
@@ -1287,6 +1288,13 @@ void DeviceSlotComponent::toggleTimeBend() {
     resized();
     if (onDeviceLayoutChanged)
         onDeviceLayoutChanged();
+}
+
+void DeviceSlotComponent::applyShownPanels() {
+    customUI_.setSequencerTimeBendShown(device_.timeBendShown);
+    customUI_.setSamplerZonesShown(device_.zonesShown);
+    customUI_.setFaceplatePanelsShown(device_);
+    customUI_.setDrumGridViewsShown(device_.padPanelShown, device_.padChainShown);
 }
 
 void DeviceSlotComponent::toggleZones() {
@@ -2033,10 +2041,7 @@ void DeviceSlotComponent::updateFromDevice(const magda::DeviceInfo& device) {
     // Update custom UI if available
     if (customUI_.hasAnyUI() || faustUI_ || compiledPanel_) {
         updateDeviceSlotInlineUi(device_, compiledPanel_.get(), customUI_);
-        customUI_.setSequencerTimeBendShown(device_.timeBendShown);
-        customUI_.setSamplerZonesShown(device_.zonesShown);
-        customUI_.setFaceplatePanelsShown(device_);
-        customUI_.setDrumGridViewsShown(device_.padPanelShown, device_.padChainShown);
+        applyShownPanels();
         reclaimExpandedFaceplate();
     }
 
@@ -2835,6 +2840,10 @@ void DeviceSlotComponent::createCustomUI() {
 
     if (createdKind == DeviceSlotInlineUiKind::Custom) {
         updateDeviceSlotInlineUi(device_, compiledPanel_.get(), customUI_);
+        applyShownPanels();
+        if (customUI_.hasSamplerUI())
+            vizToggle_->updateSvgData(BinaryData::iconwaveformboldm_svg,
+                                      BinaryData::iconwaveformboldm_svgSize);
     }
     if (faustUI_ != nullptr) {
         faustUI_->setOnIdentityChanged(

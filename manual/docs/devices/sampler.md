@@ -8,6 +8,8 @@ The Sampler has 8 voices. Every zone a note falls into plays on its own voice, s
 
 The faceplate has four tabs, **Sample**, **Pitch**, **Filter**, and **Amp**, each a plot with its controls beside it. The **Show the zones** toggle in the device's sidebar opens a left panel with two tabs: **ZONES**, the zone list, and **VOICE**.
 
+The sidebar's **Show the sample and envelopes** toggle hides the plot on every tab, to make the device narrower. The tabs and their controls stay, with the sample's name, **ROOT**, and load button over the **START**, **END**, **LOOP IN**, and **LOOP OUT** boxes. The choice is saved with the project. While the plot is hidden, the [expand button](#expanding-the-waveform) still opens the waveform in the arrangement.
+
 ## Loading samples
 
 - Drag an audio file from the Media Explorer or your file manager onto the Sampler.

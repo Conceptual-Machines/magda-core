@@ -145,6 +145,9 @@ class SamplerUI : public juce::Component,
 
     /// The zone list beside the faceplate, from the slot footer's switch.
     void setZonesShown(bool shown);
+    /// Every tab's plot, the waveform and the envelopes alike, from the sidebar's switch (#3894).
+    /// Hidden, the device keeps the tabs and their controls.
+    void setPlotShown(bool shown);
     int preferredWidth() const;
     /// The zone the playhead belongs to, or -1.
     std::function<int()> getPlaybackZone;
@@ -213,6 +216,7 @@ class SamplerUI : public juce::Component,
     void refreshZoneRows();
     void selectZone(int index);
     bool zonesShown_ = true;
+    bool plotShown_ = true;
     bool selectAddedZone_ = false;  ///< Add zone was pressed; the next map selects the new one.
     /// The row under @p position, in this component's coordinates, or -1.
     int zoneRowAt(juce::Point<int> position) const;
@@ -345,9 +349,10 @@ class SamplerUI : public juce::Component,
     void lockLoopBoxes();
 
     // Areas resized() lays out and paint() draws into.
-    juce::Rectangle<int> waveArea_;
+    juce::Rectangle<int> waveArea_;      ///< Empty while the plots are hidden.
+    juce::Rectangle<int> controlsArea_;  ///< All that is under the tabs.
     juce::Rectangle<int> sampleStrip_;  ///< Over the waveform once a sample is in.
-    void layoutSampleStrip();
+    void layoutSampleStrip(juce::Rectangle<int> area);
     std::array<juce::Rectangle<int>, 2> sectionTitles_;
     std::vector<juce::Rectangle<int>> tiles_;
     std::vector<juce::Component*> tileControls_;  ///< What each tile holds, for its help text.

@@ -1435,6 +1435,44 @@ int runCheck() {
                       !waveform.getBounds().isEmpty(),
                   "the waveform did not come back");
 
+            // The sidebar's switch hides the plots and narrows the device (#3894).
+            auto& plotToggle = button(*slot, "Spectrum");
+            const auto plotShownInModel = [&] {
+                return tracks.getDeviceInChainByPath(samplerPath)->vizShown;
+            };
+            const int fullWidth = slot->getPreferredWidth();
+            check(plotToggle.isVisible(), "the Sampler has no switch for its plots");
+            press(plotToggle);
+            check(!plotShownInModel(), "hiding the plots did not reach the device");
+            check(slot->getPreferredWidth() < fullWidth, "hiding the plots left the width");
+            const int narrowWidth = slot->getPreferredWidth();
+            for (const int tab : {0, 1, 2, 3}) {
+                tabs->onChange(tab);
+                check(!waveform.isVisible(), "a tab shows the hidden waveform");
+                check(slot->getPreferredWidth() == narrowWidth, "a tab changed the device's width");
+            }
+            tabs->onChange(0);
+            check(button(*sampler, "Load Sample").isVisible(),
+                  "an empty Sampler with its plots hidden cannot load a sample");
+            press(waveformExpand);
+            check(expanded.holds(waveform) && waveform.isVisible(),
+                  "the hidden waveform cannot go to the arrangement");
+            press(waveformExpand);
+            check(waveform.getParentComponent() == sampler && !waveform.isVisible(),
+                  "the hidden waveform came back shown");
+            press(plotToggle);
+            check(plotShownInModel() && waveform.isVisible() &&
+                      slot->getPreferredWidth() == fullWidth,
+                  "the plots did not come back");
+            {
+                // A slot built for a device saved with them hidden.
+                auto saved = *tracks.getDeviceInChainByPath(samplerPath);
+                saved.vizShown = false;
+                DeviceSlotComponent rebuilt(saved);
+                check(rebuilt.getPreferredWidth() == narrowWidth,
+                      "a rebuilt Sampler forgot that its plots are hidden");
+            }
+
             press(waveformExpand);
             slot.reset();
             check(expanded.faceplate() == nullptr, "a deleted Sampler left its waveform out");

@@ -916,6 +916,8 @@ void DeviceCustomUIManager::setFaceplatePanelsShown(const magda::DeviceInfo& dev
         materiaUI_->setPanelsShown(device.oscPanelShown, device.vizShown);
     if (nimbusUI_)
         nimbusUI_->setCloudShown(device.vizShown);
+    if (samplerUI_)
+        samplerUI_->setPlotShown(device.vizShown);
     if (impulseResponseUI_)
         impulseResponseUI_->setPanelsShown(device.filterPanelShown, device.outputShown);
     if (struckUI_)
