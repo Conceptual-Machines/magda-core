@@ -5,6 +5,8 @@
 
 #include <algorithm>
 
+#include "ClipArticulations.hpp"
+
 namespace magda {
 
 namespace {
@@ -41,9 +43,9 @@ void MidiEventGenerators::changed() {
 }
 
 std::vector<GeneratedMidiEvent> MidiEventGenerators::generate(const ClipInfo& clip) const {
-    std::vector<GeneratedMidiEvent> events;
     if (!clip.isMidi())
-        return events;
+        return {};
+    auto events = articulations::playbackEvents(clip);
     for (const auto& [id, generator] : generators_) {
         if (!generator)
             continue;
@@ -88,7 +90,7 @@ void MidiEventGenerators::bakeInto(ClipInfo& clip) const {
                     {.noteNumber = event.data1, .value = event.data2, .beatPosition = event.beat});
                 break;
             default:
-                break;  // a note-off: the note-on's length places it
+                break;  // a note-off, which the note-on's length places, or a state select
         }
     }
     mergeFirst(clip.midiNotes, std::move(notes), &MidiNote::startBeat);

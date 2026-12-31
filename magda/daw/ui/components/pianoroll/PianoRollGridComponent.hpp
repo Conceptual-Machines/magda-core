@@ -426,6 +426,8 @@ class PianoRollGridComponent : public juce::Component,
     double getDefaultNoteLengthBeats() const;
     void rememberAddedNoteLength(double lengthBeats);
     void addDefaultNoteMenuItems(juce::PopupMenu& menu) const;
+    /// The submenu that gives the selected notes an articulation of their own (#3885).
+    void addArticulationMenu(juce::PopupMenu& menu, ClipId clipId);
     bool handleDefaultNoteMenuResult(int result);
 
     // Pending selection to apply after next refresh

@@ -8,11 +8,13 @@
 #include "../../themes/ActiveTheme.hpp"
 #include "../../themes/FontManager.hpp"
 #include "../common/SvgButton.hpp"
+#include "ArticulationLaneComponent.hpp"
 #include "BinaryData.h"
 #include "CCLaneComponent.hpp"
 #include "NoteExpressionLaneComponent.hpp"
 #include "ProgramChangeLaneComponent.hpp"
 #include "VelocityLaneComponent.hpp"
+#include "core/ClipArticulations.hpp"
 #include "core/ClipManager.hpp"
 #include "core/ClipOperations.hpp"
 #include "ui/components/common/MagdaAlertWindow.hpp"
@@ -387,6 +389,16 @@ void MidiDrawerComponent::paintLaneHeaders(juce::Graphics& g) {
         g.drawText(tab.name, nameX, top, leftMargin_ - 20 - nameX, 14,
                    juce::Justification::centredLeft, true);
 
+        if (const auto box = laneHeaderBox(lane); !box.isEmpty()) {
+            g.setColour(ActiveTheme::getColour(ActiveTheme::BACKGROUND));
+            g.fillRoundedRectangle(box.toFloat(), 3.0f);
+            g.setColour(ActiveTheme::getColour(ActiveTheme::BORDER));
+            g.drawRoundedRectangle(box.toFloat().reduced(0.5f), 3.0f, 1.0f);
+            g.setColour(ActiveTheme::getColour(ActiveTheme::TEXT_PRIMARY));
+            g.drawText(tab.extensionLane->headerText(), box.reduced(5, 0),
+                       juce::Justification::centredLeft, true);
+        }
+
         g.setColour(textColour.withAlpha(0.6f));
         auto closeX = static_cast<float>(leftMargin_ - 11);
         auto closeY = static_cast<float>(top + 7);
@@ -424,6 +436,9 @@ juce::String MidiDrawerComponent::getTooltip() {
     for (size_t i = 0; i < ccTabs_.size(); ++i)
         if (laneCloseBounds(static_cast<int>(i)).contains(at))
             return "Remove this lane.";
+    for (size_t i = 0; i < ccTabs_.size(); ++i)
+        if (laneHeaderBox(static_cast<int>(i)).contains(at))
+            return ccTabs_[i].extensionLane->headerTooltip();
     return {};
 }
 
@@ -449,6 +464,17 @@ juce::Rectangle<int> MidiDrawerComponent::laneCloseBounds(int laneIndex) const {
     const auto row = getLaneRowBounds(laneIndex);
     const int top = juce::jmax(row.getY() + 4, RESIZE_HANDLE_HEIGHT + PICKER_HEIGHT);
     return juce::Rectangle<int>(leftMargin_ - 18, top, 18, 15).getIntersection(row);
+}
+
+juce::Rectangle<int> MidiDrawerComponent::laneHeaderBox(int laneIndex) const {
+    const auto& lane = ccTabs_[static_cast<size_t>(laneIndex)].extensionLane;
+    if (lane == nullptr || lane->headerText().isEmpty())
+        return {};
+    const int top = laneCloseBounds(laneIndex).getBottom() + 2;
+    const juce::Rectangle<int> box(6, top, leftMargin_ - 12, 18);
+    const int bottom =
+        std::min(getLaneRowBounds(laneIndex).getBottom(), getHeight() - ADD_BUTTON_HEIGHT);
+    return box.getBottom() <= bottom && box.getWidth() > 20 ? box : juce::Rectangle<int>();
 }
 
 void MidiDrawerComponent::mouseDown(const juce::MouseEvent& e) {
@@ -477,6 +503,9 @@ void MidiDrawerComponent::mouseDown(const juce::MouseEvent& e) {
         if (getLaneRowBounds(static_cast<int>(i)).contains(e.getPosition())) {
             if (laneCloseBounds(static_cast<int>(i)).contains(e.getPosition()))
                 removeTab(static_cast<int>(i));
+            else if (const auto box = laneHeaderBox(static_cast<int>(i));
+                     box.contains(e.getPosition()))
+                ccTabs_[i].extensionLane->headerClicked(localAreaToGlobal(box));
             return;
         }
     }
@@ -501,6 +530,11 @@ void MidiDrawerComponent::growDrawerForLanes() {
     // Ask the parent to grow the drawer so each lane keeps a usable height
     // (the parent clamps to its own max)
     int preferred = RESIZE_HANDLE_HEIGHT + getLaneCount() * PREFERRED_LANE_HEIGHT;
+    // Room for its header box between the picker and the "+".
+    if (std::ranges::any_of(ccTabs_, [](const TabInfo& tab) {
+            return tab.extensionLane && tab.extensionLane->headerText().isNotEmpty();
+        }))
+        preferred += ADD_BUTTON_HEIGHT;
     if (onResizeDrag && getHeight() < preferred)
         onResizeDrag(preferred);
 }
@@ -605,6 +639,7 @@ void MidiDrawerComponent::showAddLaneMenu() {
     juce::PopupMenu menu;
     menu.addItem(1, "Pitchbend");
     menu.addItem(6, "Program Change");
+    menu.addItem(7, "Articulation");
     menu.addSeparator();
     menu.addItem(2, "CC 1 (Mod Wheel)");
     menu.addItem(3, "CC 7 (Volume)");
@@ -650,6 +685,9 @@ void MidiDrawerComponent::showAddLaneMenu() {
             case 6:
                 addProgramChangeTab();
                 break;
+            case 7:
+                addArticulationTab();
+                break;
             case 100: {
                 // Show dialog for custom CC number
                 auto* alert = new magda::MagdaAlertWindow("Custom CC", "Enter CC number (0-127):",
@@ -676,6 +714,21 @@ void MidiDrawerComponent::showAddLaneMenu() {
                 break;
         }
     });
+}
+
+void MidiDrawerComponent::addArticulationTab() {
+    if (std::ranges::any_of(
+            ccTabs_, [](const TabInfo& tab) { return tab.extensionId == articulations::kLaneId; }))
+        return;
+
+    TabInfo tab;
+    tab.extensionId = articulations::kLaneId;
+    tab.name = "Articulation";
+    auto lane = std::make_unique<ArticulationLaneComponent>();
+    lane->onHeaderChanged = [this] { repaint(); };
+    tab.extensionLane = std::move(lane);
+    tab.extensionLane->setView(extensionView());
+    addTab(std::move(tab));
 }
 
 void MidiDrawerComponent::addExtensionTab(const juce::String& id) {
@@ -724,7 +777,7 @@ void MidiDrawerComponent::changeListenerCallback(juce::ChangeBroadcaster*) {
     auto& registry = DrawerLaneExtensions::getInstance();
     for (int i = static_cast<int>(ccTabs_.size()) - 1; i >= 0; --i) {
         auto& tab = ccTabs_[static_cast<size_t>(i)];
-        if (tab.extensionId.isEmpty())
+        if (tab.extensionId.isEmpty() || tab.extensionId == articulations::kLaneId)
             continue;
         if (const auto* lane = registry.find(tab.extensionId)) {
             tab.name = lane->name;

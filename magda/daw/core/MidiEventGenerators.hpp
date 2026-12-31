@@ -6,7 +6,8 @@
  * @brief Extensions that add MIDI events to clip playback without storing them as notes (#3640).
  *
  * Message thread only. The engine asks for a clip's events each time it compiles the clips it
- * plays, so playback, loops, locates, freeze and render all hear the same events. They are not
+ * plays, so playback, loops, locates, freeze and render all hear the same events. The clip's
+ * articulations (ClipArticulations.hpp) come first, before any extension's. They are not
  * in the clip: MIDI export writes them through bakeInto(), and anything else that copies a clip's
  * events leaves them out.
  */

@@ -85,6 +85,30 @@ The drawer at the bottom of the editor shows one kind of lane at a time. Pick it
 
 Drag the drawer's top edge to resize it. The drawer grows automatically as CC lanes are added. A pencil or curve stroke in a lane is one undo step.
 
+## Articulations
+
+The **Articulation** lane picks how the instrument plays (legato, staccato, pizzicato and so on) by name, without key-switch notes in the clip. Add it from the **+** menu of the CC and pitchbend lanes.
+
+First name the track's articulations. Click the box under the lane's name, or the empty lane, to open the **Articulations** window. Give each one a name and what selects it on your instrument:
+
+- **Key switch**: a key such as `C#0` (middle C is C3) and its velocity.
+- **CC**: a controller number and its value.
+- **Program change**: a program number.
+
+The set is saved with the track in the project. **Save As...** writes it to a file and **Load...** reads one, so you can use it on other tracks and projects. If you rename an articulation, the track's clips follow.
+
+Then choose articulations in the lane:
+
+- **Drag** over some beats and pick a name for them. Hold ++alt++ to ignore the grid.
+- **Click** the empty lane to pick a name from there on, or a block to change or remove it.
+- **Drag the line** between two blocks to move it. ++delete++ removes the selected block.
+
+An articulation lasts until the next one. A block drawn with a dashed outline has a name that is not in the track's set, and does nothing.
+
+To give single notes their own articulation, select them, right-click and choose **Articulation**. It stays with the note when you move or copy it, and shows on the note in orange. **Follow the Lane** takes it off again. If notes that start together have different articulations, the first one is used for all of them.
+
+On playback MAGDA sends each switch ahead of the notes that start with it. A key switch is held until the next articulation.
+
 ## Editing Velocity with the Wheel
 
 Hold ++shift++ and scroll the wheel over a note to nudge its velocity, in steps and clamped to 1-127. If the note is part of the current selection the whole selection scales together; otherwise only that note changes. ++shift++ **+ wheel** over the empty grid edits the current selection. A small `v NN` readout appears by the cursor while you drag, and a full wheel spin collapses into a single undo step.

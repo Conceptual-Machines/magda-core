@@ -330,6 +330,28 @@ TEST_CASE("An extension modulator saves its type and state", "[project][mod][363
     CHECK(loaded.links[0].target == param(1));
 }
 
+TEST_CASE("Only an extension modulator hears a state select", "[engine][mod][3885]") {
+    auto extension = extensionMod(0, "test.keyswitch", {{0.0f}});
+    extension.links.push_back(ModLink{param(0), 1.0f, false, true});
+    ModInfo envelope(1);
+    envelope.setType(ModType::Envelope);
+    envelope.triggerMode = LFOTriggerMode::MIDI;
+    envelope.running = false;
+    envelope.links.push_back(ModLink{param(1), 1.0f, false, true});
+    const auto table = tableFor(trackWith({extension, envelope}));
+    Harness harness(table);
+
+    harness.run(table);
+    const float resting = harness.read(table, 1);
+    for (int modifier : {0, 1})
+        harness.mods.queueNote(modifier, table, blockOf(512), 64, ModNote::State, 5);
+    harness.run(table);
+
+    CHECK(harness.voice(0).kinds == std::vector{ModulatorNote::Kind::State});
+    CHECK(harness.voice(0).heard == std::vector<int>{5});
+    CHECK(harness.read(table, 1) == approx(resting));
+}
+
 TEST_CASE("Switching a listening modifier on re-routes its notes", "[engine][mod][3638]") {
     auto mod = extensionMod(0, "test.keyswitch", {{0.5f}});
     mod.links.push_back(ModLink{param(0), 1.0f, false, true});

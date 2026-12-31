@@ -68,7 +68,13 @@ struct ParamModifier;
  * by address with no discriminant to check.
  */
 /** @brief A note edge a modifier hears. */
-enum class ModNote : std::uint8_t { On, Off, AllOff, Trigger };
+enum class ModNote : std::uint8_t {
+    On,
+    Off,
+    AllOff,
+    Trigger,
+    State,  ///< a state select, its key the state; only an extension's modulator takes one
+};
 
 /** @brief The notes that reached one modifier at one sample of a block. */
 struct ModNoteEvent {

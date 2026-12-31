@@ -25,6 +25,7 @@
 #include "PitchFoldMap.hpp"
 #include "VelocityReadout.hpp"
 #include "core/ChordAnnotationCommands.hpp"
+#include "core/ClipArticulations.hpp"
 #include "core/ClipManager.hpp"
 #include "core/ClipTimeBend.hpp"
 #include "core/GestureRouter.hpp"
@@ -625,6 +626,7 @@ void PianoRollGridComponent::mouseDown(const juce::MouseEvent& e) {
             }
             menu.addItem(14, "Legato", selectedIndices.size() >= 2);
             menu.addItem(15, "Slice...", !selectedIndices.empty());
+            addArticulationMenu(menu, clipId_);
 
             // The clip's own bars show only in relative mode, so beat 1 is set there.
             const double clickBeat = pixelToBeat(e.x);
@@ -1409,6 +1411,51 @@ void PianoRollGridComponent::addDefaultNoteMenuItems(juce::PopupMenu& menu) cons
         velocityMenu.addItem(200 + velocity, juce::String(velocity), true,
                              defaultNoteVelocity_ == velocity);
     menu.addSubMenu("Default Velocity", velocityMenu);
+}
+
+void PianoRollGridComponent::addArticulationMenu(juce::PopupMenu& menu, ClipId clipId) {
+    const auto* clip = ClipManager::getInstance().getClip(clipId);
+    const auto* track =
+        clip != nullptr ? TrackManager::getInstance().getTrack(clip->trackId) : nullptr;
+    if (track == nullptr)
+        return;
+    const auto choices = articulations::choicesFor(*track);
+    if (choices.empty())
+        return;
+
+    std::map<ClipId, std::vector<EventId>> selected;
+    juce::StringArray names;
+    for (const auto& component : noteComponents_) {
+        const auto* source = ClipManager::getInstance().getClip(component->getSourceClipId());
+        if (!component->isSelected() || source == nullptr ||
+            component->getNoteIndex() >= source->midiNotes.size())
+            continue;
+        const auto& note = source->midiNotes[component->getNoteIndex()];
+        selected[source->id].push_back(note.id);
+        names.addIfNotAlreadyThere(articulations::ofNote(note));
+    }
+
+    const auto choose = [selected](const juce::String& name) {
+        return [selected, name] {
+            CompoundOperationScope scope("Set Note Articulation");
+            for (const auto& [id, notes] : selected)
+                articulations::setNotes(id, notes, name);
+        };
+    };
+    const auto isTicked = [&names](const juce::String& name) {
+        return names.size() == 1 && names[0] == name;
+    };
+    juce::PopupMenu submenu;
+    submenu.addItem("Follow the Lane", true, isTicked({}), choose({}));
+    submenu.addSeparator();
+    for (const auto& choice : choices) {
+        juce::PopupMenu::Item item(choice.name);
+        item.shortcutKeyDescription = choice.detail;
+        item.isTicked = isTicked(choice.name);
+        item.action = choose(choice.name);
+        submenu.addItem(std::move(item));
+    }
+    menu.addSubMenu("Articulation", submenu, !selected.empty() && !track->frozen);
 }
 
 bool PianoRollGridComponent::handleDefaultNoteMenuResult(int result) {
@@ -2508,6 +2555,7 @@ void PianoRollGridComponent::createNoteComponents() {
                 }
                 menu.addItem(14, "Legato", selectedIndices.size() >= 2);
                 menu.addItem(15, "Slice...", !selectedIndices.empty());
+                addArticulationMenu(menu, clipId);
 
                 menu.showMenuAsync(
                     juce::PopupMenu::Options(), [this, clipId, indices = std::move(selectedIndices),

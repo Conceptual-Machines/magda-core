@@ -318,7 +318,9 @@ std::unique_ptr<magda::engine::EngineDevice> createEngineDevice(const magda::Dev
 
     reportUnreadableState(device.pluginId, device.pluginState);
 
-    return std::make_unique<EngineMagdaDevice>(std::move(sdkDevice), offlineRender);
+    auto adapter = std::make_unique<EngineMagdaDevice>(std::move(sdkDevice), offlineRender);
+    adapter->setDeviceId(device.id);
+    return adapter;
 }
 
 bool canCreateEngineDevice(const juce::String& pluginId) {
