@@ -17,6 +17,7 @@
 #include "../common/TextSlider.hpp"
 #include "ClickableLabel.hpp"
 #include "LevelMeter.hpp"
+#include "MonitorCorrectionButton.hpp"
 #include "RoutingSelector.hpp"
 #include "core/TrackManager.hpp"
 
@@ -80,6 +81,7 @@ class MasterChannelStrip : public juce::Component,
     std::unique_ptr<juce::Label> titleLabel;
     std::unique_ptr<daw::ui::TextSlider> volumeSlider;
     std::unique_ptr<magda::SvgButton> speakerButton;  // Speaker on/off toggle
+    std::unique_ptr<MonitorCorrectionButton> correctionButton_;
 
     std::unique_ptr<RoutingSelector> outputSelector_;
     const HardwareChannels* hardware_ = nullptr;

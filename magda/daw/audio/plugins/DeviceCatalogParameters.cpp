@@ -69,6 +69,9 @@ bool applyDeviceDeclaration(magda::DeviceInfo& device) {
     if (device.format != magda::PluginFormat::Internal)
         return false;
 
+    const bool outputStage = isMasterOutputDevice(device.pluginId);
+    const bool stageChanged = std::exchange(device.masterOutputStage, outputStage) != outputStage;
+
     if (device.hasPluginState() && waitsForPatch(device))
         return false;
 
@@ -110,7 +113,7 @@ bool applyDeviceDeclaration(magda::DeviceInfo& device) {
                              return a.paramIndex < b.paramIndex;
                          });
 
-    return added || forwardingChanged || sidechainChanged;
+    return added || forwardingChanged || sidechainChanged || stageChanged;
 }
 
 }  // namespace magda::daw::audio

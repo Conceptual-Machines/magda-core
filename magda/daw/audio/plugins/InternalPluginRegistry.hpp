@@ -132,6 +132,9 @@ const InternalPluginSpec* findInternalPluginSpecWithTag(const char* tag);
 bool isInternalAnalysisPlugin(const juce::String& pluginId);
 int internalPostFxAnalysisOrder(const juce::String& pluginId);
 
+/// Whether the device corrects what the master plays, so it stands only in the master's post-FX.
+bool isMasterOutputDevice(const juce::String& pluginId);
+
 std::unique_ptr<MagdaDevice> createRegisteredDevice(const DevicePluginCreationContext& context);
 
 }  // namespace magda::daw::audio

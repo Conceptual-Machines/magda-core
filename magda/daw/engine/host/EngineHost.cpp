@@ -31,6 +31,7 @@
 #include "../../audio/io/CallbackLoad.hpp"
 #include "../../audio/io/XrunLog.hpp"
 #include "../../audio/midi/RecordingPreview.hpp"
+#include "../../audio/monitor/CorrectionProfiles.hpp"
 #include "../../audio/plugin_manager/ExternalPluginState.hpp"
 #include "../../audio/plugins/DevicePatchCompiler.hpp"
 #include "../../audio/plugins/DeviceStateDocument.hpp"
@@ -40,6 +41,7 @@
 #include "../../audio/plugins/engine/EngineExternalDevice.hpp"
 #include "../../audio/plugins/engine/EngineMagdaDevice.hpp"
 #include "../../core/AddressedParameters.hpp"
+#include "../../core/AppPaths.hpp"
 #include "../../core/AutomationManager.hpp"
 #include "../../core/ChainWalk.hpp"
 #include "../../core/ClipCommands.hpp"
@@ -442,6 +444,7 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
                                 private BindingRegistryListener,
                                 private SelectionManagerListener,
                                 private juce::ChangeListener,
+                                private daw::audio::monitor::CorrectionProfiles::Listener,
                                 public OfflineRenderHost,
                                 public LaunchHost,
                                 public InsertCaptureHost {
@@ -798,6 +801,8 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
         followTimeSignatureChanges();
         BindingRegistry::getInstance().addListener(this);
         SelectionManager::getInstance().addListener(this);
+        corrections_.setDirectory(paths::monitorCorrectionDir());
+        corrections_.addListener(this);
         devices_->addAudioCallback(this);
     }
 
@@ -812,6 +817,7 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
         devices_->removeAudioCallback(this);
         stopRecording(true, false);
         stopClockPorts(clockPorts_);
+        corrections_.removeListener(this);
         SelectionManager::getInstance().removeListener(this);
         BindingRegistry::getInstance().removeListener(this);
         ProjectManager::getInstance().removeListener(this);
@@ -932,6 +938,7 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
         if (session_ == nullptr || master == nullptr)
             return false;
         const auto started = juce::Time::getMillisecondCounterHiRes();
+        followMonitoredOutput();
 
         // Before the plan binds them, so an "all" route resolves to the inputs
         // this machine has now rather than to whichever of them has already
@@ -3257,6 +3264,8 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
             refreshHardwareOutputMap();
         if (outputsMoved)
             plan_.store(true, std::memory_order_relaxed);
+        // Another interface can have the same channels, and still be other monitors.
+        followMonitoredOutput();
         const auto inputsRefreshed =
             hardwareInputsStale_.exchange(false, std::memory_order_acq_rel);
         const auto inputsMoved = inputsRefreshed && refreshHardwareInputMap();
@@ -3744,6 +3753,34 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
     }
 
     // ===== The device =====
+
+    /// Tells the monitor corrections which device and channels the master plays to (#3831).
+    void followMonitoredOutput() {
+        daw::audio::monitor::MonitorOutput output;
+        auto* device = devices_ != nullptr ? devices_->getCurrentAudioDevice() : nullptr;
+        const auto* master = TrackManager::getInstance().getTrack(MASTER_TRACK_ID);
+        if (device != nullptr && master != nullptr) {
+            output.device = devices_->getAudioDeviceSetup().outputDeviceName;
+            if (output.device.isEmpty())
+                output.device = device->getName();
+            const auto route = engine::openMasterOutput(*master, hardwareOutputs_)
+                                   .value_or(engine::HardwareOutputRoute{});
+            const auto active = device->getActiveOutputChannels();
+            // Routes count the open channels; a profile names the interface's own.
+            for (auto physical = 0, packed = 0; physical <= active.getHighestBit(); ++physical)
+                if (active[physical]) {
+                    if (packed == route.leftChannel || packed == route.rightChannel)
+                        output.channels.push_back(physical);
+                    ++packed;
+                }
+        }
+        corrections_.setCurrentOutput(std::move(output));
+    }
+
+    /// A correction's latency is the master's, which only a plan carries.
+    void monitorCorrectionChanged() override {
+        wantPlan();
+    }
 
     bool refreshHardwareOutputMap() {
         juce::BigInteger active;
@@ -4713,6 +4750,8 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
     juce::AudioBuffer<float> masterScratch_;
     EngineHost::HardwareChannelProvider hardwareOutputProvider_;
     std::map<std::string, engine::HardwareOutputRoute> hardwareOutputs_;
+    daw::audio::monitor::CorrectionProfiles& corrections_ =
+        daw::audio::monitor::CorrectionProfiles::getInstance();
     std::map<std::string, engine::HardwareOutputRoute> publishedHardwareOutputs_;
     int hardwareOutputChannels_ = kChannels;
     std::atomic<bool> hardwareOutputsStale_{true};

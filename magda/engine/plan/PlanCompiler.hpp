@@ -102,6 +102,13 @@ RenderPlan compileRenderPlan(const std::vector<TrackInfo>& tracks, const TrackIn
                              const CompileOptions& options = {});
 
 /**
+ * @brief The channels the master's chosen output is on, or null when it names none that is open
+ *        and plays to the first ones.
+ */
+std::optional<HardwareOutputRoute> openMasterOutput(
+    const TrackInfo& master, const std::map<std::string, HardwareOutputRoute>& hardwareOutputs);
+
+/**
  * @brief Whether anything the compiler will emit for @p track consumes MIDI.
  *
  * The rule behind "no consumer, no source": a track whose live chain reads no

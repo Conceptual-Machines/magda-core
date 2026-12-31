@@ -143,6 +143,10 @@ struct DeviceBlock {
     DeviceParams params;
 
     BlockInfo block;
+
+    /// The slot is bypassed. Only a device that takes its own bypass sees this true: any other is
+    /// not in the plan while bypassed (#3831).
+    bool bypassed = false;
 };
 
 /**

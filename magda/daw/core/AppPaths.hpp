@@ -83,6 +83,7 @@ juce::File controllerScriptsDir();   // dataDir() / "Scripts" / "Controllers"
 juce::File controllerProfilesDir();  // dataDir() / "controllers"
 juce::File pluginConfigsDir();       // dataDir() / "PluginConfigs"
 juce::File drumkitsDir();            // presetsDir() / "Drumkits"
+juce::File monitorCorrectionDir();   // dataDir() / "MonitorCorrection"
 juce::File themesDir();              // userDocuments / "MAGDA" / "Themes"
 
 juce::File configFile();                                      // alwaysOSDefault() / "config.json"

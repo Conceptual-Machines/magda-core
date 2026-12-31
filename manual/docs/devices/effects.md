@@ -206,3 +206,20 @@ Enable it from **Settings > AI**, on the **Assistant** tab, by turning on the **
 The MCP server carries its own copy of the Faust compiler, so no separate Faust installation is required either. This is a separate thing from how the device runs your DSP during playback, described above; the server only checks that code compiles before MAGDA loads it.
 
 The server can also be wired into a separate MCP-aware AI assistant (Claude, Cursor, and similar) directly, by adding it to that client's MCP config; see the [project README](https://github.com/Conceptual-Machines/faust-mcp-magda) for details. This is independent of the MAGDA-side toggle.
+
+## Monitor Correction
+
+**Monitor Correction** corrects your speakers and room with filters designed in [Room EQ Wizard](https://www.roomeqwizard.com) (REW). It changes only what you hear: it goes in the master's [post-FX](../fx-chain.md#post-fx-section) and nowhere else, always runs last there, and is never part of an export or a capture of the master. The meters read the mix without it.
+
+**Loading a correction.** Click **Left** or **Right** to load a file for one speaker, or **Load for both speakers**. You can also drop a file on a speaker, or anywhere else on the device for both. Two kinds of REW export work:
+
+| Export | What it gives |
+|---|---|
+| **Filter impulse response** (WAV) | One stereo file for both speakers, or a mono file for each. It is converted when its sample rate is not the device's. |
+| **Filter settings** (text) | EQ bands: peak, shelf, low and high pass, notch and all pass filters. They add no latency. |
+
+A file that cannot be used is refused with the reason, and the correction you had stays. The cross beside a speaker removes its correction. **RESPONSE** draws both speakers' corrections, left in blue and right in amber.
+
+**One correction for each output.** Corrections are kept on your computer for each audio device and output pair, not in the project. Choosing another device or master output selects the correction for it. A project opened on another computer uses that computer's correction, or plays uncorrected when it has none.
+
+**Level.** A correction that boosts is turned down just enough that its boosts cannot clip. Bypassing plays the uncorrected mix at the same loudness, so you compare the sound and not the level. The [mixer's master strip](../mixer-view.md#master-channel-strip) has a button for the same bypass.

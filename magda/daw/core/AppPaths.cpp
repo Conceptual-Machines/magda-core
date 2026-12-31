@@ -187,6 +187,10 @@ juce::File pluginConfigsDir() {
     return dataDir().getChildFile("PluginConfigs");
 }
 
+juce::File monitorCorrectionDir() {
+    return dataDir().getChildFile("MonitorCorrection");
+}
+
 juce::File drumkitsDir() {
     return presetsDir().getChildFile("Drumkits");
 }

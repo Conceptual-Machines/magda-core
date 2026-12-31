@@ -23,6 +23,8 @@ enum class PlacementRefusal {
     DestinationCannotHostInstrument,  ///< An aux or group track, and the subtree has an instrument
     DestinationInsideSource,          ///< A rack being put inside one of its own chains
     OwnsMultiOutChildTracks,          ///< A device whose pairs drive child tracks of its own track
+    OnlyInMasterPostFx,               ///< A device that corrects the master's output (#3831)
+    AlreadyInMasterPostFx,            ///< A second device of that kind
 };
 
 /**

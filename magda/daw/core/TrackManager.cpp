@@ -222,6 +222,10 @@ void enforcePostFxAnalysisDeviceOrder(std::vector<PostFxChainElement>& elements)
             return false;  // leave non-analysis devices where they are
         return oa < ob;
     });
+    // What corrects the output is heard after everything else, so it is shown last too.
+    std::stable_partition(elements.begin(), elements.end(), [](const auto& element) {
+        return !daw::audio::isMasterOutputDevice(element.device.pluginId);
+    });
 }
 
 }  // namespace
@@ -2423,6 +2427,13 @@ DeviceId TrackManager::addDeviceToPostFx(TrackId trackId, const DeviceInfo& devi
         return INVALID_DEVICE_ID;
     }
 
+    if (const auto refusal = checkMasterOutputDevice(
+            ChainNodePath::postFxDevice(trackId, INVALID_DEVICE_ID), device.pluginId);
+        refusal != PlacementRefusal::Allowed) {
+        DBG("Cannot add '" << device.name << "' to post-fx chain: " << describe(refusal));
+        return INVALID_DEVICE_ID;
+    }
+
     DeviceInfo newDevice = device;
     newDevice.id = ids_.postFxDevices.take();
     if (newDevice.id == INVALID_DEVICE_ID)
@@ -2493,6 +2504,8 @@ DeviceId TrackManager::addDeviceToMixerAnalysis(TrackId trackId, const DeviceInf
         DBG("Cannot add instrument to mixer-analysis section");
         return INVALID_DEVICE_ID;
     }
+    if (daw::audio::isMasterOutputDevice(device.pluginId))
+        return INVALID_DEVICE_ID;
     // Mixer-analysis is rail-managed and unique per pluginId on each track.
     if (findMixerAnalysisDevice(trackId, device.pluginId) != INVALID_DEVICE_ID) {
         DBG("Mixer-analysis already has " << device.pluginId << "; skipping duplicate");

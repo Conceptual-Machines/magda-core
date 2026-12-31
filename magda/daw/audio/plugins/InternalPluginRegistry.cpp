@@ -181,6 +181,10 @@ int internalPostFxAnalysisOrder(const juce::String& pluginId) {
     return -1;
 }
 
+bool isMasterOutputDevice(const juce::String& pluginId) {
+    return internalPluginHasTag(pluginId, "master-output");
+}
+
 bool adoptCanonicalPluginType(const juce::ValueTree& state) {
     if (!state.isValid())
         return false;

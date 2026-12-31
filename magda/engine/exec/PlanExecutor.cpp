@@ -2950,7 +2950,8 @@ void PlanExecutor::renderOpUntimed(OpId id, const OpValue& published, const Bloc
                 .midiOutFractions = producesMidi ? &fractionsOut(id, 1) : nullptr,
                 .sidechain = {},
                 .params = deviceParams(i, window),
-                .block = inputTime};
+                .block = inputTime,
+                .bypassed = value.bypassed};
             if (discontinuousAhead_ && runSide_[i] == 0)
                 deviceBlock.block.continuous = false;
             if (op.inputs[2].valid())

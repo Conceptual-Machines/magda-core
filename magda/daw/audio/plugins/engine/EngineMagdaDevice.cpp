@@ -262,7 +262,7 @@ void EngineMagdaDevice::setOfflineRender(bool offline) {
 }
 
 int EngineMagdaDevice::latencySamples() const {
-    return latencySamples_;
+    return device_->latencyMovesWhilePrepared() ? device_->latencySamples() : latencySamples_;
 }
 
 double EngineMagdaDevice::tailSeconds() const {
@@ -308,6 +308,7 @@ void EngineMagdaDevice::writeParameters(const magda::engine::DeviceParams& param
 
 void EngineMagdaDevice::process(magda::engine::DeviceBlock& block) {
     writeParameters(block.params);
+    device_->setBypassed(block.bypassed);
 
     const auto numSamples = static_cast<int>(block.audio.getNumSamples());
     const auto numChannels =

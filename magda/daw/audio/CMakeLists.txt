@@ -360,6 +360,12 @@ set(_magda_base_device_support_sources
     "${CMAKE_CURRENT_SOURCE_DIR}/analysis/MaskingDetector.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/analysis/PassBands.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/insert_capture/CaptureWindowMath.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/monitor/CorrectionImport.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/monitor/CorrectionImport.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/monitor/CorrectionProfiles.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/monitor/CorrectionProfiles.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/monitor/MonitorCorrection.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/monitor/MonitorCorrection.hpp"
 )
 file(GLOB _magda_device_dsp_sources CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/faust_dsp/*.dsp")
@@ -383,6 +389,8 @@ set(_magda_neutral_base_device_sources
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/MidiNoteRules.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/MidiStrumPlugin.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/MidiStrumPlugin.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/plugins/MonitorCorrectionPlugin.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/plugins/MonitorCorrectionPlugin.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/OscilloscopePlugin.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/KeysPlugin.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/OscilloscopePlugin.hpp"

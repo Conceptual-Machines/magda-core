@@ -242,6 +242,8 @@ Master is always pre-fader, so the tag does not appear there. To choose the side
 !!! note
     Each analyzer kind is unique per track in the post-FX area — one Oscilloscope, one Spectrum Analyzer and one Levels meter at most — while regular effects can repeat.
 
+The [Monitor Correction](devices/effects.md#monitor-correction) device goes only here, on the master: it corrects what your speakers play and stays out of exports and master captures.
+
 ## Gain Staging
 
 Gain staging trims the output of every device in a chain so the whole chain holds a target headroom, without adjusting each one by hand.

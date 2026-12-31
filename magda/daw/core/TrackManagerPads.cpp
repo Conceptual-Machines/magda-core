@@ -203,6 +203,8 @@ DeviceId TrackManager::addDeviceToPad(const ChainNodePath& gridPath, ChainId pad
     if (auto* track = getTrack(gridPath.trackId);
         track != nullptr && !track->canHostInstrument() && device.isInstrument)
         return INVALID_DEVICE_ID;
+    if (checkMasterOutputDevice(gridPath, device.pluginId) != PlacementRefusal::Allowed)
+        return INVALID_DEVICE_ID;
 
     const auto savedIds = ids_;
     auto newDevice = prepareNewDevice(gridPath.trackId, device);

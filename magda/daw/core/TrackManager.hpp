@@ -444,6 +444,16 @@ class TrackManager : public daw::audio::DeviceIdAllocator, public daw::audio::De
      */
     PlacementRefusal checkNewDevice(const ChainNodePath& chainPath, const DeviceInfo& device) const;
 
+    /**
+     * @brief Whether a device of this kind may stand in @p chainPath, once at most in the
+     *        master's post-FX for one that corrects the master's output (#3831).
+     *
+     * @p replacing is the post-FX device it takes the place of, if any.
+     */
+    PlacementRefusal checkMasterOutputDevice(const ChainNodePath& chainPath,
+                                             const juce::String& pluginId,
+                                             DeviceId replacing = INVALID_DEVICE_ID) const;
+
     /// Give every device, rack and chain in @p elements a fresh id, recording
     /// what moved where in @p remap.
     ///

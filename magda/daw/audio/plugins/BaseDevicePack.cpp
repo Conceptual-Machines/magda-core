@@ -21,6 +21,7 @@
 #include "plugins/MidiFilterPlugin.hpp"
 #include "plugins/MidiKeyPlugin.hpp"
 #include "plugins/MidiStrumPlugin.hpp"
+#include "plugins/MonitorCorrectionPlugin.hpp"
 #include "plugins/OscilloscopePlugin.hpp"
 #include "plugins/PolyStepSequencerPlugin.hpp"
 #include "plugins/SidechainPlugin.hpp"
@@ -108,6 +109,7 @@ constexpr const char* kConvolutionTags[] = {"convolution", "impulse-response"};
 // spec whose own aliases collide that way.
 // "IR Reverb" is the device's name before it became Convolution, kept so agents still find it.
 constexpr const char* kConvolutionLoadAliases[] = {"impulseResponse", "IR Reverb"};
+constexpr const char* kMonitorCorrectionTags[] = {"master-output", "monitor-correction"};
 constexpr const char* kFaustTags[] = {"faust"};
 constexpr const char* kFaustInstrumentTags[] = {"faust-instrument"};
 constexpr const char* kOscilloscopeTags[] = {"analysis", "analyzer-popout", "post-fx-analysis-0"};
@@ -310,6 +312,18 @@ void registerNativeDevices(InternalPluginRegistry& registry) {
          // The impulse response lives in the device state, so a restore has to
          // rebuild the plugin from it rather than from a fresh tree.
          .createDevice = createDevice<MagdaConvolutionPlugin>});
+    add(registry,
+        {.pluginId = MonitorCorrectionPlugin::xmlTypeName,
+         .displayName = MonitorCorrectionPlugin::getPluginName(),
+         .browserCategory = "Utility",
+         .description =
+             "Corrects the speakers with filters measured in Room EQ Wizard. Goes on the master's "
+             "post-FX only, and never into an export or a master capture.",
+         .createMode = InternalPluginCreateMode::SavedStateOrFresh,
+         .showInBrowser = true,
+         .tags = kMonitorCorrectionTags,
+         .tagCount = static_cast<int>(std::size(kMonitorCorrectionTags)),
+         .createDevice = createDevice<MonitorCorrectionPlugin>});
     add(registry, {.pluginId = FaustPlugin::xmlTypeName,
                    .displayName = "Faust",
                    .browserCategory = "Custom DSP",

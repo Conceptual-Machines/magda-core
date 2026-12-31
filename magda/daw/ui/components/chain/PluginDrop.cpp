@@ -7,6 +7,7 @@
 
 #include "core/DrumGridPads.hpp"
 #include "core/PresetDrops.hpp"
+#include "core/StringTable.hpp"
 #include "core/TrackCommands.hpp"
 #include "core/TrackManager.hpp"
 #include "core/UndoManager.hpp"
@@ -60,13 +61,18 @@ bool warnIfDeviceRefused(const magda::ChainNodePath& chainPath, const magda::Dev
         return refusal != magda::PlacementRefusal::Allowed;
 
     const auto target = track->name + (chainPath.isPostFx() ? " Post FX" : "");
-    juce::AlertWindow::showAsync(juce::MessageBoxOptions()
-                                     .withIconType(juce::MessageBoxIconType::WarningIcon)
-                                     .withTitle("Device Not Added")
-                                     .withMessage("\"" + device.name + "\" can't be added. " +
-                                                  target + " doesn't take instruments.")
-                                     .withButton("OK", 0),
-                                 nullptr);
+    const auto reason = refusal == magda::PlacementRefusal::OnlyInMasterPostFx
+                            ? tr("monitor_correction.placement.master_post_fx")
+                        : refusal == magda::PlacementRefusal::AlreadyInMasterPostFx
+                            ? tr("monitor_correction.placement.already_there")
+                            : target + " doesn't take instruments.";
+    juce::AlertWindow::showAsync(
+        juce::MessageBoxOptions()
+            .withIconType(juce::MessageBoxIconType::WarningIcon)
+            .withTitle("Device Not Added")
+            .withMessage("\"" + device.name + "\" can't be added. " + reason)
+            .withButton("OK", 0),
+        nullptr);
     return true;
 }
 

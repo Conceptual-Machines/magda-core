@@ -51,6 +51,17 @@ class MagdaDevice : public sdk::Device {
                std::views::transform([this](int slot) { return parameterInfo(slot); });
     }
 
+    /**
+     * @brief Whether the slot is bypassed, told before every block to a device that bypasses
+     *        itself because it is part of the output stage (#3831). Audio thread.
+     */
+    virtual void setBypassed(bool /*bypassed*/) {}
+
+    /// Whether latencySamples() may move between prepares, and is safe to read at any time.
+    virtual bool latencyMovesWhilePrepared() const {
+        return false;
+    }
+
   protected:
     /// The host this device reports to, or null when it runs detached. Control thread.
     sdk::DeviceHost* host() const {

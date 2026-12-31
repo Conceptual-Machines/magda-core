@@ -15,6 +15,10 @@ const char* describe(PlacementRefusal refusal) {
             return "the destination is inside the rack being moved";
         case PlacementRefusal::OwnsMultiOutChildTracks:
             return "the device drives multi-out child tracks of its current track";
+        case PlacementRefusal::OnlyInMasterPostFx:
+            return "the device runs only in the master's post-FX";
+        case PlacementRefusal::AlreadyInMasterPostFx:
+            return "the master's post-FX already has one";
     }
     return "refused";
 }

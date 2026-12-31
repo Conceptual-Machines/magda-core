@@ -516,6 +516,10 @@ struct DeviceInfo {
     /// thru would bring back the notes it consumed (#2417).
     bool forwardsMidiInput = false;
 
+    /// Runs at the very end of the master's output, behind what captures and meters read, and
+    /// takes its own bypass (#3831). From the catalog's "master-output" tag; never saved.
+    bool masterOutputStage = false;
+
     // Audio channels the plugin reported (1 = mono, 2 = stereo), read from the
     // live plugin via getChannelNames. Stereo until it is asked. The chain
     // model wires from these: no audio input means the device is not connected
