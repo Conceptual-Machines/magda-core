@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "core/ParameterUtils.hpp"
+#include "core/StateSelectMessage.hpp"
 
 namespace magda::daw::audio::engine_adapter {
 
@@ -345,6 +346,11 @@ void EngineMagdaDevice::process(magda::engine::DeviceBlock& block) {
         occurrences_.restart();
         if (block.midiIn != nullptr)
             for (const auto metadata : *block.midiIn) {
+                if (const auto select =
+                        magda::StateSelectMessage::parse(metadata.data, metadata.numBytes);
+                    select && select->device != deviceId_)
+                    continue;
+
                 if (static_cast<int>(midiInScratch_.size()) >= midiInCapacity_) {
                     jassertfalse;  // a producer past the port's bound
                     break;

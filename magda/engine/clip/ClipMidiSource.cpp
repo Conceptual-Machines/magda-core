@@ -9,6 +9,7 @@
 #include <limits>
 
 #include "clip/SessionPlayback.hpp"
+#include "core/StateSelectMessage.hpp"
 
 namespace magda::engine {
 
@@ -54,7 +55,19 @@ bool ClipMidiSource::fits(int bytes) const {
     return bytesUsed_ + bytes + reserved <= kMaxMidiBytesPerPort;
 }
 
+int ClipMidiSource::bytesOf(const MidiClipEvent& event) {
+    // A buffer adds six bytes to each message.
+    return event.isStateSelect() ? StateSelectMessage::kSize + 6 : kMidiShortMessageBytes;
+}
+
 void ClipMidiSource::emit(juce::MidiBuffer& out, EventSample sample, const MidiClipEvent& event) {
+    if (event.isStateSelect()) {
+        const auto bytes = StateSelectMessage{event.stateDevice, event.data1}.bytes();
+        out.addEvent(bytes.data(), StateSelectMessage::kSize, sample.value);
+        bytesUsed_ += bytesOf(event);
+        return;
+    }
+
     // Two bytes or three, by status. Program change and channel pressure carry
     // one data byte, and building them as three makes a message whose length
     // disagrees with its status: JUCE would hand a synth a byte nobody sent.
@@ -288,11 +301,12 @@ void ClipMidiSource::chaseClip(juce::MidiBuffer& out, const BlockInfo& block,
     // endNote do not touch the scratch, and copying a reserved vector on the
     // audio thread would allocate, which is the one thing this class may not do.
     for (std::size_t i = 0; i < scratch_.size(); ++i) {
-        if (!fits(kMidiShortMessageBytes)) {
+        const auto& event = clip.events.events[static_cast<std::size_t>(scratch_[i])];
+        if (!fits(bytesOf(event))) {
             dropped_.fetch_add(1, std::memory_order_relaxed);
             continue;
         }
-        emit(out, sample, clip.events.events[static_cast<std::size_t>(scratch_[i])]);
+        emit(out, sample, event);
     }
 
     // Then the notes this instant is inside.
@@ -493,7 +507,7 @@ void ClipMidiSource::renderClip(juce::MidiBuffer& out, const BlockInfo& block,
                 if (inHole(clip, timelineBeat))
                     continue;
 
-                if (!fits(kMidiShortMessageBytes)) {
+                if (!fits(bytesOf(event))) {
                     dropped_.fetch_add(1, std::memory_order_relaxed);
                     continue;
                 }

@@ -543,6 +543,8 @@ class TrackManager : public daw::audio::DeviceIdAllocator, public daw::audio::De
     bool isAnyTrackInSessionMode() const;
     void setTrackMixerChannelWidth(TrackId trackId, int width);
     void setTrackMixerFaderTopInset(TrackId trackId, int inset);
+    /** @brief Sets what the track's MIDI clips choose articulations from (#3885). */
+    void setTrackArticulations(TrackId trackId, const ArticulationSet& set, DeviceId device);
 
     // Track routing setters (notify listeners and forward to bridges)
     void setTrackMidiInput(TrackId trackId, const juce::String& deviceId);

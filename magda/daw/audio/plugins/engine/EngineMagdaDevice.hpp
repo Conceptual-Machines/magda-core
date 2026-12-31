@@ -14,6 +14,7 @@
 
 #include "core/ParameterInfo.hpp"
 #include "core/ParameterUtils.hpp"
+#include "core/TypeIds.hpp"
 #include "exec/EngineDevice.hpp"
 #include "plugins/DeviceTiming.hpp"
 #include "plugins/MagdaDevice.hpp"
@@ -96,6 +97,12 @@ class EngineMagdaDevice final : public magda::engine::EngineDevice, private sdk:
      */
     void setStateReporter(std::function<void(sdk::StateNode)> reporter) {
         stateReporter_ = std::move(reporter);
+    }
+
+    /// Which device of the project this is; state selects for any other stay out of its MIDI
+    /// (#3885). Set before the first block.
+    void setDeviceId(magda::DeviceId id) {
+        deviceId_ = id;
     }
 
     /// Called on the control thread when the device asks for its properties to be re-read.
@@ -185,6 +192,7 @@ class EngineMagdaDevice final : public magda::engine::EngineDevice, private sdk:
 
     double sampleRate_ = 44100.0;
     int latencySamples_ = 0;
+    magda::DeviceId deviceId_ = magda::INVALID_DEVICE_ID;
     bool offlineRender_ = false;
     bool prepared_ = false;
 };

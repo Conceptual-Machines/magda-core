@@ -43,6 +43,8 @@ constexpr int kMpeLastMemberChannel = mpe::kLastMemberChannel;
 /// ons because two notes of one pitch meeting exactly is otherwise a coin toss
 /// between a retrigger and a hung note.
 int rankOf(std::uint8_t status) {
+    if (status == GeneratedMidiEvent::kStateSelect)
+        return 0;
     switch (status & 0xf0u) {
         case kControlChange:
             return 0;
@@ -278,7 +280,7 @@ void indexStreams(MidiEventList& list) {
         const auto& event = list.events[i];
         const auto kind = event.kind();
         if (kind != kControlChange && kind != kPitchWheel && kind != kChannelPressure &&
-            kind != kProgramChange)
+            kind != kProgramChange && !event.isStateSelect())
             continue;
 
         // Channel pressure is indexed with the rest. It is per-channel state a
@@ -290,7 +292,9 @@ void indexStreams(MidiEventList& list) {
         const auto controller = kind == kPitchWheel        ? MidiControllerStream::kPitchBend
                                 : kind == kChannelPressure ? MidiControllerStream::kChannelPressure
                                 : kind == kProgramChange   ? MidiControllerStream::kProgram
-                                                           : static_cast<int>(event.data1);
+                                : event.isStateSelect()
+                                    ? MidiControllerStream::kStateSelect + event.stateDevice
+                                    : static_cast<int>(event.data1);
 
         const auto isThisStream = [&](const MidiControllerStream& stream) {
             return stream.channel == event.channel() && stream.controller == controller;
@@ -436,7 +440,7 @@ MidiEventList compileMidiEvents(const ClipInfo& clip, double curveFloorBeats) {
         }
 
         pending.push_back(PendingEvent{MidiClipEvent{note.startBeat, statusFor(kNoteOn, channel),
-                                                     number, velocity, false, endBeat},
+                                                     number, velocity, false, -1, endBeat},
                                        pairId});
 
         if (endedBySelf)
@@ -632,7 +636,8 @@ void addGeneratedEvents(MidiEventList& list, const std::vector<GeneratedMidiEven
 
     std::set<NoteKey> struck;
     for (const auto& event : generated) {
-        MidiClipEvent compiled{event.beat, event.status, event.data1, event.data2, true};
+        MidiClipEvent compiled{event.beat,  event.status, event.data1,
+                               event.data2, true,         event.stateDevice};
         if (compiled.isNoteOff())
             continue;  // the note-on's length places it
         if (compiled.isNoteOn()) {

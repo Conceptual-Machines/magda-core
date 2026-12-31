@@ -1,5 +1,6 @@
 target_sources(magda_daw_app PRIVATE
     FourOscConversionPrompt.cpp
+    ArticulationSetDialog.cpp
     ExportAudioDialog.cpp
     ExportMidiDialog.cpp
     GainStagingDialog.cpp
@@ -9,6 +10,7 @@ target_sources(magda_daw_app PRIVATE
     AboutDialog.cpp
     Mascot.cpp
     SplashScreen.cpp
+    ArticulationSetDialog.hpp
     ExportAudioDialog.hpp
     ExportMidiDialog.hpp
     GainStagingDialog.hpp

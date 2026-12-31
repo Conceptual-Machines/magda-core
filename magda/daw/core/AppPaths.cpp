@@ -195,6 +195,10 @@ juce::File drumkitsDir() {
     return presetsDir().getChildFile("Drumkits");
 }
 
+juce::File articulationsDir() {
+    return presetsDir().getChildFile("Articulations");
+}
+
 // User-authored JSON themes. Anchored to the fixed Documents/MAGDA location
 // (not the overridable presets root) so a relocated preset library never
 // silently moves where themes are discovered.

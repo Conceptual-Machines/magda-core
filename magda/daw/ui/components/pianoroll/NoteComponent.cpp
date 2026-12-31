@@ -12,6 +12,7 @@
 #include "MidiEditTool.hpp"
 #include "MidiEditorKey.hpp"
 #include "NoteGridHost.hpp"
+#include "core/ClipArticulations.hpp"
 #include "core/ClipManager.hpp"
 #include "core/MidiNoteCommands.hpp"
 #include "core/TrackManager.hpp"
@@ -105,6 +106,9 @@ void NoteComponent::paint(juce::Graphics& g) {
         g.setFont(labelFont);
         g.setColour(getContrastingNoteLabelColour(fillColour));
         g.drawText(noteName, labelBounds, juce::Justification::centredLeft, false);
+        paintArticulation(g, labelBounds.withTrimmedLeft(labelWidth + 4.0f));
+    } else {
+        paintArticulation(g, {});
     }
 
     // Resize handle highlights
@@ -119,6 +123,27 @@ void NoteComponent::paint(juce::Graphics& g) {
             g.fillRect(getWidth() - RESIZE_HANDLE_WIDTH, 0, RESIZE_HANDLE_WIDTH, getHeight());
         }
     }
+}
+
+void NoteComponent::paintArticulation(juce::Graphics& g, juce::Rectangle<float> room) {
+    if (articulation_.isEmpty())
+        return;
+    const auto font = FontManager::getInstance().getUIFont(kNoteLabelFontSize);
+    const auto width = juce::GlyphArrangement::getStringWidth(font, articulation_) + 8.0f;
+    const auto tagColour = ActiveTheme::getColour(ActiveTheme::ACCENT_ATTENTION);
+    if (width > room.getWidth()) {
+        constexpr float kDot = 5.0f;
+        g.setColour(tagColour);
+        g.fillEllipse(static_cast<float>(getWidth()) - kDot - 2.0f, 2.0f, kDot, kDot);
+        return;
+    }
+    const auto tag =
+        room.withWidth(width).withSizeKeepingCentre(width, std::min(room.getHeight(), 14.0f));
+    g.setColour(tagColour);
+    g.fillRoundedRectangle(tag, 2.0f);
+    g.setColour(getContrastingNoteLabelColour(tagColour));
+    g.setFont(font);
+    g.drawText(articulation_, tag, juce::Justification::centred, false);
 }
 
 void NoteComponent::paintDrumHit(juce::Graphics& g, juce::Rectangle<float> bounds) {
@@ -529,6 +554,7 @@ void NoteComponent::updateFromNote(const MidiNote& note, juce::Colour colour) {
     lengthBeats_ = note.lengthBeats;
     velocity_ = note.velocity;
     muted_ = note.muted;
+    articulation_ = articulations::ofNote(note);
     colour_ = colour;
     repaint();
 }

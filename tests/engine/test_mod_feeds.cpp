@@ -10,6 +10,8 @@
 #include <vector>
 
 #include "EngineSessionScaffold.hpp"
+#include "core/ModulatorType.hpp"
+#include "core/StateSelectMessage.hpp"
 #include "core/TrackInfo.hpp"
 #include "core/TrackManager.hpp"
 #include "exec/EngineSession.hpp"
@@ -267,6 +269,65 @@ TEST_CASE("A clip's note reaches a MIDI-triggered modifier", "[engine][mod][feed
     for (int block = 0; block < 8; ++block)
         heard.push_back(session.render());
     CHECK(std::ranges::any_of(heard, [](float level) { return level > 1e-3f; }));
+}
+
+namespace {
+
+/// Holds the last state it was told to go to, as a tenth per state.
+class StateVoice final : public ModulatorVoice {
+  public:
+    void process(const ModulatorProgram&, const ModulatorBlock& block,
+                 std::span<float> outputs) override {
+        for (const auto& note : block.notes)
+            if (note.kind == ModulatorNote::Kind::State)
+                level_ = 0.1f * static_cast<float>(note.note);
+        std::ranges::fill(outputs, level_);
+    }
+
+  private:
+    float level_ = 0.0f;
+};
+
+struct StateProgram final : ModulatorProgram {
+    std::unique_ptr<ModulatorVoice> createVoice(double) const override {
+        return std::make_unique<StateVoice>();
+    }
+};
+
+}  // namespace
+
+TEST_CASE("A state select reaches the modulators of the device it names, and no other's",
+          "[engine][mod][feeds][3885]") {
+    static const bool registered = registerModulatorType(
+        {"test.states", "States", ModulatorOutput::Hold, {}, [](const ModInfo&) {
+             return std::make_shared<StateProgram>();
+         }});
+    REQUIRE(registered);
+
+    auto track = makeTrack(1);
+    track.volume = 1.0f;
+    auto device = makeDevice(7);
+    ModInfo mod(0);
+    mod.setType(ModType::Extension);
+    mod.extensionType = "test.states";
+    mod.links.push_back(ModLink{ControlTarget::pluginParam(ChainNodePath::topLevelDevice(1, 7), 0),
+                                1.0f, false, true});
+    device.mods = {mod};
+    track.chain.fxChainElements.push_back(makeDeviceElement(device));
+
+    ScriptedMidi midi;
+    Session session({track}, &midi, NoteFrom::Clip);
+    REQUIRE(session.published);
+    CHECK(session.render() == approx(0.0f));
+
+    const auto select = [&](DeviceId id, int state) {
+        const auto bytes = StateSelectMessage{id, state}.bytes();
+        midi.pending.addEvent(bytes.data(), StateSelectMessage::kSize, 0);
+        return session.render();
+    };
+    CHECK(select(8, 5) == approx(0.0f));
+    CHECK(select(7, 5) == approx(0.5f));
+    CHECK(session.render() == approx(0.5f));
 }
 
 TEST_CASE("A note a device plays in front of the instrument reaches a MIDI-triggered modifier",

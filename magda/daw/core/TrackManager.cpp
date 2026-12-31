@@ -20,6 +20,7 @@
 #include "DeviceState.hpp"
 #include "DrumGridPads.hpp"
 #include "LegacyDeviceAliases.hpp"
+#include "MidiEventGenerators.hpp"
 #include "PadChannels.hpp"
 #include "PluginCapabilities.hpp"
 #include "PluginPreferences.hpp"
@@ -1125,6 +1126,7 @@ TrackId TrackManager::duplicateTrack(TrackId trackId, bool includeDevices,
     remap.devices = std::move(ids.devices);
     remap.racks = std::move(ids.racks);
     remap.chains = std::move(ids.chains);
+    remapDuplicateId(remap.devices, newTrack.articulationDevice);
     remapDuplicatedLinks(newTrack.macros, newTrack.mods, ChainNodePath::trackLevel(newTrack.id),
                          remap);
     remapDuplicatedElements(newTrack.chain.fxChainElements, ChainNodePath::trackLevel(newTrack.id),
@@ -1731,6 +1733,17 @@ void TrackManager::setTrackMixerFaderTopInset(TrackId trackId, int inset) {
         track->mixerFaderTopInset = clamped;
         notifyTrackPropertyChanged(trackId);
     }
+}
+
+void TrackManager::setTrackArticulations(TrackId trackId, const ArticulationSet& set,
+                                         DeviceId device) {
+    auto* track = getTrack(trackId);
+    if (track == nullptr || (track->articulationSet == set && track->articulationDevice == device))
+        return;
+    track->articulationSet = set;
+    track->articulationDevice = device;
+    notifyTrackPropertyChanged(trackId);
+    MidiEventGenerators::getInstance().changed();
 }
 
 void TrackManager::setAudioEngine(AudioEngine* audioEngine) {

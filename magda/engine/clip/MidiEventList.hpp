@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "core/GeneratedMidiEvent.hpp"
 #include "core/MidiClipFold.hpp"
 
 /**
@@ -52,6 +53,9 @@ struct MidiClipEvent {
     /// Added by an extension rather than authored in the clip (#3640). Sits in padding.
     bool generated = false;
 
+    /// State selects only: the device it is for (#3885). Sits in padding.
+    std::int32_t stateDevice = -1;
+
     /// Note-ons only: the beat this note stops sounding at.
     ///
     /// The only field with no counterpart in the model, and what makes
@@ -76,6 +80,9 @@ struct MidiClipEvent {
     }
     bool isNoteOff() const {
         return kind() == 0x80u || (kind() == 0x90u && data2 == 0);
+    }
+    bool isStateSelect() const {
+        return status == GeneratedMidiEvent::kStateSelect;
     }
     bool isNoteEdge() const {
         return isNoteOn() || isNoteOff();
@@ -108,7 +115,8 @@ struct MidiControllerStream {
     /// 1 to 16.
     int channel = 1;
 
-    /// The controller number, or @ref kPitchBend, @ref kChannelPressure or @ref kProgram.
+    /// The controller number, or @ref kPitchBend, @ref kChannelPressure, @ref kProgram
+    /// or @ref kStateSelect.
     int controller = 0;
 
     /// Indices into MidiEventList::events, ascending.
@@ -125,6 +133,9 @@ struct MidiControllerStream {
 
     /// Program change, chased so a locate past one plays the program it chose.
     static constexpr int kProgram = 258;
+
+    /// State selects, one stream per device: this plus the device id (#3885).
+    static constexpr int kStateSelect = 1000;
 };
 
 /** The authored poly-aftertouch history for one note/channel pair. */

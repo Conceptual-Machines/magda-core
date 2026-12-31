@@ -179,11 +179,15 @@ class MidiDrawerComponent : public juce::Component,
     juce::Rectangle<int> getLaneRowBounds(int laneIndex) const;
     /// The close button beside a lane's name.
     juce::Rectangle<int> laneCloseBounds(int laneIndex) const;
+    /// The box under a lane's name (DrawerLaneComponent::headerText); empty without one or
+    /// where it does not fit.
+    juce::Rectangle<int> laneHeaderBox(int laneIndex) const;
 
     // Lane management
     void addCCTab(int ccNumber);
     void addPitchBendTab();
     void addProgramChangeTab();
+    void addArticulationTab();
     void addExtensionTab(const juce::String& id);
     DrawerLaneView extensionView() const;
     void syncExtensionLanes();

@@ -8,6 +8,7 @@ target_sources(magda_daw_app PRIVATE
     VelocityLaneComponent.cpp
     CCLaneComponent.cpp
     ProgramChangeLaneComponent.cpp
+    ArticulationLaneComponent.cpp
     NoteExpressionLaneComponent.cpp
     MidiDrawerComponent.cpp
     MidiEditTool.cpp
@@ -21,6 +22,7 @@ target_sources(magda_daw_app PRIVATE
     VelocityLaneComponent.hpp
     CCLaneComponent.hpp
     ProgramChangeLaneComponent.hpp
+    ArticulationLaneComponent.hpp
     NoteExpressionLaneComponent.hpp
     MidiDrawerComponent.hpp
     MidiEditTool.hpp
