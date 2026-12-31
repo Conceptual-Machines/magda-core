@@ -1114,6 +1114,17 @@ target_sources(magda_juce_tests PRIVATE
     ../magda/daw/ui/components/mixer/MonitorCorrectionButton.cpp
     ../magda/daw/ui/components/chain/custom_ui/MonitorCorrectionUI.cpp
     ../magda/daw/ui/components/chain/slot/DeviceFaceplateRegistry.cpp
+    # A drag of the Sampler's markers reaches every sample (#3893)
+    ui/test_sampler_markers_juce.cpp
+    ../magda/daw/ui/components/chain/custom_ui/SamplerEnvelopeView.cpp
+    ../magda/daw/ui/components/chain/custom_ui/SamplerUI.cpp
+    ../magda/daw/ui/components/chain/custom_ui/SamplerWaveformPane.cpp
+    ../magda/daw/ui/components/chain/custom_ui/SamplerZoneEditor.cpp
+    ../magda/daw/ui/components/chain/custom_ui/SamplerZoneList.cpp
+    ../magda/daw/ui/components/chain/custom_ui/SamplerZoneRow.cpp
+    ../magda/daw/ui/components/chain/custom_ui/SequencerFaceplate.cpp
+    ../magda/daw/ui/components/chain/ZoneBar.cpp
+    ../magda/daw/ui/components/common/SegmentedChoice.cpp
     # The audio editor's grid is its clip's, not the arrangement's (#3694)
     ui/test_waveform_editor_grid_juce.cpp
     ../magda/daw/ui/panels/content/WaveformEditorContent.cpp

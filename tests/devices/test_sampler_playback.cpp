@@ -240,6 +240,24 @@ TEST_CASE("A zone of a list plays its own markers", "[devices][sampler][3098]") 
     CHECK(fromParameters.play(60, 1.0f, 8).getSample(0, 0) == Catch::Approx(501.0f));
 }
 
+TEST_CASE("A marker parameter plays from and to the frame it was set to",
+          "[devices][sampler][3893]") {
+    constexpr double kRate = 48000.0;
+    auto zone = rampZone(1024, kRate);
+    zone.regionFromParameters = true;
+    ZoneSynth synth({zone}, kRate);
+    for (int frame = 1; frame < 1000; ++frame) {
+        // As a parameter holds it: float seconds, on either side of the frame.
+        synth.voice().setParameterRegion({.start = static_cast<float>(frame / kRate),
+                                          .end = static_cast<float>((frame + 4) / kRate)});
+        const auto played = synth.play(60, 1.0f, 8);
+        INFO("frame " << frame);
+        REQUIRE(played.getSample(0, 0) == static_cast<float>(frame + 1));
+        REQUIRE(played.getSample(0, 3) == static_cast<float>(frame + 4));
+        REQUIRE(played.getSample(0, 4) == 0.0f);
+    }
+}
+
 TEST_CASE("A playing note keeps the Sample Start it began with", "[devices][sampler][3731]") {
     auto zone = rampZone(1024);
     zone.regionFromParameters = true;
