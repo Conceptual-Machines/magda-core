@@ -7,6 +7,7 @@
 #include "BaseInspector.hpp"
 #include "core/ClipManager.hpp"
 #include "core/SelectionManager.hpp"
+#include "core/TrackManager.hpp"
 
 namespace magda::daw::ui {
 
@@ -14,15 +15,18 @@ namespace magda::daw::ui {
  * @brief Inspector for MIDI note properties
  *
  * A header naming the pitch (or the note count) over the owning clip, then
- * captioned rows for Pitch, Velocity, Start and Length.
+ * captioned rows for Pitch, Velocity, Start and Length, and for the notes' own
+ * articulation when the track has any.
  *
- * All four properties are draggable. For multi-selection, shows property
+ * The first four are draggable. For multi-selection, shows property
  * ranges and allows relative delta-based adjustments via dragging.
  *
  * Updates via UndoManager commands to support undo/redo.
  * Listens to ClipManager for realtime data updates.
  */
-class NoteInspector : public BaseInspector, private magda::ClipManagerListener {
+class NoteInspector : public BaseInspector,
+                      private magda::ClipManagerListener,
+                      private magda::TrackManagerListener {
   public:
     NoteInspector();
     ~NoteInspector() override;
@@ -57,6 +61,9 @@ class NoteInspector : public BaseInspector, private magda::ClipManagerListener {
     juce::Label noteLengthLabel_;
     std::unique_ptr<magda::DraggableValueLabel> noteLengthValue_;
 
+    juce::Label articulationLabel_;
+    juce::ComboBox articulation_;
+
     // Multi-selection range cache
     struct NoteRange {
         bool valid = false;  // True if at least one note was processed
@@ -81,6 +88,13 @@ class NoteInspector : public BaseInspector, private magda::ClipManagerListener {
     // ClipManagerListener
     void clipsChanged() override {}
     void clipPropertyChanged(magda::ClipId clipId) override;
+
+    // TrackManagerListener
+    void tracksChanged() override {}
+    void trackPropertyChanged(int trackId) override;
+
+    void refreshArticulation();
+    void articulationChosen();
 
     // Helpers
     static juce::String midiNoteToName(int noteNumber);

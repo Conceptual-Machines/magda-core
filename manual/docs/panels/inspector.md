@@ -2,7 +2,7 @@
 
 The Inspector panel is on the right side of the window. It displays context-sensitive properties for the currently selected item.
 
-Its sections fold: click a section's title to fold or unfold it. A folded section stays folded as you select other items, until you restart MAGDA. The **FX**, **Latency**, **Mods** and **Macros** sections start folded each time you open MAGDA. When an inspector is taller than the panel, the panel scrolls.
+Its sections fold: click a section's title to fold or unfold it. A folded section stays folded as you select other items, until you restart MAGDA. The **FX**, **Latency**, **Mods**, **Macros** and **Articulations** sections start folded each time you open MAGDA. When an inspector is taller than the panel, the panel scrolls.
 
 ## Track Inspector
 
@@ -16,6 +16,7 @@ Displayed when a track is selected. From the top:
 - **Sends** — The track's sends with their levels; the **+** in the section header adds a send
 - **Mods** and **Macros** — The track's own [modulators](../modulation/modulators.md) and [macros](../modulation/macros.md), see [Mods and Macros](#mods-and-macros)
 - **Clips** — How many clips the track holds
+- **Articulations** — For tracks that take MIDI: the track's [articulations](piano-roll.md#articulations) and what selects each one. **Source** chooses the track's own set or the states of one of its devices, and **Edit Articulations...** changes the set
 
 Which of these a track shows depends on its type: a group or aux has no record or input routing, for example. With several tracks selected, the inspector names how many, and mute, solo, record arm, enable, and colour apply to all of them.
 
@@ -97,6 +98,7 @@ Displayed when one or more MIDI notes are selected in the Piano Roll. The header
 - **Velocity** — Note velocity (0–127)
 - **Start** — Note start position
 - **Length** — Note duration
+- **Articulation** — The notes' own articulation, or **Follow the Lane**. Shown when the track has articulations; notes that differ show **Mixed**
 
 When multiple notes are selected, the inspector shows ranges (e.g., "C3–G5") and allows batch editing.
 

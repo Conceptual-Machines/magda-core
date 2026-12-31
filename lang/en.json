@@ -283,6 +283,13 @@
     "no_fx": "No devices",
     "mods": "Mods",
     "macros": "Macros",
+    "articulations": "Articulations",
+    "articulations.source": "Source",
+    "articulations.source.tooltip": "Where this track's articulations come from: its own set, or the states of one of its devices.",
+    "articulations.track_set": "Track's set",
+    "articulations.none": "No articulations",
+    "articulations.edit": "Edit Articulations...",
+    "articulations.edit.tooltip": "Name this track's articulations and set what selects each one.",
     "section.tooltip": "Click to open or close this section.",
     "track_name.tooltip": "Name of the track. Click to rename it, or right-click to choose a colour.",
     "automated.tooltip": "Show or hide the list of automated parameters."

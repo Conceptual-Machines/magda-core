@@ -492,6 +492,11 @@ TrackInspector::TrackInspector() {
         repaint();
     };
     addChildComponent(modulation_);
+    articulations_.onPreferredHeightChanged = [this] {
+        resized();
+        repaint();
+    };
+    addChildComponent(articulations_);
     masterView_.onPreferredHeightChanged = [this] {
         if (masterView_.isVisible())
             setPreferredHeight(masterView_.getPreferredHeight());
@@ -1027,7 +1032,12 @@ int TrackInspector::layoutSections(int fxListHeight, int height) {
         clipsHeader_.setBounds(bounds.removeFromTop(CollapsibleSectionHeader::kHeight));
         if (!clipsHeader_.isCollapsed())
             clipCountLabel_.setBounds(bounds.removeFromTop(20));
+        if (articulations_.isVisible())
+            endSection(!clipsHeader_.isCollapsed());
     }
+
+    if (articulations_.isVisible())
+        articulations_.setBounds(bounds.removeFromTop(articulations_.getPreferredHeight()));
 
     return bounds.getHeight();
 }
@@ -1630,6 +1640,7 @@ void TrackInspector::showTrackControls(bool show) {
             policy_ = magda::TrackControlsPolicy::forTrack(*track);
         }
     }
+    const bool takesMidi = policy_.midiIn;
     // A folded section keeps its header but none of its controls.
     routingHeader_.setVisible(policy_.anyRouting());
     sendsHeader_.setVisible(policy_.sends);
@@ -1715,6 +1726,9 @@ void TrackInspector::showTrackControls(bool show) {
     noFxLabel_.setVisible(fxOpen && fxList_.isEmpty());
     fxViewport_.setVisible(fxOpen && !fxList_.isEmpty());
     modulation_.setVisible(singleTrack && modulation_.hasContent());
+    articulations_.setVisible(singleTrack && takesMidi && !isChordTrack_);
+    articulations_.setTrack(articulations_.isVisible() ? selectedTrackId_
+                                                       : magda::INVALID_TRACK_ID);
     if (!show || isMultiTrackMode_ || isSeparator) {
         automatedSectionLabel_.setVisible(false);
         automatedParamsLabel_.setVisible(false);
