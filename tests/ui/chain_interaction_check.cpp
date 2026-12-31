@@ -1745,6 +1745,67 @@ int runCheck() {
             check(editor.keyPressed(juce::KeyPress(juce::KeyPress::deleteKey)),
                   "Delete with no hit selected reaches the clip");
         }
+        {
+            // Monitor Correction is a green chip in the chain header and the inspector while on.
+            daw::ui::TrackChainContent chain;
+            juce::Component header;
+            header.setSize(1200, 28);
+            selection.selectTrack(MASTER_TRACK_ID);
+            chain.trackSelectionChanged(MASTER_TRACK_ID);
+            chain.populateHeader(header);
+            chain.layoutHeader(header.getLocalBounds());
+            MasterInspectorView inspector;
+            inspector.setSize(300, 700);
+            inspector.refresh();
+
+            juce::Button* toggle = nullptr;
+            for (auto* child : header.getChildren())
+                if (child->getName() == "MonitorCorrection")
+                    toggle = dynamic_cast<juce::Button*>(child);
+            auto* chip = findUI<MonitorCorrectionButton>(inspector);
+            check(toggle != nullptr && toggle->isVisible(), "the master header has no toggle");
+            check(chip != nullptr && chip->isVisible() && !chip->getBounds().isEmpty(),
+                  "the inspector has no Monitor Correction button");
+
+            const auto greenPixels = [](juce::Component& button) {
+                const auto image = button.createComponentSnapshot(button.getLocalBounds());
+                int green = 0;
+                for (int y = 0; y < image.getHeight(); ++y)
+                    for (int x = 0; x < image.getWidth(); ++x) {
+                        const auto colour = image.getPixelAt(x, y);
+                        green += colour.getGreen() > colour.getRed() + 15 &&
+                                 colour.getGreen() > colour.getBlue() + 5;
+                    }
+                return green;
+            };
+            check(greenPixels(*toggle) == 0 && greenPixels(*chip) == 0,
+                  "Monitor Correction is green with no device");
+            snapshot(inspector, "correction-none-inspector");
+
+            chip->onClick();
+            const auto id = tracks.findPostFxDevice(MASTER_TRACK_ID, "magda_monitor_correction");
+            check(id != INVALID_DEVICE_ID, "the inspector's button does not add the device");
+            const auto path = ChainNodePath::postFxDevice(MASTER_TRACK_ID, id);
+            check(greenPixels(*toggle) > 20 && greenPixels(*chip) > 20,
+                  "Monitor Correction is on without its green chip");
+            snapshot(header, "correction-on-header");
+            snapshot(inspector, "correction-on-inspector");
+
+            chip->onClick();
+            check(tracks.getDeviceInChainByPath(path)->bypassed,
+                  "the inspector's button does not bypass the device");
+            check(greenPixels(*toggle) == 0 && greenPixels(*chip) == 0,
+                  "a bypassed Monitor Correction is still green");
+            snapshot(header, "correction-off-header");
+            snapshot(inspector, "correction-off-inspector");
+            chip->onClick();
+            check(greenPixels(*toggle) > 20 && greenPixels(*chip) > 20,
+                  "the green chip does not come back");
+            tracks.removeDeviceFromChainByPath(path);
+            check(chip->isVisible() && greenPixels(*chip) == 0 && greenPixels(*toggle) == 0,
+                  "without the device the inspector's button is gone or still green");
+            chain.depopulateHeader(header);
+        }
         selection.clearSelection();
         tracks.clearAllTracks();
         tracks.shutdown();

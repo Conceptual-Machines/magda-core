@@ -68,6 +68,9 @@ MasterInspectorView::MasterInspectorView() {
     };
     addAndMakeVisible(*muteButton_);
 
+    correctionButton_.setIconPadding(4.5f);
+    addAndMakeVisible(correctionButton_);
+
     for (auto* header : {&outputHeader_, &routingHeader_, &fxHeader_, &latencyHeader_}) {
         header->onCollapsedChanged = [this]() { resized(); };
         addAndMakeVisible(*header);
@@ -166,9 +169,7 @@ void MasterInspectorView::refresh() {
     volume_->setValue(db, juce::dontSendNotification);
     muteButton_->setToggleState(master.muted, juce::dontSendNotification);
 
-    int devices = 0;
     if (const auto* track = tm.getTrack(magda::MASTER_TRACK_ID)) {
-        devices = static_cast<int>(track->chain.fxChainElements.size());
         fxList_.sync(*track, audioEngine_);
         magda::RoutingSyncHelper::syncSelectorsFromTrack(
             *track, nullptr, nullptr, deviceOutput_.get(), nullptr,
@@ -177,9 +178,7 @@ void MasterInspectorView::refresh() {
             &outputChannelMapping_);
     }
     const auto dot = juce::String::fromUTF8(" \xc2\xb7 ");
-    summaryLabel_.setText("Master" + dot + "stereo" + dot + juce::String(devices) +
-                              (devices == 1 ? " device" : " devices"),
-                          juce::dontSendNotification);
+    summaryLabel_.setText("Master" + dot + "stereo", juce::dontSendNotification);
 
     refreshLatency();
     resized();
@@ -367,11 +366,13 @@ int MasterInspectorView::layoutSections(int areaHeight, bool fxAtLeast) {
     meterScaleArea_ = latencyTotalArea_ = contributorsArea_ = {};
     auto bounds = juce::Rectangle<int>(getWidth(), areaHeight);
 
-    // Header: swatch, name and summary, mute.
+    // Header: swatch, name and summary, monitor correction, mute.
     auto header = bounds.removeFromTop(64).reduced(kPad, 12);
     headerArea_ = header;
     // 22px, as the track inspector's master glyph; the gap keeps the summary off it.
     muteButton_->setBounds(header.removeFromRight(22).withSizeKeepingCentre(22, 22));
+    header.removeFromRight(4);
+    correctionButton_.setBounds(header.removeFromRight(22).withSizeKeepingCentre(22, 22));
     header.removeFromRight(8);
     header.removeFromLeft(14);
     nameLabel_.setBounds(header.removeFromTop(22));

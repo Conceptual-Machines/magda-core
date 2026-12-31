@@ -15,6 +15,7 @@
 #include "../../../components/common/SvgButton.hpp"
 #include "../../../components/mixer/LevelMeter.hpp"
 #include "../../../components/mixer/MiniChainList.hpp"
+#include "../../../components/mixer/MonitorCorrectionButton.hpp"
 #include "../../../components/mixer/RoutingSelector.hpp"
 #include "../../../components/tracks/TrackControlsLayout.hpp"
 #include "ModulationSection.hpp"
@@ -85,6 +86,8 @@ class MasterInspectorView : public juce::Component, private juce::Timer {
     juce::Label nameLabel_;
     juce::Label summaryLabel_;
     std::unique_ptr<SvgButton> muteButton_;
+    magda::MonitorCorrectionButton correctionButton_{
+        magda::MonitorCorrectionButton::WithoutDevice::Add};
 
     CollapsibleSectionHeader outputHeader_{"Output", "master.output"};
     juce::Label volumeCaption_;
