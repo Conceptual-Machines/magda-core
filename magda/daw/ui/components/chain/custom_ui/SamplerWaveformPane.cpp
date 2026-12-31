@@ -25,6 +25,8 @@ constexpr double kSameLengthSeconds = 0.01;
 constexpr double kRegionMargin = 0.05;
 // Markers closer than this to the sample's ends leave the whole sample in view.
 constexpr double kUncutSeconds = 0.001;
+// The clip renderer strokes a line at or below this many samples a pixel, and an envelope above.
+constexpr double kLineSamplesPerPixel = 8.0;
 
 template <class... Ts> struct Overloaded : Ts... {
     using Ts::operator()...;
@@ -331,11 +333,17 @@ void SamplerWaveformPane::paintClipWave(juce::Graphics& g) {
         clipWaveKey_ = key;
         clipWave_ = juce::Image(juce::Image::ARGB, juce::roundToInt(area.getWidth() * scale),
                                 juce::roundToInt(area.getHeight() * scale), true);
+        // Drawn in the display's own pixels: through a scale transform it has one column per point.
+        const auto pixels = clipWave_.getBounds();
+        const double samplesPerPixel =
+            source_ != nullptr && length_ > 0.0
+                ? source_->numSamples() / length_ * (end - start) / pixels.getWidth()
+                : 0.0;
+        const bool thick = scale > 1.0f && samplesPerPixel <= kLineSamplesPerPixel;
         juce::Graphics wave(clipWave_);
-        wave.addTransform(juce::AffineTransform::scale(scale));
         magda::AudioThumbnailManager::getInstance().drawWaveform(
-            wave, area.withPosition(0, 0), clipFile_, start, end,
-            ActiveTheme::getColour(ActiveTheme::ACCENT_PRIMARY), gain_, true);
+            wave, pixels, clipFile_, start, end,
+            ActiveTheme::getColour(ActiveTheme::ACCENT_PRIMARY), gain_, true, thick);
     }
     g.drawImage(clipWave_, area.toFloat());
 }

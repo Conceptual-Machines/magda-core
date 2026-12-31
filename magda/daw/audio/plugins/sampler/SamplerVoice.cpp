@@ -189,8 +189,7 @@ void SamplerVoice::startNote(int midiNoteNumber, float velocity, juce::Synthesis
     // A note a fraction into its sample reads that far before the first frame
     // on it, so the sample begins at the note's own instant (#2741).
     const auto fraction = synth_ != nullptr ? synth_->eventFraction() : 0.0f;
-    const double length = zone_->audio->lengthSeconds();
-    const double startFrame = juce::jlimit(0.0, length, region().start) * zone_->audio->sourceRate;
+    const double startFrame = zone_->audio->frameAt(region().start);
     sourceSamplePosition = startFrame - fraction * pitchRatio;
     noteFirstFrame = juce::jmax(0, static_cast<int>(startFrame));
 
@@ -248,13 +247,9 @@ void SamplerVoice::renderNextBlock(juce::AudioBuffer<float>& outputBuffer, int s
 
     // Markers past the end of the file clamp to it.
     const auto& markers = region();
-    const double length = audio.lengthSeconds();
-    const auto frames = [&](double seconds) {
-        return juce::jlimit(0.0, length, seconds) * audio.sourceRate;
-    };
-    const double sampleEndSample = markers.end > 0.0 ? frames(markers.end) : 0.0;
-    const double loopStartSample = frames(markers.loopStart);
-    const double loopEndSample = frames(markers.loopEnd);
+    const double sampleEndSample = markers.end > 0.0 ? audio.frameAt(markers.end) : 0.0;
+    const double loopStartSample = audio.frameAt(markers.loopStart);
+    const double loopEndSample = audio.frameAt(markers.loopEnd);
     const bool looping = markers.loop && loopEndSample > loopStartSample;
 
     const bool filtering = filter != nullptr && filterSettings.family >= 0 &&

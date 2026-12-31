@@ -403,7 +403,7 @@ struct DeviceInfo {
     bool filterPanelShown = true;
     bool envelopePanelShown = true;
     /// Whether a faceplate shows its visualisation panel: Halo's spectrum, Nimbus's grain cloud
-    /// (#3201).
+    /// (#3201), the Sampler's sample (#3894).
     bool vizShown = true;
     /// Whether the Convolution faceplate shows its OUTPUT panel (#3201).
     bool outputShown = true;

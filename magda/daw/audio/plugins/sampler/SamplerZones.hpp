@@ -6,6 +6,7 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 
 #include <bitset>
+#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -62,6 +63,12 @@ struct SampleAudio {
 
     double lengthSeconds() const {
         return sourceRate > 0.0 ? buffer.getNumSamples() / sourceRate : 0.0;
+    }
+
+    /// The whole frame nearest @p seconds, kept inside the file. A marker parameter is a float,
+    /// so its seconds land just off the frame it was set to.
+    double frameAt(double seconds) const {
+        return std::round(juce::jlimit(0.0, lengthSeconds(), seconds) * sourceRate);
     }
 };
 
