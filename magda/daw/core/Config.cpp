@@ -397,6 +397,11 @@ juce::var Config::toVar() const {
         favArray.add(toJuceString(f));
     root->setProperty("browserFavorites", favArray);
 
+    juce::Array<juce::var> hiddenSections;
+    for (const auto& id : hiddenInspectorSections)
+        hiddenSections.add(toJuceString(id));
+    root->setProperty("hiddenInspectorSections", hiddenSections);
+
     // Auto-update check
     root->setProperty("autoCheckUpdates", autoCheckUpdates);
     root->setProperty("lastUpdateCheckTimestamp",
@@ -985,6 +990,7 @@ void Config::fromVar(const juce::var& parsed) {
     mediaDbDir = getString("mediaDbDir", mediaDbDir);
     externalAudioEditorPath = getString("externalAudioEditorPath", externalAudioEditorPath);
     browserFavorites = getStringArray("browserFavorites");
+    hiddenInspectorSections = getStringArray("hiddenInspectorSections");
 
     // Auto-update check
     autoCheckUpdates = getBool("autoCheckUpdates", autoCheckUpdates);

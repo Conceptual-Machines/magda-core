@@ -4,6 +4,8 @@ The Inspector panel is on the right side of the window. It displays context-sens
 
 Its sections fold: click a section's title to fold or unfold it. A folded section stays folded as you select other items, until you restart MAGDA. The **FX**, **Latency**, **Mods**, **Macros** and **Articulations** sections start folded each time you open MAGDA. When an inspector is taller than the panel, the panel scrolls.
 
+To choose which sections an inspector shows, right-click a section's title, or any empty space in the inspector, and tick the sections you want. **Show All** brings every section back. The track, master, clip and device inspectors each keep their own list, which applies to every track, clip or device and is kept in your preferences, not in the project. A ticked section still appears only where it applies.
+
 ## Track Inspector
 
 Displayed when a track is selected. From the top:

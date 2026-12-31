@@ -18,6 +18,13 @@ ClipInspector::ClipInspector() {
     initTimeBendSection();
     initSessionLaunchSection();
     initViewport();
+    // The viewport's empty space is its inner holder, the container's parent.
+    sectionMenu_ = std::make_unique<InspectorSectionMenu>(
+        *this, InspectorSectionMenu::Inspector::Clip,
+        std::vector<const juce::Component*>{
+            &clipPropsContainer_, clipPropsContainer_.getParentComponent(), &clipPropsViewport_,
+            fadesSection_.get(), labelsSection_.get(), timeBendSection_.get()});
+    sectionMenu_->onSectionsChanged = [this] { updateFromSelectedClip(); };
     lookAndFeelChanged();
 }
 

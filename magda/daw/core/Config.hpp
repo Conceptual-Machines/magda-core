@@ -665,6 +665,14 @@ class Config {
         browserFavorites = paths;
     }
 
+    /// Inspector sections the user hid, by magda::inspector_sections id (#3890).
+    const std::vector<std::string>& getHiddenInspectorSections() const {
+        return hiddenInspectorSections;
+    }
+    void setHiddenInspectorSections(std::vector<std::string> ids) {
+        hiddenInspectorSections = std::move(ids);
+    }
+
     // Auto-update check
     bool getAutoCheckUpdates() const {
         return autoCheckUpdates;
@@ -1865,6 +1873,7 @@ class Config {
 
     // Browser favorites and default directory
     std::vector<std::string> browserFavorites;
+    std::vector<std::string> hiddenInspectorSections;
     std::string browserDefaultDirectory;  // empty = user home
 
     // Which view the media explorer should restore on startup.

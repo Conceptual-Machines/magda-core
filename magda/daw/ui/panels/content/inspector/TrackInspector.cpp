@@ -510,6 +510,19 @@ TrackInspector::TrackInspector() {
     applyThemeColours();
     applyHeaderStyle();
     magda::Config::getInstance().addListener(this);
+
+    sectionMenu_ = std::make_unique<InspectorSectionMenu>(
+        *this, InspectorSectionMenu::Inspector::Track,
+        std::vector<const juce::Component*>{&masterView_, &masterView_.modulation(), &modulation_,
+                                            &articulations_});
+    sectionMenu_->onSectionsChanged = [this] {
+        modulation_.refresh();
+        masterView_.modulation().refresh();
+        showTrackControls(controlsShown_);
+        if (masterView_.isVisible())
+            masterView_.refresh();
+        repaint();
+    };
 }
 
 void TrackInspector::showColourMenu(juce::Component* target) {
@@ -1039,6 +1052,10 @@ int TrackInspector::layoutSections(int fxListHeight, int height) {
     if (articulations_.isVisible())
         articulations_.setBounds(bounds.removeFromTop(articulations_.getPreferredHeight()));
 
+    // No rule under the last section when the ones that end the panel are hidden.
+    if (!clipsHeader_.isVisible() && !articulations_.isVisible())
+        sectionSeparatorYs_.pop_back();
+
     return bounds.getHeight();
 }
 
@@ -1346,6 +1363,8 @@ void TrackInspector::updateAutomatedParametersSummary() {
 void TrackInspector::syncMasterView() {
     const bool master = !isMultiTrackMode_ && selectedTrackId_ == magda::MASTER_TRACK_ID;
     masterView_.setVisible(master);
+    using Inspector = InspectorSectionMenu::Inspector;
+    sectionMenu_->setInspector(master ? Inspector::Master : Inspector::Track);
     if (master) {
         masterView_.setAudioEngine(audioEngine_);
         masterView_.refresh();
@@ -1641,13 +1660,15 @@ void TrackInspector::showTrackControls(bool show) {
         }
     }
     const bool takesMidi = policy_.midiIn;
-    // A folded section keeps its header but none of its controls.
-    routingHeader_.setVisible(policy_.anyRouting());
-    sendsHeader_.setVisible(policy_.sends);
-    addSendButton_->setVisible(policy_.sends);
-    if (routingHeader_.isCollapsed())
+    // A folded section keeps its header but none of its controls; a hidden one loses both.
+    using magda::inspector_sections::isShown;
+    using magda::inspector_sections::Section;
+    routingHeader_.setVisible(policy_.anyRouting() && isShown(Section::TrackRouting));
+    sendsHeader_.setVisible(policy_.sends && isShown(Section::TrackSends));
+    addSendButton_->setVisible(sendsHeader_.isVisible());
+    if (!routingHeader_.isVisible() || routingHeader_.isCollapsed())
         policy_.audioIn = policy_.midiIn = policy_.audioOut = policy_.midiOut = false;
-    if (sendsHeader_.isCollapsed())
+    if (!sendsHeader_.isVisible() || sendsHeader_.isCollapsed())
         policy_.sends = false;
 
     const auto& p = policy_;
@@ -1718,15 +1739,16 @@ void TrackInspector::showTrackControls(bool show) {
 
     // Clips / FX are inspector-only extras, not per-type track controls.
     const bool singleTrack = show && !isMaster && !isMultiTrackMode_ && !isSeparator;
-    clipsHeader_.setVisible(singleTrack);
-    clipCountLabel_.setVisible(singleTrack && !clipsHeader_.isCollapsed());
+    clipsHeader_.setVisible(singleTrack && isShown(Section::TrackClips));
+    clipCountLabel_.setVisible(clipsHeader_.isVisible() && !clipsHeader_.isCollapsed());
 
-    fxHeader_.setVisible(singleTrack);
-    const bool fxOpen = singleTrack && !fxHeader_.isCollapsed();
+    fxHeader_.setVisible(singleTrack && isShown(Section::TrackFx));
+    const bool fxOpen = fxHeader_.isVisible() && !fxHeader_.isCollapsed();
     noFxLabel_.setVisible(fxOpen && fxList_.isEmpty());
     fxViewport_.setVisible(fxOpen && !fxList_.isEmpty());
     modulation_.setVisible(singleTrack && modulation_.hasContent());
-    articulations_.setVisible(singleTrack && takesMidi && !isChordTrack_);
+    articulations_.setVisible(singleTrack && takesMidi && !isChordTrack_ &&
+                              isShown(Section::TrackArticulations));
     articulations_.setTrack(articulations_.isVisible() ? selectedTrackId_
                                                        : magda::INVALID_TRACK_ID);
     if (!show || isMultiTrackMode_ || isSeparator) {

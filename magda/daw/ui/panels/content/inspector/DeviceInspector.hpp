@@ -7,6 +7,7 @@
 
 #include "../../themes/StyledText.hpp"
 #include "BaseInspector.hpp"
+#include "InspectorSectionMenu.hpp"
 #include "ModulationSection.hpp"
 #include "core/SelectionManager.hpp"
 #include "core/TrackManager.hpp"
@@ -65,7 +66,8 @@ class DeviceInspector : public BaseInspector, public magda::TrackManagerListener
     juce::String name_;
     std::vector<Fact> facts_;
     magda::StyledTextDisplay descriptionValue_;
-    ModulationSection modulation_;
+    ModulationSection modulation_{magda::inspector_sections::Section::DeviceMods,
+                                  magda::inspector_sections::Section::DeviceMacros};
 
     // Painted chrome placed by resized().
     juce::Rectangle<int> headerBounds_;
@@ -74,6 +76,8 @@ class DeviceInspector : public BaseInspector, public magda::TrackManagerListener
     int modulationRuleY_ = -1;
 
     void updateFromSelectedChainNode();
+
+    std::unique_ptr<InspectorSectionMenu> sectionMenu_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(DeviceInspector)
 };

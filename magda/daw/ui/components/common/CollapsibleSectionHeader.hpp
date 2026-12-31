@@ -97,7 +97,7 @@ class CollapsibleSectionHeader : public juce::Component, public juce::SettableTo
     }
 
     void mouseUp(const juce::MouseEvent& e) override {
-        if (!getLocalBounds().contains(e.getPosition()))
+        if (e.mods.isPopupMenu() || !getLocalBounds().contains(e.getPosition()))
             return;
         auto& collapsed = collapsedStates()[stateKey_];
         collapsed = !collapsed;

@@ -362,6 +362,8 @@ void MasterInspectorView::resized() {
 }
 
 int MasterInspectorView::layoutSections(int areaHeight, bool fxAtLeast) {
+    using magda::inspector_sections::isShown;
+    using magda::inspector_sections::Section;
     separatorYs_.clear();
     meterScaleArea_ = latencyTotalArea_ = contributorsArea_ = {};
     auto bounds = juce::Rectangle<int>(getWidth(), areaHeight);
@@ -377,13 +379,22 @@ int MasterInspectorView::layoutSections(int areaHeight, bool fxAtLeast) {
     header.removeFromLeft(14);
     nameLabel_.setBounds(header.removeFromTop(22));
     summaryLabel_.setBounds(header);
-    separatorYs_.push_back(bounds.getY());
+
+    auto output = bounds.reduced(kPad, 0);
+    // A rule and the header of a section the user shows; true when it is open.
+    const auto beginSection = [&](CollapsibleSectionHeader& sectionHeader, Section section) {
+        const bool shown = isShown(section);
+        sectionHeader.setVisible(shown);
+        if (!shown)
+            return false;
+        separatorYs_.push_back(output.getY());
+        output.removeFromTop(6);
+        sectionHeader.setBounds(output.removeFromTop(CollapsibleSectionHeader::kHeight));
+        return !sectionHeader.isCollapsed();
+    };
 
     // Output.
-    auto output = bounds.reduced(kPad, 0);
-    output.removeFromTop(6);
-    outputHeader_.setBounds(output.removeFromTop(CollapsibleSectionHeader::kHeight));
-    const bool outputOpen = !outputHeader_.isCollapsed();
+    const bool outputOpen = beginSection(outputHeader_, Section::MasterOutput);
     for (juce::Component* c : std::initializer_list<juce::Component*>{
              &volumeCaption_, volume_.get(), &meter_, &peakLabel_})
         c->setVisible(outputOpen);
@@ -398,15 +409,12 @@ int MasterInspectorView::layoutSections(int areaHeight, bool fxAtLeast) {
         peakLabel_.setBounds(
             scale.withSizeKeepingCentre(juce::jmin(160, scale.getWidth() / 2), scale.getHeight()));
         output.removeFromTop(kRowGap + 4);
-    } else {
+    } else if (outputHeader_.isVisible()) {
         output.removeFromTop(6);
     }
-    separatorYs_.push_back(output.getY());
 
     // Routing: the audio column and its output row, as on the track inspector.
-    output.removeFromTop(6);
-    routingHeader_.setBounds(output.removeFromTop(CollapsibleSectionHeader::kHeight));
-    const bool routingOpen = !routingHeader_.isCollapsed();
+    const bool routingOpen = beginSection(routingHeader_, Section::MasterRouting);
     audioColumnLabel_.setVisible(routingOpen);
     deviceOutput_->setVisible(routingOpen);
     if (routingOpen) {
@@ -415,15 +423,12 @@ int MasterInspectorView::layoutSections(int areaHeight, bool fxAtLeast) {
         output.removeFromTop(2);
         deviceOutput_->setBounds(output.removeFromTop(22));
         output.removeFromTop(kRowGap);
-    } else {
+    } else if (routingHeader_.isVisible()) {
         output.removeFromTop(6);
     }
-    separatorYs_.push_back(output.getY());
 
     // FX: the list takes what Latency leaves, at least three rows, and scrolls past that.
-    output.removeFromTop(6);
-    fxHeader_.setBounds(output.removeFromTop(CollapsibleSectionHeader::kHeight));
-    const bool fxOpen = !fxHeader_.isCollapsed();
+    const bool fxOpen = beginSection(fxHeader_, Section::MasterFx);
     noFxLabel_.setVisible(fxOpen && fxList_.isEmpty());
     fxViewport_.setVisible(fxOpen && !fxList_.isEmpty());
     if (fxOpen) {
@@ -431,13 +436,12 @@ int MasterInspectorView::layoutSections(int areaHeight, bool fxAtLeast) {
         if (fxList_.isEmpty()) {
             noFxLabel_.setBounds(output.removeFromTop(kCaption));
         } else {
-            const int latencyHeight =
-                6 + CollapsibleSectionHeader::kHeight +
-                (latencyHeader_.isCollapsed()
-                     ? 0
-                     : 6 + 34 + kRowGap +
-                           juce::jmax(1, static_cast<int>(contributors_.size())) * kContributorRow +
-                           2);
+            const int latencyRows = juce::jmax(1, static_cast<int>(contributors_.size()));
+            const int latencyBody = 6 + 34 + kRowGap + latencyRows * kContributorRow + 2;
+            const int latencyHeight = !isShown(Section::MasterLatency)
+                                          ? 0
+                                          : 6 + CollapsibleSectionHeader::kHeight +
+                                                (latencyHeader_.isCollapsed() ? 0 : latencyBody);
             const int preferred = fxList_.preferredHeight();
             const int least = std::min(preferred, 3 * (magda::MiniChainRow::kCollapsedHeight +
                                                        magda::MiniChainList::kRowGap));
@@ -454,15 +458,12 @@ int MasterInspectorView::layoutSections(int areaHeight, bool fxAtLeast) {
                             preferred);
         }
         output.removeFromTop(kRowGap);
-    } else {
+    } else if (fxHeader_.isVisible()) {
         output.removeFromTop(6);
     }
-    separatorYs_.push_back(output.getY());
 
     // Latency.
-    output.removeFromTop(6);
-    latencyHeader_.setBounds(output.removeFromTop(CollapsibleSectionHeader::kHeight));
-    if (!latencyHeader_.isCollapsed()) {
+    if (beginSection(latencyHeader_, Section::MasterLatency)) {
         output.removeFromTop(6);
         latencyTotalArea_ = output.removeFromTop(34);
         output.removeFromTop(kRowGap);
@@ -473,7 +474,8 @@ int MasterInspectorView::layoutSections(int areaHeight, bool fxAtLeast) {
     // The master's own mods and macros.
     modulation_.setVisible(modulation_.hasContent());
     if (modulation_.isVisible()) {
-        output.removeFromTop(6);
+        if (latencyHeader_.isVisible())
+            output.removeFromTop(6);
         separatorYs_.push_back(output.getY());
         output.removeFromTop(6);
         modulation_.setBounds(output.removeFromTop(modulation_.getPreferredHeight()));

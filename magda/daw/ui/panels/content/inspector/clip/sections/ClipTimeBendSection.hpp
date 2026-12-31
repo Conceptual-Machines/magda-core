@@ -33,7 +33,7 @@ class ClipTimeBendSection : public juce::Component {
     std::function<void()> onCollapsedChanged;
 
   private:
-    CollapsibleSectionHeader header_{"Time Bend", "clipInspector.timeBend"};
+    CollapsibleSectionHeader header_{tr("inspector.time_bend"), "clipInspector.timeBend"};
     ClipTimeBendView view_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ClipTimeBendSection)

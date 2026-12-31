@@ -53,7 +53,7 @@ class ClipFadesSection : public juce::Component {
         return selectedClipIds_.empty() ? magda::INVALID_CLIP_ID : *selectedClipIds_.begin();
     }
 
-    CollapsibleSectionHeader header_{"Fades", "clipFades"};
+    CollapsibleSectionHeader header_{tr("inspector.fades"), "clipFades"};
     ToggleSwitch autoCrossfadeSwitch_;
     juce::Label inLabel_, outLabel_, xfadeInLabel_, xfadeOutLabel_;
 

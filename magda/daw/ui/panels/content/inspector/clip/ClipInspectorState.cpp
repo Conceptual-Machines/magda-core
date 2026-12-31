@@ -275,7 +275,10 @@ void ClipInspector::updateFromSelectedClip() {
                                   magda::ClipManager::getInstance().canSaveClipToLibrary(clip->id));
 
     // ---- Clip: position and loop ------------------------------------------
-    const bool clipOpen = !clipHeader_.isCollapsed();
+    using magda::inspector_sections::isShown;
+    using magda::inspector_sections::Section;
+    clipHeader_.setVisible(isShown(Section::ClipPosition));
+    const bool clipOpen = clipHeader_.isVisible() && !clipHeader_.isCollapsed();
     // A Session MIDI clip's row is its content span: where it starts and ends in its notes.
     const bool sessionMidi = isSession && clip->isMidi();
     const bool showPosition = clipOpen && (!isSession || sessionMidi);
@@ -341,8 +344,8 @@ void ClipInspector::updateFromSelectedClip() {
     chordProgressionSection_->setVisible(clipOpen && chordProgressionSection_->hasContent());
 
     // ---- Mix (audio) ------------------------------------------------------
-    mixHeader_.setVisible(isAudio);
-    const bool mixOpen = isAudio && !mixHeader_.isCollapsed();
+    mixHeader_.setVisible(isAudio && isShown(Section::ClipMix));
+    const bool mixOpen = mixHeader_.isVisible() && !mixHeader_.isCollapsed();
     for (juce::Component* c : std::initializer_list<juce::Component*>{
              &volumeLabel_, &panLabel_, &gainLabel_, clipVolumeValue_.get(), clipPanValue_.get(),
              clipGainValue_.get(), &reverseToggle_, &gainEnvelopeToggle_})
@@ -356,8 +359,8 @@ void ClipInspector::updateFromSelectedClip() {
     }
 
     // ---- Warp & pitch (audio) ----------------------------------------------
-    warpHeader_.setVisible(isAudio);
-    const bool warpOpen = isAudio && !warpHeader_.isCollapsed();
+    warpHeader_.setVisible(isAudio && isShown(Section::ClipWarp));
+    const bool warpOpen = warpHeader_.isVisible() && !warpHeader_.isCollapsed();
     const bool beatMode = isAudio && event.autoTempo;
     const bool canAnalog = warpOpen && !event.autoTempo && !event.warpEnabled;
 
@@ -479,8 +482,8 @@ void ClipInspector::updateFromSelectedClip() {
     }
 
     // ---- Pitch (MIDI) -----------------------------------------------------
-    midiPitchHeader_.setVisible(isMidi);
-    const bool midiPitchOpen = isMidi && !midiPitchHeader_.isCollapsed();
+    midiPitchHeader_.setVisible(isMidi && isShown(Section::ClipPitch));
+    const bool midiPitchOpen = midiPitchHeader_.isVisible() && !midiPitchHeader_.isCollapsed();
     midiTransposeLabel_.setVisible(midiPitchOpen);
     midiTransposeHint_.setVisible(midiPitchOpen);
     for (auto& button : midiTransposeButtons_)
@@ -488,19 +491,20 @@ void ClipInspector::updateFromSelectedClip() {
 
     // ---- Fades (audio) ----------------------------------------------------
     fadesSection_->setSelectedClips(selectedClipIds_);
-    fadesSection_->setVisible(isAudio);
+    fadesSection_->setVisible(isAudio && isShown(Section::ClipFades));
 
     // ---- Labels (audio) ---------------------------------------------------
     labelsSection_->setSelectedClips(selectedClipIds_);
     timeBendSection_->setSelectedClips(selectedClipIds_);
     // Not on a chord progression, whose notes are generated.
-    timeBendSection_->setVisible(!isChordClip &&
+    timeBendSection_->setVisible(!isChordClip && isShown(Section::ClipTimeBend) &&
                                  timeBendSection_->getPreferredHeight(getWidth()) > 0);
-    labelsSection_->setVisible(isAudio && selectedClipIds_.size() == 1);
+    labelsSection_->setVisible(isAudio && selectedClipIds_.size() == 1 &&
+                               isShown(Section::ClipLabels));
 
     // ---- Launch (session) -------------------------------------------------
-    launchHeader_.setVisible(isSession);
-    const bool launchOpen = isSession && !launchHeader_.isCollapsed();
+    launchHeader_.setVisible(isSession && isShown(Section::ClipLaunch));
+    const bool launchOpen = launchHeader_.isVisible() && !launchHeader_.isCollapsed();
     const bool showFollowControls = launchOpen && clip->followAction != magda::FollowAction::None;
     launchQuantizeLabel_.setVisible(launchOpen);
     launchQuantizeCombo_.setVisible(launchOpen);
