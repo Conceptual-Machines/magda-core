@@ -12,6 +12,7 @@
 #include "core/ClipArticulations.hpp"
 #include "core/ClipManager.hpp"
 #include "core/MidiNoteCommands.hpp"
+#include "core/NamedDeviceStates.hpp"
 #include "core/UndoManager.hpp"
 
 namespace magda::daw::ui {
@@ -214,16 +215,19 @@ NoteInspector::NoteInspector() {
 NoteInspector::~NoteInspector() {
     articulation_.setLookAndFeel(nullptr);
     magda::TrackManager::getInstance().removeListener(this);
+    magda::NamedDeviceStates::getInstance().removeChangeListener(this);
     magda::ClipManager::getInstance().removeListener(this);
 }
 
 void NoteInspector::onActivated() {
     magda::TrackManager::getInstance().addListener(this);
+    magda::NamedDeviceStates::getInstance().addChangeListener(this);
     magda::ClipManager::getInstance().addListener(this);
 }
 
 void NoteInspector::onDeactivated() {
     magda::TrackManager::getInstance().removeListener(this);
+    magda::NamedDeviceStates::getInstance().removeChangeListener(this);
     magda::ClipManager::getInstance().removeListener(this);
 }
 
@@ -458,6 +462,10 @@ void NoteInspector::trackPropertyChanged(int trackId) {
     const auto* clip = magda::ClipManager::getInstance().getClip(noteSelection_.clipId);
     if (clip != nullptr && clip->trackId == trackId)
         refreshArticulation();
+}
+
+void NoteInspector::changeListenerCallback(juce::ChangeBroadcaster*) {
+    refreshArticulation();
 }
 
 void NoteInspector::refreshArticulation() {

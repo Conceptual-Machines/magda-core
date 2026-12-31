@@ -86,6 +86,8 @@ struct Instant {
     juce::String laneName = {};
     bool note = false;
     juce::String ownName = {};
+    /// Where the last note with ownName that starts here ends.
+    double ownEnd = 0.0;
     /// Playback jumps here, so what is held has to be sent again.
     bool entry = false;
 };
@@ -107,7 +109,10 @@ std::vector<Instant> instantsOf(const ClipInfo& clip) {
                 {.beat = event.beatPosition, .lane = true, .laneName = event.value.toString()});
     for (const auto& note : clip.midiNotes)
         if (!note.muted && note.lengthBeats > 0.0)
-            all.push_back({.beat = note.startBeat, .note = true, .ownName = ofNote(note)});
+            all.push_back({.beat = note.startBeat,
+                           .note = true,
+                           .ownName = ofNote(note),
+                           .ownEnd = note.startBeat + note.lengthBeats});
     for (const double beat : entriesOf(clip))
         all.push_back({.beat = beat, .entry = true});
     std::ranges::stable_sort(all, {}, &Instant::beat);
@@ -126,8 +131,12 @@ std::vector<Instant> instantsOf(const ClipInfo& clip) {
         at.note = at.note || next.note;
         at.entry = at.entry || next.entry;
         // A chord sends one switch, so its first note with an articulation speaks for it.
-        if (at.ownName.isEmpty())
+        if (at.ownName.isEmpty()) {
             at.ownName = next.ownName;
+            at.ownEnd = next.ownEnd;
+        } else if (at.ownName == next.ownName) {
+            at.ownEnd = std::max(at.ownEnd, next.ownEnd);
+        }
     }
     return merged;
 }
@@ -269,6 +278,8 @@ std::vector<GeneratedMidiEvent> playbackEvents(const ClipInfo& clip, const Track
 
     std::vector<GeneratedMidiEvent> events;
     std::vector<double> laneEnds;
+    /// By event, where the last note that asks for it itself ends.
+    std::vector<double> ownEnds;
     juce::String laneName;
     juce::String current;
     for (const auto& at : instantsOf(clip)) {
@@ -281,21 +292,24 @@ std::vector<GeneratedMidiEvent> playbackEvents(const ClipInfo& clip, const Track
         }
         if (at.entry)
             current.clear();
-        const auto& wanted = at.note && known(at.ownName) != nullptr ? at.ownName : laneName;
-        if (wanted == current)
+        const bool own = at.note && known(at.ownName) != nullptr;
+        const auto& wanted = own ? at.ownName : laneName;
+        if (wanted == current) {
+            if (own)
+                ownEnds.back() = std::max(ownEnds.back(), at.ownEnd);
             continue;
+        }
         const auto* message = known(wanted);
         if (message == nullptr)
             continue;
         current = wanted;
         events.push_back(*message);
         events.back().beat = at.beat;
+        ownEnds.push_back(own ? at.ownEnd : at.beat);
     }
 
     // A key is held until the next switch or the lane's end: a locate then strikes it again, and an
     // instrument whose keys only work while held stays on the articulation.
-    const double first = std::ranges::min(entriesOf(clip));
-    std::erase_if(events, [&](const auto& event) { return event.beat < first - kSameBeat; });
     const double contentEnd = ClipOperations::getMidiVisibleRange(clip).endBeat();
     for (std::size_t i = 0; i < events.size(); ++i) {
         auto& event = events[i];
@@ -305,9 +319,11 @@ std::vector<GeneratedMidiEvent> playbackEvents(const ClipInfo& clip, const Track
             i + 1 < events.size() ? events[i + 1].beat : std::max(contentEnd, event.beat);
         if (const auto laneEnd = std::ranges::upper_bound(laneEnds, event.beat + kSameBeat);
             laneEnd != laneEnds.end())
-            release = std::min(release, *laneEnd);
+            release = std::min(release, std::max(*laneEnd, ownEnds[i]));
         event.lengthBeats = release - event.beat;
     }
+    const double first = std::ranges::min(entriesOf(clip));
+    std::erase_if(events, [&](const auto& event) { return event.beat < first - kSameBeat; });
     return events;
 }
 

@@ -26,7 +26,8 @@ namespace magda::daw::ui {
  */
 class NoteInspector : public BaseInspector,
                       private magda::ClipManagerListener,
-                      private magda::TrackManagerListener {
+                      private magda::TrackManagerListener,
+                      private juce::ChangeListener {
   public:
     NoteInspector();
     ~NoteInspector() override;
@@ -92,6 +93,9 @@ class NoteInspector : public BaseInspector,
     // TrackManagerListener
     void tracksChanged() override {}
     void trackPropertyChanged(int trackId) override;
+
+    /// A device's named states changed.
+    void changeListenerCallback(juce::ChangeBroadcaster* source) override;
 
     void refreshArticulation();
     void articulationChosen();

@@ -327,6 +327,18 @@ TEST_CASE("A key switch is let go where its articulation ends", "[articulations]
     CHECK(events[1].lengthBeats == Approx(2.0));
 }
 
+TEST_CASE("A note keeps its own key switch past the lane's end", "[articulations]") {
+    auto clip = midiClip(1, 0.0, 8.0);
+    clip.extensionLanes[articulations::kLaneId] = {held(0.0, "Legato"), held(3.0, "")};
+    clip.midiNotes = {noteAt(1, 0.0), noteAt(2, 1.0, "Staccato"), noteAt(3, 2.0, "Staccato")};
+    clip.midiNotes[2].lengthBeats = 3.0;
+    const auto events = articulations::playbackEvents(clip, trackWithSet());
+    REQUIRE(events.size() == 2);
+    CHECK(events[1].data1 == 25);
+    CHECK(events[1].beat == Approx(1.0));
+    CHECK(events[1].lengthBeats == Approx(4.0));
+}
+
 TEST_CASE("Notes get an articulation of their own in one undo step", "[articulations][3885]") {
     const Fixture f;
     auto clip = midiClip(1, 0.0, 8.0);
