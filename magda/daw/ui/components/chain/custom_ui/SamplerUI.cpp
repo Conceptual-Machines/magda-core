@@ -32,8 +32,11 @@ constexpr int kTileW = sampler_tiles::kWidth;
 constexpr int kTileGap = sampler_tiles::kGap;
 constexpr int kMaxTileH = sampler_tiles::kMaxHeight;
 constexpr int kZonePanelW = 220;
-constexpr int kFaceplateW =
-    660;  ///< The tabs' columns and a waveform that still fits its view row.
+constexpr int kSectionW = 2 * kTileW + kTileGap;
+constexpr int kFilterW = 3 * kTileW + 2 * kTileGap;
+constexpr int kSamplePanelW = 300 + kSpace + kSectionW;  ///< The waveform and the slice boxes.
+/// An envelope as wide as the tabs over it, and the widest tab's two columns.
+constexpr int kShapePanelW = 190 + kSpace + kFilterW + kSpace + kSectionW;
 
 // The sampler's Filter Type list: Off, then the Filter device's engines.
 const juce::StringArray kFilterTypes{"Off",      "SVF",        "Ladder", "Korg 35",
@@ -497,8 +500,8 @@ SamplerUI::SamplerUI() {
         markerSliders[i]->setVisible(false);
     }
 
-    viewChoice_.setOptions({"Sample", "Pitch", "Filter", "Amp"});
-    viewChoice_.setSelectedIndex(0);
+    viewChoice_.setOptions({"Pitch", "Filter", "Amp"});
+    viewChoice_.setSelectedIndex(static_cast<int>(view_));
     viewChoice_.onChange = [this](int index) { showView(index); };
     addAndMakeVisible(viewChoice_);
 
@@ -545,8 +548,8 @@ SamplerUI::SamplerUI() {
             onExpandClicked(expandablePart());
     };
     addAndMakeVisible(*waveformExpandButton_);
-    addChildComponent(envelopeView_);
-    showView(0);
+    addAndMakeVisible(envelopeView_);
+    showView(static_cast<int>(view_));
     lockLoopBoxes();
 
     zoneEditor_.onSelect = [this](int index) { selectZone(index); };
@@ -621,8 +624,7 @@ void SamplerUI::setHelpTexts() {
         {"Poly: plays several notes at the same time",
          "Mono: plays one note at a time. Each note restarts the envelopes",
          "Legato: plays one note at a time. Notes that overlap do not restart the envelopes"});
-    viewChoice_.setHelp({}, {"Show the waveform, with its start, end and loop",
-                             "Show the pitch and its envelope", "Show the filter and its envelope",
+    viewChoice_.setHelp({}, {"Show the pitch and its envelope", "Show the filter and its envelope",
                              "Show the level and its envelope"});
 
     static constexpr const char* kFrameHelp[] = {
@@ -664,12 +666,23 @@ void SamplerUI::setZonesShown(bool shown) {
     if (shown == zonesShown_)
         return;
     zonesShown_ = shown;
+    endEmptyExpansion();
+    resized();
+    repaint();
+}
+
+void SamplerUI::setSampleShown(bool shown) {
+    if (shown == sampleShown_)
+        return;
+    sampleShown_ = shown;
+    endEmptyExpansion();
     resized();
     repaint();
 }
 
 int SamplerUI::preferredWidth() const {
-    return kFaceplateW + (zonesShown_ ? kZonePanelW + kSpace : 0);
+    return sampler_tiles::kSlotFrame + 2 * kSpace + kShapePanelW +
+           (zonesShown_ ? kZonePanelW + kSpace : 0) + (sampleShown_ ? kSamplePanelW + kSpace : 0);
 }
 
 int SamplerUI::zoneRowAt(juce::Point<int> position) const {
@@ -756,33 +769,17 @@ void SamplerUI::editSelectedZone(
 }
 
 void SamplerUI::showView(int index) {
-    view_ = static_cast<View>(juce::jlimit(0, 3, index));
-    pitchView_ = view_ == View::Pitch;
-    filterView_ = view_ == View::Filter;
-    ampView_ = view_ == View::Amp;
+    view_ = static_cast<View>(juce::jlimit(0, 2, index));
     envelopeView_.setStages(envelopeStages());
-    for (auto view : {View::Sample, View::Pitch, View::Filter, View::Amp})
+    for (auto view : {View::Pitch, View::Filter, View::Amp})
         for (auto* control : controlsFor(view))
             control->setVisible(view == view_);
-    // One set of stage names, over whichever envelope's tiles are showing.
-    for (auto* label : {&attackLabel_, &decayLabel_, &sustainLabel_, &releaseLabel_})
-        label->setVisible(view_ != View::Sample);
-    loopButton_->setVisible(view_ == View::Sample);
-    waveformExpandButton_->setVisible(view_ == View::Sample);
     resized();
     repaint();
 }
 
 std::vector<juce::Component*> SamplerUI::controlsFor(View view) {
     switch (view) {
-        case View::Sample: {
-            std::vector<juce::Component*> controls;
-            for (auto& box : frameBoxes_)
-                controls.push_back(&box);
-            for (auto& caption : frameCaptions_)
-                controls.push_back(&caption);
-            return controls;
-        }
         case View::Pitch:
             return {&pitchSlider_,       &fineSlider_,       &pitchEnvAmountSlider_,
                     &pitchLabel_,        &fineLabel_,        &pitchEnvAmountLabel_,
@@ -829,6 +826,16 @@ SamplerUI::~SamplerUI() {
 
 bool SamplerUI::waveformLent() const {
     return magda::ExpandedFaceplate::getInstance().holds(waveformPane_);
+}
+
+bool SamplerUI::isExpandable() const {
+    return zonesShown_ || sampleShown_;
+}
+
+void SamplerUI::endEmptyExpansion() {
+    auto& expanded = magda::ExpandedFaceplate::getInstance();
+    if ((waveformLent() && !sampleShown_) || (expanded.holds(*this) && !isExpandable()))
+        expanded.collapse();
 }
 
 bool SamplerUI::expandablePartReturned() {
@@ -1104,10 +1111,10 @@ juce::Rectangle<int> SamplerUI::getWaveformBounds() const {
 }
 
 SamplerEnvelopeView::Stages SamplerUI::envelopeStages() {
-    if (filterView_)
+    if (view_ == View::Filter)
         return {&filterAttackSlider_, &filterDecaySlider_, &filterSustainSlider_,
                 &filterReleaseSlider_, &filterEnvAmountSlider_};
-    if (pitchView_)
+    if (view_ == View::Pitch)
         return {&pitchAttackSlider_, &pitchDecaySlider_, &pitchSustainSlider_, &pitchReleaseSlider_,
                 &pitchEnvAmountSlider_};
     return {&attackSlider_, &decaySlider_, &sustainSlider_, &releaseSlider_, nullptr};
@@ -1170,7 +1177,7 @@ void SamplerUI::timerCallback() {
 // The zone's name, root and load button over the waveform once it has a sample; an empty well is
 // its own load button.
 void SamplerUI::layoutSampleStrip() {
-    const bool shown = view_ == View::Sample && hasWaveform();
+    const bool shown = !waveArea_.isEmpty() && hasWaveform();
     sampleStrip_ = shown ? waveArea_.withHeight(kSampleStripH) : juce::Rectangle<int>();
     rootChip_ = {};
     for (auto* control : std::initializer_list<juce::Component*>{
@@ -1233,26 +1240,26 @@ void SamplerUI::paint(juce::Graphics& g) {
         }
     }
     // The envelope column is lit, as the plot beside it draws that envelope.
-    const std::array<const char*, 2> titles = [this]() -> std::array<const char*, 2> {
+    const std::array<const char*, 3> titles = [this]() -> std::array<const char*, 3> {
         switch (view_) {
             case View::Pitch:
-                return {"PITCH", "PITCH ENV"};
+                return {"SAMPLE", "PITCH", "PITCH ENV"};
             case View::Filter:
-                return {"FILTER", "FILTER ENV"};
+                return {"SAMPLE", "FILTER", "FILTER ENV"};
             case View::Amp:
-                return {"", "AMP"};
-            case View::Sample:
                 break;
         }
-        return {"", "SAMPLE"};
+        return {"SAMPLE", "", "AMP"};
     }();
     for (size_t i = 0; i < sectionTitles_.size(); ++i) {
-        g.setColour(ActiveTheme::getColour(
-            i == 1 && view_ != View::Sample ? ActiveTheme::DEVICE_BLUE : ActiveTheme::DEVICE_DIM));
+        g.setColour(
+            ActiveTheme::getColour(i == 2 ? ActiveTheme::DEVICE_BLUE : ActiveTheme::DEVICE_DIM));
         g.drawText(titles[i], sectionTitles_[i], juce::Justification::centredLeft, false);
     }
+    g.setColour(ActiveTheme::getColour(ActiveTheme::DEVICE_LINE));
+    g.fillRect(panelRule_);
 
-    if (waveformLent() && !showsEnvelope()) {
+    if (waveformLent() && !waveArea_.isEmpty()) {
         g.setColour(ActiveTheme::getColour(ActiveTheme::DEVICE_DIM));
         g.setFont(fonts.getUIFont(12.0f));
         g.drawText("The waveform is in the arrangement",
@@ -1261,11 +1268,15 @@ void SamplerUI::paint(juce::Graphics& g) {
     }
 }
 
-// The well lights up under a sample being dragged in, whichever view is showing.
+// The well lights up under a sample being dragged in; while the sample is hidden, what is beside
+// it.
 void SamplerUI::paintOverChildren(juce::Graphics& g) {
-    if (!dropHover_ || waveArea_.isEmpty())
+    const auto& beside = expanded_ ? static_cast<const juce::Component&>(zoneEditor_)
+                                   : static_cast<const juce::Component&>(envelopeView_);
+    const auto target = waveArea_.isEmpty() ? beside.getBounds() : waveArea_;
+    if (!dropHover_ || target.isEmpty())
         return;
-    const auto well = waveArea_.toFloat();
+    const auto well = target.toFloat();
     const auto accent = ActiveTheme::getColour(ActiveTheme::DEVICE_BLUE);
     g.setColour(ActiveTheme::getColour(ActiveTheme::DEVICE_GRAPH_BG).withAlpha(0.7f));
     g.fillRoundedRectangle(well, 4.0f);
@@ -1274,7 +1285,7 @@ void SamplerUI::paintOverChildren(juce::Graphics& g) {
     g.setColour(accent);
     g.drawRoundedRectangle(well.reduced(0.75f), 4.0f, 1.5f);
     g.setFont(FontManager::getInstance().getMonoFont(11.0f));
-    g.drawText(hasWaveform() ? "Drop to replace the sample" : "Drop to load", waveArea_,
+    g.drawText(hasWaveform() ? "Drop to replace the sample" : "Drop to load", target,
                juce::Justification::centred);
 }
 
@@ -1288,13 +1299,11 @@ void SamplerUI::setExpanded(bool expanded) {
                 hiddenWhileExpanded_.push_back(child);
                 child->setVisible(false);
             }
-        loopButton_->setVisible(true);
-        zoneEditor_.setVisible(true);
-        waveformPane_.setVisible(true);
         tiles_.clear();
         tileControls_.clear();
         sectionTitles_ = {};
-        rootChip_ = {};
+        panelTabs_ = {};
+        panelRule_ = {};
     } else {
         for (auto* child : hiddenWhileExpanded_)
             child->setVisible(true);
@@ -1304,19 +1313,19 @@ void SamplerUI::setExpanded(bool expanded) {
 }
 
 void SamplerUI::resized() {
-    // Expanded into the arrangement, the faceplate is the zone map, the waveform and its loop
-    // switch.
+    // Expanded into the arrangement, the faceplate is the zone map over the selected zone's sample,
+    // each unless the sidebar hides it.
     setExpanded(magda::ExpandedFaceplate::getInstance().holds(*this));
     if (expanded_) {
         auto area = getLocalBounds().reduced(kSpace);
-        // The zone map over the selected zone's waveform.
-        zoneEditor_.setBounds(area.removeFromTop(juce::jmax(140, area.getHeight() * 2 / 5)));
-        area.removeFromTop(kSpace);
-        loopButton_->setBounds(
-            area.removeFromTop(kTitleH).removeFromLeft(24).withSizeKeepingCentre(24, 24));
-        area.removeFromTop(4);
-        waveArea_ = area;
-        waveformPane_.setBounds(waveArea_);
+        zoneEditor_.setVisible(zonesShown_);
+        if (zonesShown_) {
+            zoneEditor_.setBounds(
+                sampleShown_ ? area.removeFromTop(juce::jmax(140, area.getHeight() * 2 / 5))
+                             : area);
+            area.removeFromTop(kSpace);
+        }
+        layoutSample(sampleShown_ ? area : juce::Rectangle<int>());
         return;
     }
 
@@ -1343,55 +1352,16 @@ void SamplerUI::resized() {
     }
     zoneListPanel_.setVisible(zonesShown_ && !voiceShown_);
 
-    // The tab's columns on the right, the plot takes the rest. A module tab is its own column
-    // and its envelope's; Sample and Amp are one column each.
-    constexpr int kSectionW = 2 * kTileW + kTileGap;
-    constexpr int kFilterW = 3 * kTileW + 2 * kTileGap;
-    const int firstW = view_ == View::Filter ? kFilterW : view_ == View::Pitch ? kSectionW : 0;
-    auto columns = area.removeFromRight(firstW + (firstW > 0 ? kSpace : 0) + kSectionW);
-    area.removeFromRight(kSpace);
-    auto viewRow = area.removeFromTop(kTitleH);
-    viewChoice_.setBounds(viewRow.removeFromLeft(240).withSizeKeepingCentre(240, 20));
-    viewRow.removeFromLeft(6);
-    loopButton_->setBounds(viewRow.removeFromLeft(24).withSizeKeepingCentre(24, 24));
-    waveformExpandButton_->setBounds(viewRow.removeFromLeft(24).withSizeKeepingCentre(22, 18));
-    waveformExpandButton_->setToggleState(waveformLent(), juce::dontSendNotification);
-    area.removeFromTop(4);
-    waveArea_ = area;
-    layoutSampleStrip();
-
-    const int tileH = std::min(kMaxTileH, (columns.getHeight() - kTitleH - 2 * kTileGap) / 3);
     tiles_.clear();
     tileControls_.clear();
-    const auto tile = [&](juce::Rectangle<int> column, int col, int row) {
-        return juce::Rectangle<int>(column.getX() + col * (kTileW + kTileGap),
-                                    column.getY() + row * (tileH + kTileGap), kTileW, tileH);
-    };
-    const auto place = [&](juce::Rectangle<int> bounds, juce::Label& label,
-                           juce::Component& slider) {
-        tiles_.push_back(bounds);
-        tileControls_.push_back(&slider);
-        auto inner = bounds.reduced(10, 6);
-        label.setBounds(inner.removeFromTop(14));
-        slider.setBounds(inner);
-    };
-
-    // [0] the module's own column, empty on Sample and Amp; [1] the envelope's, or the slice.
-    std::array<juce::Rectangle<int>, 2> column;
-    column[0] = columns.removeFromLeft(firstW);
-    if (firstW > 0)
-        columns.removeFromLeft(kSpace);
-    column[1] = columns;
-    for (size_t i = 0; i < column.size(); ++i)
-        sectionTitles_[i] = column[i].removeFromTop(kTitleH);
-
-    const auto placeStages = [&](LinkableTextSlider& attack, LinkableTextSlider& decay,
-                                 LinkableTextSlider& sustain, LinkableTextSlider& release) {
-        place(tile(column[1], 0, 0), attackLabel_, attack);
-        place(tile(column[1], 1, 0), decayLabel_, decay);
-        place(tile(column[1], 0, 1), sustainLabel_, sustain);
-        place(tile(column[1], 1, 1), releaseLabel_, release);
-    };
+    panelRule_ = {};
+    juce::Rectangle<int> sample;
+    if (sampleShown_) {
+        sample = area.removeFromLeft(area.getWidth() - kShapePanelW - kSpace);
+        panelRule_ = area.removeFromLeft(kSpace).withSizeKeepingCentre(1, area.getHeight());
+    }
+    layoutSample(sample);
+    layoutShape(area);
 
     // The VOICE tab's two tiles, in the panel the zone list leaves.
     const bool voice = voiceShown_ && !voiceArea.isEmpty();
@@ -1400,61 +1370,120 @@ void SamplerUI::resized() {
         control->setVisible(voice);
     if (voice) {
         const int voiceTileH = std::min(kMaxTileH, (voiceArea.getHeight() - kTileGap) / 2);
-        place(voiceArea.removeFromTop(voiceTileH), voiceModeLabel_, voiceModeChoice_);
+        placeTile(voiceArea.removeFromTop(voiceTileH), voiceModeLabel_, voiceModeChoice_);
         voiceArea.removeFromTop(kTileGap);
-        place(voiceArea.removeFromTop(voiceTileH).withWidth(kTileW * 2 + kTileGap), glideLabel_,
-              glideSlider_);
+        placeTile(voiceArea.removeFromTop(voiceTileH).withWidth(kTileW * 2 + kTileGap), glideLabel_,
+                  glideSlider_);
+    }
+}
+
+void SamplerUI::placeTile(juce::Rectangle<int> bounds, juce::Label& label,
+                          juce::Component& slider) {
+    tiles_.push_back(bounds);
+    tileControls_.push_back(&slider);
+    auto inner = bounds.reduced(10, 6);
+    label.setBounds(inner.removeFromTop(14));
+    slider.setBounds(inner);
+}
+
+// The waveform under its title and switches, and a frame box per marker beside it. Hidden, @p area
+// is empty.
+void SamplerUI::layoutSample(juce::Rectangle<int> area) {
+    const bool shown = !area.isEmpty();
+    loopButton_->setVisible(shown);
+    waveformExpandButton_->setVisible(shown && !expanded_);
+    for (size_t i = 0; i < frameBoxes_.size(); ++i) {
+        frameBoxes_[i].setVisible(shown);
+        frameCaptions_[i].setVisible(shown);
     }
 
+    auto frames = area.removeFromRight(shown ? kSectionW : 0);
+    area.removeFromRight(kSpace);
+    auto titleRow = area.removeFromTop(kTitleH);
+    sectionTitles_[0] = titleRow.removeFromLeft(54);
+    loopButton_->setBounds(titleRow.removeFromLeft(24).withSizeKeepingCentre(24, 24));
+    waveformExpandButton_->setBounds(titleRow.removeFromLeft(24).withSizeKeepingCentre(22, 18));
+    waveformExpandButton_->setToggleState(waveformLent(), juce::dontSendNotification);
+    area.removeFromTop(4);
+    waveArea_ = area;
+    layoutSampleStrip();
+
+    frames.removeFromTop(kTitleH);
+    for (size_t i = 0; i < frameBoxes_.size(); ++i) {
+        auto row = frames.removeFromTop(22);
+        frames.removeFromTop(kTileGap);
+        frameCaptions_[i].setBounds(row.removeFromLeft(56));
+        frameBoxes_[i].setBounds(row);
+    }
+
+    // Out in the arrangement, the waveform is the host's to place.
+    if (!waveformLent()) {
+        waveformPane_.setBounds(waveArea_.withTrimmedTop(sampleStrip_.getHeight()));
+        waveformPane_.setVisible(shown);
+    }
+}
+
+// The tab's envelope, then its columns: a module tab has its own and its envelope's, Amp has one.
+void SamplerUI::layoutShape(juce::Rectangle<int> area) {
+    const int firstW = view_ == View::Filter ? kFilterW : view_ == View::Pitch ? kSectionW : 0;
+    auto columns = area.removeFromRight(firstW + (firstW > 0 ? kSpace : 0) + kSectionW);
+    area.removeFromRight(kSpace);
+    viewChoice_.setBounds(
+        area.removeFromTop(kTitleH).removeFromLeft(180).withSizeKeepingCentre(180, 20));
+    area.removeFromTop(4);
+    envelopeView_.setBounds(area);
+
+    const int tileH = std::min(kMaxTileH, (columns.getHeight() - kTitleH - 2 * kTileGap) / 3);
+    const auto tile = [&](juce::Rectangle<int> column, int col, int row) {
+        return juce::Rectangle<int>(column.getX() + col * (kTileW + kTileGap),
+                                    column.getY() + row * (tileH + kTileGap), kTileW, tileH);
+    };
+    // [0] the module's own column, empty on Amp; [1] the envelope's.
+    std::array<juce::Rectangle<int>, 2> column;
+    column[0] = columns.removeFromLeft(firstW);
+    if (firstW > 0)
+        columns.removeFromLeft(kSpace);
+    column[1] = columns;
+    for (size_t i = 0; i < column.size(); ++i)
+        sectionTitles_[i + 1] = column[i].removeFromTop(kTitleH);
+
+    const auto placeStages = [&](LinkableTextSlider& attack, LinkableTextSlider& decay,
+                                 LinkableTextSlider& sustain, LinkableTextSlider& release) {
+        placeTile(tile(column[1], 0, 0), attackLabel_, attack);
+        placeTile(tile(column[1], 1, 0), decayLabel_, decay);
+        placeTile(tile(column[1], 0, 1), sustainLabel_, sustain);
+        placeTile(tile(column[1], 1, 1), releaseLabel_, release);
+    };
+
     switch (view_) {
-        case View::Sample: {
-            // A caption, a frame box and its arrows per marker.
-            auto frames = column[1];
-            for (size_t i = 0; i < frameBoxes_.size(); ++i) {
-                auto row = frames.removeFromTop(22);
-                frames.removeFromTop(kTileGap);
-                frameCaptions_[i].setBounds(row.removeFromLeft(56));
-                frameBoxes_[i].setBounds(row);
-            }
-            break;
-        }
         case View::Pitch:
-            place(tile(column[0], 0, 0), pitchLabel_, pitchSlider_);
-            place(tile(column[0], 1, 0), fineLabel_, fineSlider_);
-            place(tile(column[0], 0, 1), pitchEnvAmountLabel_, pitchEnvAmountSlider_);
+            placeTile(tile(column[0], 0, 0), pitchLabel_, pitchSlider_);
+            placeTile(tile(column[0], 1, 0), fineLabel_, fineSlider_);
+            placeTile(tile(column[0], 0, 1), pitchEnvAmountLabel_, pitchEnvAmountSlider_);
             placeStages(pitchAttackSlider_, pitchDecaySlider_, pitchSustainSlider_,
                         pitchReleaseSlider_);
             break;
         case View::Filter:
             // The type picks the model, so it sits in the title row beside the section's name.
-            filterTypeBox_.setBounds(sectionTitles_[0].withTrimmedLeft(70).withSizeKeepingCentre(
-                sectionTitles_[0].getWidth() - 70, 20));
-            place(tile(column[0], 0, 0).getUnion(tile(column[0], 2, 0)), filterModeLabel_,
-                  filterModeChoice_);
-            place(tile(column[0], 0, 1), filterCutoffLabel_, filterCutoffSlider_);
-            place(tile(column[0], 1, 1), filterResonanceLabel_, filterResonanceSlider_);
-            place(tile(column[0], 2, 1), filterPolesLabel_, filterPolesChoice_);
-            place(tile(column[0], 0, 2), filterKeyTrackLabel_, filterKeyTrackSlider_);
-            place(tile(column[0], 1, 2), filterVelocityLabel_, filterVelocitySlider_);
-            place(tile(column[0], 2, 2), filterEnvAmountLabel_, filterEnvAmountSlider_);
+            filterTypeBox_.setBounds(sectionTitles_[1].withTrimmedLeft(70).withSizeKeepingCentre(
+                sectionTitles_[1].getWidth() - 70, 20));
+            placeTile(tile(column[0], 0, 0).getUnion(tile(column[0], 2, 0)), filterModeLabel_,
+                      filterModeChoice_);
+            placeTile(tile(column[0], 0, 1), filterCutoffLabel_, filterCutoffSlider_);
+            placeTile(tile(column[0], 1, 1), filterResonanceLabel_, filterResonanceSlider_);
+            placeTile(tile(column[0], 2, 1), filterPolesLabel_, filterPolesChoice_);
+            placeTile(tile(column[0], 0, 2), filterKeyTrackLabel_, filterKeyTrackSlider_);
+            placeTile(tile(column[0], 1, 2), filterVelocityLabel_, filterVelocitySlider_);
+            placeTile(tile(column[0], 2, 2), filterEnvAmountLabel_, filterEnvAmountSlider_);
             placeStages(filterAttackSlider_, filterDecaySlider_, filterSustainSlider_,
                         filterReleaseSlider_);
             break;
         case View::Amp:
             placeStages(attackSlider_, decaySlider_, sustainSlider_, releaseSlider_);
-            place(tile(column[1], 0, 2), levelLabel_, levelSlider_);
-            place(tile(column[1], 1, 2), velAmountLabel_, velAmountSlider_);
+            placeTile(tile(column[1], 0, 2), levelLabel_, levelSlider_);
+            placeTile(tile(column[1], 1, 2), velAmountLabel_, velAmountSlider_);
             break;
     }
-
-    // One plot in the well: the sample under its strip, or the tab's envelope. Out in the
-    // arrangement, the waveform is the host's to place.
-    if (!waveformLent()) {
-        waveformPane_.setBounds(waveArea_.withTrimmedTop(sampleStrip_.getHeight()));
-        waveformPane_.setVisible(!showsEnvelope());
-    }
-    envelopeView_.setBounds(waveArea_);
-    envelopeView_.setVisible(showsEnvelope());
 }
 
 }  // namespace magda::daw::ui
