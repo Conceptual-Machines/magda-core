@@ -58,9 +58,7 @@ class VariationPicker {
     int pick(VariationOrder order) {
         if (offered_.none())
             return 0;
-        // 0 is a stamp for never played.
-        if (++clock_ == 0)
-            ++clock_;
+        tick();
         switch (order) {
             case VariationOrder::Backward:
                 return next(-1);
@@ -72,13 +70,27 @@ class VariationPicker {
         return next(1);
     }
 
-    /// What the last pick() leaves on the things it plays.
+    /** @brief Play @p variation out of turn, if the hit offered it; the turns go on from it. */
+    bool take(int variation) {
+        if (variation < 1 || variation > kMaxVariations || !offered_[indexOf(variation)])
+            return false;
+        tick();
+        return true;
+    }
+
+    /// What the last pick() or take() leaves on the things it plays.
     std::uint32_t stamp() const {
         return clock_;
     }
 
   private:
     static constexpr std::uint32_t kSeed = 0x9E3779B9u;
+
+    void tick() {
+        // 0 is a stamp for never played.
+        if (++clock_ == 0)
+            ++clock_;
+    }
 
     static std::size_t indexOf(int variation) {
         return static_cast<std::size_t>(variation - 1);
