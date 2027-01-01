@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <expected>
 #include <memory>
 #include <optional>
 
@@ -36,23 +37,22 @@ const remote::OperationDescriptor* resolvableOperation(const std::string& name) 
 
 }  // namespace
 
-std::vector<ToolDefinition> agentToolsForSurface(const AgentSurface& surface) {
+std::vector<llm::agents::Tool> agentToolsForSurface(const AgentSurface& surface) {
     return agentToolsForOperations(surface.toolAllowlist);
 }
 
-std::vector<ToolDefinition> agentToolsForOperations(const std::vector<std::string>& operations) {
-    std::vector<ToolDefinition> tools;
+std::vector<llm::agents::Tool> agentToolsForOperations(const std::vector<std::string>& operations) {
+    std::vector<llm::agents::Tool> tools;
     tools.reserve(operations.size());
     for (const auto& name : operations) {
         const auto* operation = resolvableOperation(name);
         if (operation == nullptr)
             continue;
-        tools.push_back({.name = operation->name,
-                         .description = operation->summary,
-                         .inputSchema = operation->inputSchema.clone(),
-                         .access = operation->access == remote::OperationAccess::Read
-                                       ? ToolAccess::Read
-                                       : ToolAccess::Mutation});
+        tools.push_back(
+            {.definition = {operation->name, operation->summary, operation->inputSchema.clone()},
+             .access = operation->access == remote::OperationAccess::Read
+                           ? llm::agents::ToolAccess::Read
+                           : llm::agents::ToolAccess::Mutation});
     }
     return tools;
 }
@@ -84,27 +84,21 @@ RemoteAgentToolExecutor::RemoteAgentToolExecutor(remote::RemoteApiService& servi
       scopes_(agentScopesForOperations(allowlist_)),
       runNamespace_(juce::Uuid().toDashedString()) {}
 
-ToolResult RemoteAgentToolExecutor::execute(const ToolExecutionRequest& request,
-                                            const CancellationToken& cancellation) {
+llm::agents::ToolOutcome RemoteAgentToolExecutor::execute(
+    const llm::agents::ToolCallRequest& request, const llm::CancellationToken& cancellation) {
     const auto failure = [&](juce::String code, juce::String message,
-                             juce::var details = {}) -> ToolResult {
-        return {.callId = request.call.id,
-                .toolName = request.call.name,
-                .success = false,
-                .content = {},
-                .error = ToolError{.code = std::move(code),
-                                   .message = std::move(message),
-                                   .details = std::move(details)},
+                             juce::var details = {}) -> llm::agents::ToolOutcome {
+        return {.result = std::unexpected(llm::agents::ToolError{.code = std::move(code),
+                                                                 .message = std::move(message),
+                                                                 .details = std::move(details)}),
                 // The current revision, never something older: the runtime
                 // treats a regressed revision as a broken executor.
-                .projectRevision = service_.currentRevision(),
-                .mutated = false};
+                .revision = service_.currentRevision()};
     };
 
+    // The runtime refuses malformed JSON; this is a call whose arguments are a literal null.
     if (request.call.arguments.isVoid())
-        return failure("invalid_arguments",
-                       "The arguments were not valid JSON. A long call may have been cut off at "
-                       "the model's output limit: send less in one call");
+        return failure("invalid_arguments", "The arguments must be a JSON object");
 
     const bool allowed = std::ranges::contains(allowlist_, request.call.name.toStdString());
     if (!allowed)
@@ -118,13 +112,9 @@ ToolResult RemoteAgentToolExecutor::execute(const ToolExecutionRequest& request,
     context.requestId = runNamespace_ + "/" + request.call.id;
     // The runtime threads the revision it last observed; passing it through
     // gives agent writes the same optimistic concurrency a remote client gets.
-    // Zero means the run has observed nothing yet and expects nothing.
-    if (request.expectedRevision != 0)
-        context.expectedRevision = request.expectedRevision;
+    context.expectedRevision = request.revision;
     context.scopes = scopes_;
     context.deadline = request.deadline;
-
-    const auto revisionBefore = service_.currentRevision();
 
     // The service runs the completion inline when this is already the message
     // thread (or there is none), and posts it to the message thread otherwise —
@@ -135,7 +125,7 @@ ToolResult RemoteAgentToolExecutor::execute(const ToolExecutionRequest& request,
         juce::WaitableEvent done;
         remote::Response response;
     };
-    std::optional<ToolResult> abandoned;
+    std::optional<llm::agents::ToolOutcome> abandoned;
     const auto run = [&](const juce::String& method, const juce::var& arguments,
                          const juce::String& requestId) -> std::optional<remote::Response> {
         auto pending = std::make_shared<Pending>();
@@ -177,9 +167,9 @@ ToolResult RemoteAgentToolExecutor::execute(const ToolExecutionRequest& request,
         return juce::var(object);
     }();
     const auto reportJob = [&] {
-        if (request.onJobProgress)
-            request.onJobProgress(static_cast<double>(response.result["progress"]),
-                                  response.result["stage"].toString());
+        if (request.onProgress)
+            request.onProgress(static_cast<double>(response.result["progress"]),
+                               response.result["stage"].toString());
     };
     for (int poll = 1; isPending(response); ++poll) {
         reportJob();
@@ -213,13 +203,7 @@ ToolResult RemoteAgentToolExecutor::execute(const ToolExecutionRequest& request,
         return failure(remote::toString(response.error.code), response.error.message, details);
     }
 
-    return {.callId = request.call.id,
-            .toolName = request.call.name,
-            .success = true,
-            .content = response.result,
-            .error = {},
-            .projectRevision = response.revision,
-            .mutated = response.revision != revisionBefore};
+    return {.result = response.result, .revision = response.revision};
 }
 
 }  // namespace magda::agent

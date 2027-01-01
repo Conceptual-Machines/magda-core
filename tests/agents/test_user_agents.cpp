@@ -163,9 +163,9 @@ TEST_CASE("A user agent runs with its own tools, budget and prompt", "[agents][u
     CHECK(definition.id == "user-level");
     CHECK(definition.systemPrompt.startsWith("Level the vocal."));
     REQUIRE(definition.tools.size() == 2);
-    CHECK(definition.tools[0].name == "clips.get");
-    CHECK(definition.tools[0].access == ToolAccess::Read);
-    CHECK(definition.tools[1].access == ToolAccess::Mutation);
+    CHECK(definition.tools[0].definition.name == "clips.get");
+    CHECK(definition.tools[0].access == llm::agents::ToolAccess::Read);
+    CHECK(definition.tools[1].access == llm::agents::ToolAccess::Mutation);
     CHECK(definition.budget.maxSteps == 5);
     CHECK(definition.budget.maxMutations == 2);
     CHECK(definition.budget.maxTokens == 90000);
@@ -174,37 +174,37 @@ TEST_CASE("A user agent runs with its own tools, budget and prompt", "[agents][u
 TEST_CASE("A follow-up carries the last run's tool results and the earlier runs' words",
           "[agents][user-agents]") {
     const auto tool = [](const char* name) {
-        return ConversationTurn{.role = ConversationRole::Tool,
-                                .text = {},
-                                .toolCalls = {},
-                                .toolResult = ToolResult{.callId = "c", .toolName = name}};
+        llm::Message message("tool", {});
+        message.toolResults.push_back({"c", name, {}});
+        return message;
     };
     const auto calling = [](const char* name) {
-        return ConversationTurn{.role = ConversationRole::Assistant,
-                                .text = "Looking.",
-                                .toolCalls = {{.id = "c", .name = name, .arguments = {}}},
-                                .toolResult = {}};
+        llm::Message message("assistant", "Looking.");
+        message.toolCalls.emplace_back().name = name;
+        return message;
     };
-    const std::vector<ConversationTurn> conversation{
-        {.role = ConversationRole::User, .text = "level it"},
-        calling("clips.analyzeSpeech"),
-        tool("clips.analyzeSpeech"),
-        {.role = ConversationRole::Assistant, .text = "Levelled 18 phrases."},
-        {.role = ConversationRole::User, .text = "louder"},
-        calling("batch.apply"),
-        tool("batch.apply"),
-        {.role = ConversationRole::Assistant, .text = "Raised them 2 dB."},
-    };
+    const llm::Conversation conversation{.messages = {{"user", "level it"},
+                                                      calling("clips.analyzeSpeech"),
+                                                      tool("clips.analyzeSpeech"),
+                                                      {"assistant", "Levelled 18 phrases."},
+                                                      {"user", "louder"},
+                                                      calling("batch.apply"),
+                                                      tool("batch.apply"),
+                                                      {"assistant", "Raised them 2 dB."}},
+                                         .lastResponseId = "response-1"};
 
     const auto carried = followUpConversation(conversation, 4);
 
-    REQUIRE(carried.size() == 7);
-    CHECK(carried[0].text == "level it");
-    CHECK(carried[1].text == "Looking.");
-    CHECK(carried[1].toolCalls.empty());
-    CHECK(carried[2].text == "Levelled 18 phrases.");
-    CHECK(carried[4].toolCalls.size() == 1);
-    CHECK(carried[5].toolResult->toolName == "batch.apply");
+    REQUIRE(carried.messages.size() == 7);
+    CHECK(carried.messages[0].content == "level it");
+    CHECK(carried.messages[1].content == "Looking.");
+    CHECK(carried.messages[1].toolCalls.empty());
+    CHECK(carried.messages[2].content == "Levelled 18 phrases.");
+    CHECK(carried.messages[4].toolCalls.size() == 1);
+    REQUIRE(carried.messages[5].toolResults.size() == 1);
+    CHECK(carried.messages[5].toolResults[0].name == "batch.apply");
+    // Chained to the earlier response, the provider would read the tool results dropped here.
+    CHECK(carried.lastResponseId.isEmpty());
 }
 
 TEST_CASE("The Vocal Leveller MAGDA ships loads as /vocal (#3445)", "[agents][user-agents]") {

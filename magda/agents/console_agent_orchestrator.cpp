@@ -47,7 +47,7 @@ ConsoleAgentOrchestrator::ConsoleAgentOrchestrator(CommandAgent& command, MusicA
     : command_(&command), music_(&music), automation_(&automation), drummer_(&drummer) {
     workflows_.command = [&command](const ConsoleRunRequest& request,
                                     const ConsoleRunObserver& observer,
-                                    const CancellationToken& cancellation) {
+                                    const llm::CancellationToken& cancellation) {
         if (cancellation.isCancellationRequested())
             return ConsoleRunOutput{.cancelled = true};
         // The on-device command model is a fixed intent+slot tagger trained on
@@ -71,7 +71,7 @@ ConsoleAgentOrchestrator::ConsoleAgentOrchestrator(CommandAgent& command, MusicA
 
     workflows_.music = [&music](const ConsoleRunRequest& request,
                                 const ConsoleRunObserver& observer,
-                                const CancellationToken& cancellation) {
+                                const llm::CancellationToken& cancellation) {
         if (cancellation.isCancellationRequested())
             return ConsoleRunOutput{.cancelled = true};
         auto result =
@@ -89,7 +89,7 @@ ConsoleAgentOrchestrator::ConsoleAgentOrchestrator(CommandAgent& command, MusicA
 
     workflows_.automation = [&automation](const ConsoleRunRequest& request,
                                           const ConsoleRunObserver& observer,
-                                          const CancellationToken& cancellation) {
+                                          const llm::CancellationToken& cancellation) {
         if (cancellation.isCancellationRequested())
             return ConsoleRunOutput{.cancelled = true};
         auto result =
@@ -106,7 +106,7 @@ ConsoleAgentOrchestrator::ConsoleAgentOrchestrator(CommandAgent& command, MusicA
 
     workflows_.drummer = [&drummer](const ConsoleRunRequest& request,
                                     const ConsoleRunObserver& observer,
-                                    const CancellationToken& cancellation) {
+                                    const llm::CancellationToken& cancellation) {
         if (cancellation.isCancellationRequested())
             return ConsoleRunOutput{.cancelled = true};
         auto prompt = composePrompt(request);
@@ -125,7 +125,7 @@ ConsoleAgentOrchestrator::ConsoleAgentOrchestrator(CommandAgent& command, MusicA
     };
 
     workflows_.mixing = [](const ConsoleRunRequest& request, const ConsoleRunObserver& observer,
-                           const CancellationToken& cancellation) {
+                           const llm::CancellationToken& cancellation) {
         auto cached = MixAnalysisService::getInstance().latest();
         if (!cached.has_value() || cached->tracks.empty())
             return errorOutput(
@@ -153,8 +153,8 @@ ConsoleAgentOrchestrator::ConsoleAgentOrchestrator(Workflows workflows)
 
 ConsoleRunOutput ConsoleAgentOrchestrator::run(const ConsoleRunRequest& request,
                                                const ConsoleRunObserver& observer,
-                                               const CancellationToken& cancellation) {
-    const CancellationToken combined([this, cancellation] {
+                                               const llm::CancellationToken& cancellation) {
+    const llm::CancellationToken combined([this, cancellation] {
         return cancelled_.load() || cancellation.isCancellationRequested();
     });
     emit(observer, ConsoleRunEventType::Started);
@@ -247,9 +247,9 @@ std::string ConsoleAgentOrchestrator::composePrompt(const ConsoleRunRequest& req
 
 ConsoleRunOutput ConsoleAgentOrchestrator::runWorkflow(
     const std::function<ConsoleRunOutput(const ConsoleRunRequest&, const ConsoleRunObserver&,
-                                         const CancellationToken&)>& workflow,
+                                         const llm::CancellationToken&)>& workflow,
     const ConsoleRunRequest& request, const ConsoleRunObserver& observer,
-    const CancellationToken& cancellation) {
+    const llm::CancellationToken& cancellation) {
     if (!workflow)
         return errorOutput("Agent workflow is unavailable.");
     if (cancellation.isCancellationRequested())

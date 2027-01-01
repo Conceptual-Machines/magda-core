@@ -13,7 +13,7 @@ TEST_CASE("headless console uses the production arrangement orchestration path",
     ConsoleAgentOrchestrator::Workflows workflows;
     std::string receivedPrompt;
     workflows.command = [&](const ConsoleRunRequest& request, const ConsoleRunObserver& observer,
-                            const CancellationToken&) {
+                            const llm::CancellationToken&) {
         receivedPrompt = ConsoleAgentOrchestrator::composePrompt(request);
         observer({.type = ConsoleRunEventType::Token,
                   .stream = ConsoleRunStream::Primary,
@@ -48,7 +48,7 @@ TEST_CASE("console orchestration owns cancellation and terminal events",
     ConsoleAgentOrchestrator::Workflows workflows;
     bool workflowCalled = false;
     workflows.command = [&](const ConsoleRunRequest&, const ConsoleRunObserver&,
-                            const CancellationToken&) {
+                            const llm::CancellationToken&) {
         workflowCalled = true;
         return ConsoleRunOutput{};
     };
@@ -72,7 +72,7 @@ TEST_CASE("context surfaces invoke their workflow directly without classificatio
     ConsoleAgentOrchestrator::Workflows workflows;
     int musicCalls = 0;
     workflows.music = [&](const ConsoleRunRequest& request, const ConsoleRunObserver&,
-                          const CancellationToken&) {
+                          const llm::CancellationToken&) {
         ++musicCalls;
         REQUIRE(request.surface == AgentSurfaceId::PianoRoll);
         ConsoleRunOutput output;

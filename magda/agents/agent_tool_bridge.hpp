@@ -3,12 +3,13 @@
 
 #pragma once
 
+#include <juce_agents/juce_agents.h>
+
 #include <string>
 #include <vector>
 
 #include "../daw/api/remote_scopes.hpp"
 #include "../daw/core/ConsoleRouting.hpp"
-#include "agent_runtime.hpp"
 
 namespace magda::remote {
 class RemoteApiService;
@@ -17,13 +18,10 @@ class RemoteApiService;
 namespace magda::agent {
 
 /**
- * @brief The bridge `agent_runtime.hpp` demands: agents act through the same
+ * @brief The app's side of juce_agents: agents act through the same
  *        operation contract as every remote client (#2295).
  *
- * `ToolExecutor`'s contract says production adapters must delegate to
- * `RemoteApiService`, and until this existed the only implementation was a test
- * fake — in-app agents held a raw `MagdaApi&` and bypassed validation, scopes,
- * and the audit log entirely. This file is the missing production half:
+ * The module's loop knows nothing of MAGDA; this file gives it tools and runs them:
  *
  * - `agentToolsForSurface` turns a `ConsoleRouting` surface allowlist into the
  *   tool set an `AgentDefinition` carries, resolved against
@@ -39,16 +37,16 @@ namespace magda::agent {
 /**
  * @brief The surface's allowlist as executable tool definitions.
  *
- * One `ToolDefinition` per allowlisted operation, carrying the registry's
+ * One `Tool` per allowlisted operation, carrying the registry's
  * summary and input schema so the model sees the same contract an MCP client
  * does. Transport-scoped operations and names the registry does not know are
  * skipped and logged — `invalidSurfaceTools` exists to keep the lists in sync,
  * and a test pins every registered surface to resolve completely.
  */
-std::vector<ToolDefinition> agentToolsForSurface(const AgentSurface& surface);
+std::vector<llm::agents::Tool> agentToolsForSurface(const AgentSurface& surface);
 
 /** @brief agentToolsForSurface over any list of operation names, such as a user agent's. */
-std::vector<ToolDefinition> agentToolsForOperations(const std::vector<std::string>& operations);
+std::vector<llm::agents::Tool> agentToolsForOperations(const std::vector<std::string>& operations);
 
 /**
  * @brief The scopes the surface's allowlist requires, plus `read`.
@@ -75,7 +73,7 @@ remote::ScopeSet agentScopesForOperations(const std::vector<std::string>& operat
  * the definition the runtime checked — a definition built by hand with an
  * extra tool still cannot reach past the surface.
  */
-class RemoteAgentToolExecutor : public ToolExecutor {
+class RemoteAgentToolExecutor : public llm::agents::ToolExecutor {
   public:
     RemoteAgentToolExecutor(remote::RemoteApiService& service, const AgentSurface& surface);
 
@@ -83,8 +81,8 @@ class RemoteAgentToolExecutor : public ToolExecutor {
     RemoteAgentToolExecutor(remote::RemoteApiService& service, juce::String owner,
                             std::vector<std::string> allowlist);
 
-    ToolResult execute(const ToolExecutionRequest& request,
-                       const CancellationToken& cancellation) override;
+    llm::agents::ToolOutcome execute(const llm::agents::ToolCallRequest& request,
+                                     const llm::CancellationToken& cancellation) override;
 
   private:
     remote::RemoteApiService& service_;
