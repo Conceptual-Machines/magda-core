@@ -1,10 +1,12 @@
 // SPDX-FileCopyrightText: Conceptual Machines
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <array>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include "../MidiClipTestAccess.hpp"
+#include "magda/daw/core/ArticulationModulator.hpp"
 #include "magda/daw/core/ArticulationSet.hpp"
 #include "magda/daw/core/ClipArticulations.hpp"
 #include "magda/daw/core/ClipManager.hpp"
@@ -436,6 +438,53 @@ TEST_CASE("A duplicated track points at its own copy of the device", "[articulat
     CHECK(copy->articulationSet == strings());
     CHECK(copy->articulationDevice != device);
     CHECK(articulations::sourceOf(*copy)->device == copy->articulationDevice);
+}
+
+TEST_CASE("The lane picks the states of a rack's or the track's Articulations modulator",
+          "[articulations][3922]") {
+    const Fixture f;
+    auto& tracks = TrackManager::getInstance();
+    const auto rackId = tracks.addRackToTrack(f.track, "Strings");
+    const auto add = [&](const ChainNodePath& path, const char* first) {
+        tracks.addMod(path, 0, ModType::Extension, LFOWaveform::Sine,
+                      articulation_modulator::kTypeId);
+        tracks.setModExtensionState(path, 0,
+                                    articulation_modulator::States{24, {first, "Short"}}.toVar());
+    };
+    add(ChainNodePath::trackLevel(f.track), "Soft");
+    add(ChainNodePath::rack(f.track, rackId), "Dark");
+
+    const auto sources = articulations::stateSources(f.live());
+    REQUIRE(sources.size() == 2);
+    CHECK(sources[1].name == "Strings: Articulations 1");
+    const std::array expected{
+        std::pair{juce::String("Soft"), StateSelectMessage::trackModulators(f.track)},
+        std::pair{juce::String("Dark"), StateSelectMessage::rackModulators(rackId)}};
+
+    for (std::size_t i = 0; i < sources.size(); ++i) {
+        REQUIRE(articulations::setTrackSource(f.track, sources[i]));
+        const auto choices = articulations::choicesFor(f.live());
+        REQUIRE(choices.size() == 2);
+        CHECK(choices.front().name == expected[i].first);
+
+        auto clip = midiClip(static_cast<ClipId>(i) + 1, 0.0, 4.0);
+        clip.extensionLanes[articulations::kLaneId] = {held(0.0, "Short")};
+        const auto events =
+            articulations::playbackEvents(*ClipManager::getInstance().getClip(f.place(clip)));
+        REQUIRE(events.size() == 1);
+        CHECK(events.front().data1 == 1);
+        CHECK(events.front().stateDevice == expected[i].second);
+    }
+
+    const auto* copy = tracks.getTrack(tracks.duplicateTrack(f.track));
+    REQUIRE(copy != nullptr);
+    CHECK(articulations::sourceOf(*copy)->modulators);
+    CHECK(copy->articulationRack != rackId);
+
+    TrackInfo loaded;
+    REQUIRE(ProjectSerializer::deserializeTrackInfo(ProjectSerializer::serializeTrackInfo(f.live()),
+                                                    loaded));
+    CHECK(loaded.articulationModulators);
 }
 
 TEST_CASE("The lane picks the variations of the rack it is pointed at", "[articulations][3921]") {

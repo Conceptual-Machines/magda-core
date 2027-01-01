@@ -171,9 +171,16 @@ void LinkableValueLabel::mouseDrag(const juce::MouseEvent& e) {
     amountMoved_ = true;
     showAmount(dragAmount_);
     juce::Component::SafePointer<LinkableValueLabel> self(this);
+    const bool isNew = !activeLinkAmount().has_value();
     setActiveLinkAmount(dragAmount_);
-    if (self != nullptr)
-        repaint();
+    if (self == nullptr)
+        return;
+    // An Articulations link starts at the parameter's own value, so the drag goes on there.
+    if (const auto made = activeLinkAmount(); isNew && made && *made != dragAmount_) {
+        dragStartAmount_ = *made;
+        dragStartY_ = e.y;
+    }
+    repaint();
 }
 
 void LinkableValueLabel::mouseUp(const juce::MouseEvent& e) {

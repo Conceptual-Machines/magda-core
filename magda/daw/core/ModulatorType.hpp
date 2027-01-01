@@ -5,6 +5,7 @@
 
 #include <juce_core/juce_core.h>
 
+#include <bitset>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -13,7 +14,8 @@
 
 /**
  * @file ModulatorType.hpp
- * @brief Modulator kinds an extension adds beside the built-in ones (#3638).
+ * @brief Modulator kinds registered beside the built-in ones: an extension's (#3638), and core's
+ *        Articulations (#3922).
  *
  * A type compiles a modulator's saved state into a ModulatorProgram off the audio thread; the
  * engine runs it through a ModulatorVoice that survives recompiles, so editing the state does
@@ -62,6 +64,11 @@ class ModulatorVoice {
     /// Audio thread: no allocation, no locks. @p program is the latest compile of the state.
     virtual void process(const ModulatorProgram& program, const ModulatorBlock& block,
                          std::span<float> outputs) = 0;
+
+    /// Audio thread: one number for the modulator's display, a whole one up to 2^24.
+    virtual float reading() const {
+        return 0.0f;
+    }
 };
 
 /** @brief What one extension modulator is, compiled from its state. Immutable once built. */
@@ -92,6 +99,9 @@ struct ModulatorTypeSpec {
     juce::var defaultState;
     /// Builds the program for @p mod, off the audio thread; null leaves its links inert.
     std::function<std::shared_ptr<const ModulatorProgram>(const ModInfo& mod)> compile;
+    /// The keys @p mod takes for itself: no device on its track gets them. A type with this hears
+    /// its notes at the start of the track, ahead of every device.
+    std::function<std::bitset<128>(const ModInfo& mod)> switchKeys = {};
 };
 
 /// Adds @p spec. False for an empty id, a missing compile, or an id already taken.

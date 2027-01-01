@@ -72,6 +72,8 @@ LinkableTextSlider::LinkableTextSlider(TextSlider::Format format) : slider_(form
             if (onModLinkedWithAmount) {
                 onModLinkedWithAmount(selectedModIndex_, thisTarget, 0.5f);
             }
+            if (const auto* made = selectedMod.getLink(thisTarget))
+                startAmount = made->amount;
         } else if (existingLink) {
             startAmount = existingLink->amount;
         }
@@ -693,6 +695,13 @@ void LinkableTextSlider::mouseDrag(const juce::MouseEvent& e) {
         } else {
             if (onModLinkedWithAmount) {
                 onModLinkedWithAmount(activeMod_.modIndex, thisTarget, newAmount);
+            }
+            // An Articulations link starts at the parameter's own value, so the drag goes on there.
+            const auto* linkedMod = resolveModPtr(activeMod_);
+            const auto* made = linkedMod != nullptr ? linkedMod->getLink(thisTarget) : nullptr;
+            if (made != nullptr && made->amount != newAmount) {
+                linkModeDragStartAmount_ = made->amount;
+                linkModeDragStartY_ = e.getPosition().y;
             }
         }
         repaint();

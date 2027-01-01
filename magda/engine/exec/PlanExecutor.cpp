@@ -19,6 +19,19 @@
 namespace magda::engine {
 namespace {
 
+/// How a StateSelectMessage names the owner of the modulator @p key.
+DeviceId stateAddressOf(const ParamKey& key) {
+    switch (key.scope) {
+        case ParamKey::Scope::Device:
+            return key.device.deviceId;
+        case ParamKey::Scope::Rack:
+            return StateSelectMessage::rackModulators(key.rackId);
+        case ParamKey::Scope::Track:
+            return StateSelectMessage::trackModulators(key.trackId);
+    }
+    return INVALID_DEVICE_ID;
+}
+
 /**
  * @brief Every MIDI op behind each device, by key.
  *
@@ -1829,10 +1842,9 @@ void PlanExecutor::feedNoteTriggers(std::size_t op, const juce::MidiBuffer& midi
             const auto message = metadata.getMessage();
             const auto at = metadata.samplePosition;
 
-            // The articulation lane's choice, for the modulators on the device it names (#3885).
+            // The articulation lane's choice, for the modulators it names (#3885).
             if (const auto select = StateSelectMessage::parse(metadata.data, metadata.numBytes)) {
-                if (modifier.key.scope == ParamKey::Scope::Device &&
-                    modifier.key.device.deviceId == select->device)
+                if (select->device == stateAddressOf(modifier.key))
                     mods.queueNote(index, table, block, at, ModNote::State, select->state);
                 continue;
             }
@@ -2789,7 +2801,7 @@ void PlanExecutor::renderOpUntimed(OpId id, const OpValue& published, const Bloc
                 }
 
                 const int note = message.getNoteNumber();
-                if (note < low || note > high)
+                if (note < low || note > high || op.noteGateOut[static_cast<std::size_t>(note)])
                     continue;
 
                 // Clamped rather than dropped. A transposed note past the end of
@@ -2802,7 +2814,8 @@ void PlanExecutor::renderOpUntimed(OpId id, const OpValue& published, const Bloc
             }
 
             for (const auto& entry : fractionsIn(op.inputs[0]).entries())
-                if (entry.note >= low && entry.note <= high)
+                if (entry.note >= low && entry.note <= high &&
+                    !op.noteGateOut[static_cast<std::size_t>(entry.note)])
                     fractions.add(entry.sample, channel != 0 ? channel : entry.channel,
                                   std::clamp(entry.note + transpose, 0, 127), entry.fraction);
 

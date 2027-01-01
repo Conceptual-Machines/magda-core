@@ -620,6 +620,8 @@ void Resolver::resolveOp(OpId id, OpValue& value) {
         // track is playing. It taps before the muting node, so a muted source
         // still ducks the compressor keying off it.
         case OpRole::ModulationTap:
+        case OpRole::SwitchKeyTap:
+        case OpRole::SwitchKeyGate:
         case OpRole::HardwareOutput:
         // What is heard is the host's to say, after the model is resolved (selectHeardInput).
         case OpRole::OutputSelect:

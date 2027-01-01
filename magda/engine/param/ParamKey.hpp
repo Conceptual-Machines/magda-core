@@ -43,6 +43,8 @@ constexpr int kModifierLevel = -2;
 constexpr int kEnvelopeStage = -3;
 constexpr int kLfoPhase = -4;
 constexpr int kLfoTriggers = -5;
+/// A registered type's ModulatorVoice::reading.
+constexpr int kModulatorReading = -6;
 
 /** @brief What a parameter is, and whose it is. */
 struct ParamKey {

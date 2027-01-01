@@ -34,6 +34,8 @@ target_sources(magda_daw PRIVATE
     TrackManagerLayout.cpp
     TrackManagerPads.cpp
     TrackAvailability.cpp
+    ArticulationModulator.cpp
+    ArticulationModulatorStates.cpp
     ModulatorEngine.cpp
     ClipManager.cpp
     MidiEventGenerators.cpp
@@ -148,6 +150,8 @@ target_sources(magda_daw PRIVATE
     MidiEventGenerators.hpp
     ArticulationSet.hpp
     ClipArticulations.hpp
+    ArticulationModulator.hpp
+    ArticulationModulatorStates.hpp
     NamedDeviceStates.hpp
     InspectorSections.hpp
     StateSelectMessage.hpp

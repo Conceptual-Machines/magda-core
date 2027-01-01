@@ -205,7 +205,10 @@ void paintModulationIndicators(juce::Graphics& g, const ModulationPaintContext& 
                 if (const auto* link = modPtr->getLink(thisTarget)) {
                     if (link->enabled) {
                         float linkAmount = link->amount;
-                        int startX = leftX + static_cast<int>(maxWidth * ctx.currentParamValue);
+                        // A held target is where the parameter goes, so its bar starts at zero.
+                        const float from =
+                            link->stateTargets.empty() ? ctx.currentParamValue : 0.0f;
+                        int startX = leftX + static_cast<int>(maxWidth * from);
                         int barWidth = static_cast<int>(maxWidth * linkAmount);
 
                         drawHorizontalBar(g, ActiveTheme::getColour(ActiveTheme::ACCENT_ATTENTION),

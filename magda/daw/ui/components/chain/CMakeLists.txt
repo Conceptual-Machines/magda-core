@@ -130,6 +130,7 @@ target_sources(magda_daw_app PRIVATE
     modulation/ModulatorEditorPanel.cpp
     modulation/ModulatorTriggerSourceMenu.cpp
     modulation/FollowerEditorPanel.cpp
+    modulation/ArticulationsPanel.cpp
     modulation/ModulatorPanelRegistry.cpp
     modulation/MacroEditorPanel.cpp
     modulation/CurvePresetCombo.cpp
@@ -266,6 +267,7 @@ target_sources(magda_daw_app PRIVATE
     modulation/ModKnobComponent.hpp
     modulation/ModsPanelComponent.hpp
     modulation/ModulatorEditorPanel.hpp
+    modulation/ArticulationsPanel.hpp
     modulation/ModulatorTriggerSourceMenu.hpp
     modulation/FollowerEditorPanel.hpp
     modulation/MacroEditorPanel.hpp

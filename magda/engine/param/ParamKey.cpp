@@ -273,6 +273,8 @@ std::string toString(const ParamKey& key) {
                 text += ".phase";
             else if (key.index == kLfoTriggers)
                 text += ".triggers";
+            else if (key.index == kModulatorReading)
+                text += ".reading";
             break;
         case ParamKey::Kind::TrackVolume:
             text += ":volume";

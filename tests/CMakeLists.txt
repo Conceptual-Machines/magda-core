@@ -63,6 +63,7 @@ set(TEST_SOURCES
     ../magda/daw/ui/components/chain/slot/DeviceFaceplateRegistry.cpp
     devices/test_rack_audio.cpp
     automation/test_modulation.cpp
+    automation/test_articulation_modulator_model.cpp
     controllers/test_control_target.cpp
     devices/test_chain_fingerprint.cpp
     devices/test_chain_info_copy.cpp
@@ -626,6 +627,7 @@ set(TEST_SOURCES
     # Note-triggered modifiers at the note's sample (#3530).
     list(APPEND TEST_SOURCES engine/test_mod_note_timing.cpp)
     list(APPEND TEST_SOURCES engine/test_mod_extension.cpp)
+    list(APPEND TEST_SOURCES engine/test_articulation_modulator.cpp)
     # Macros at track, rack and device scope (#2121): which array a path
     # names, nested racks, and a macro reaching a modifier's rate.
     list(APPEND TEST_SOURCES engine/test_param_macros.cpp)

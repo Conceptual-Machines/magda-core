@@ -8,9 +8,11 @@
 #include <utility>
 
 #include "BinaryData.h"
+#include "core/ArticulationModulator.hpp"
 #include "core/AutomationInfo.hpp"
 #include "core/AutomationManager.hpp"
 #include "core/LinkModeManager.hpp"
+#include "core/ParameterUtils.hpp"
 #include "core/TrackManager.hpp"
 #include "core/controllers/BindingRegistry.hpp"
 #include "core/controllers/MidiLearnCoordinator.hpp"
@@ -28,6 +30,13 @@ namespace {
 constexpr std::array<magda::LFOWaveform, 5> kLfoShapes{
     magda::LFOWaveform::Sine, magda::LFOWaveform::Triangle, magda::LFOWaveform::Square,
     magda::LFOWaveform::Saw, magda::LFOWaveform::ReverseSaw};
+
+/// What a held link sets @p target to, in the parameter's own units.
+juce::String heldText(const magda::ControlTarget& target, float normalised) {
+    const auto info = magda::getParameterInfoForTarget(target);
+    return magda::ParameterUtils::formatValue(
+        magda::ParameterUtils::normalizedToReal(normalised, info), info);
+}
 
 constexpr int kRowH = 18;
 constexpr int kGap = 4;
@@ -91,17 +100,21 @@ void ModMatrixContent::paint(juce::Graphics& g) {
         g.drawText(link.enabled ? "ON" : "OFF", enabledBounds, juce::Justification::centred, false);
         remaining.removeFromRight(2);
 
-        auto bipolarBounds = remaining.removeFromRight(16);
-        g.setColour(link.enabled && link.bipolar ? accent : dim);
-        g.drawText(link.bipolar ? "BI" : "UN", bipolarBounds, juce::Justification::centred, false);
-        remaining.removeFromRight(2);
+        if (!link.held) {
+            auto bipolarBounds = remaining.removeFromRight(16);
+            g.setColour(link.enabled && link.bipolar ? accent : dim);
+            g.drawText(link.bipolar ? "BI" : "UN", bipolarBounds, juce::Justification::centred,
+                       false);
+            remaining.removeFromRight(2);
+        }
 
-        auto amountBounds = remaining.removeFromRight(32);
+        auto amountBounds = remaining.removeFromRight(link.held ? 50 : 32);
         g.setFont(fonts.getMonoFont(9.5f));
         g.setColour(ActiveTheme::getColour(link.enabled ? ActiveTheme::DEVICE_VALUE_TEXT
                                                         : ActiveTheme::DEVICE_DIM2));
-        g.drawText(juce::String(static_cast<int>(link.amount * 100)) + "%", amountBounds,
-                   juce::Justification::centredRight, false);
+        g.drawText(link.held ? heldText(link.target, link.amount)
+                             : juce::String(static_cast<int>(link.amount * 100)) + "%",
+                   amountBounds, juce::Justification::centredRight, false);
         remaining.removeFromRight(4);
 
         g.setFont(fonts.getUIFont(10.0f));
@@ -126,6 +139,8 @@ juce::String ModMatrixContent::getTooltip() {
         return "Remove this link.";
     if (fromRight > 18 && fromRight <= 36)
         return "Turn this link on or off.";
+    if (links_[static_cast<size_t>(at.y / ROW_HEIGHT)].held)
+        return "Drag left or right to change what the picked state sets this parameter to.";
     if (fromRight > 38 && fromRight <= 54)
         return "Bi: the modulator moves the parameter up and down from its value. Uni: in one "
                "direction only. Click to change.";
@@ -157,7 +172,7 @@ void ModMatrixContent::mouseDown(const juce::MouseEvent& e) {
     }
 
     // Bipolar toggle zone: next 16px + 2px padding
-    if (x >= width - 54 && x < width - 38) {
+    if (!links_[static_cast<size_t>(rowIndex)].held && x >= width - 54 && x < width - 38) {
         if (onToggleBipolar) {
             auto& link = links_[static_cast<size_t>(rowIndex)];
             onToggleBipolar(link.target, !link.bipolar);
@@ -176,7 +191,8 @@ void ModMatrixContent::mouseDrag(const juce::MouseEvent& e) {
         return;
 
     float delta = static_cast<float>(e.getPosition().x - dragStartX_) / 100.0f;
-    float newAmount = juce::jlimit(-1.0f, 1.0f, dragStartAmount_ + delta);
+    const float lowest = links_[static_cast<size_t>(draggingRow_)].held ? 0.0f : -1.0f;
+    float newAmount = juce::jlimit(lowest, 1.0f, dragStartAmount_ + delta);
     links_[static_cast<size_t>(draggingRow_)].amount = newAmount;
     repaint();
 
@@ -1023,8 +1039,10 @@ void ModulatorEditorPanel::showExtensionPanel() {
             addChildComponent(*extensionPanel_);
         }
     }
-    if (extensionPanel_)
+    if (extensionPanel_) {
+        extensionPanel_->ownerPath = ownerDevicePath_;
         extensionPanel_->updateFromMod(currentMod_);
+    }
 }
 
 void ModulatorEditorPanel::setGeneratorControlsVisible(bool v) {
@@ -1977,6 +1995,7 @@ void ModulatorEditorPanel::updateModMatrix() {
         row.amount = link.amount;
         row.bipolar = link.bipolar;
         row.enabled = link.enabled;
+        row.held = magda::articulation_modulator::isArticulations(currentMod_);
 
         row.paramName = magda::getDisplayNameForTarget(link.target);
 
@@ -2002,6 +2021,8 @@ void ModulatorEditorPanel::timerCallback() {
     // Use the getter to fetch a fresh pointer — the raw liveModPtr_ can dangle
     // when the mod vector reallocates (mods added/removed).
     const auto* liveMod = liveModGetter_ ? liveModGetter_() : liveModPtr_;
+    if (liveMod && extensionPanel_ && isExtensionMode_)
+        extensionPanel_->followLive(*liveMod);
     if (liveMod && !modMatrixContent_.isDragging()) {
         // If links were added or removed, rebuild the full matrix
         if (liveMod->links.size() != currentMod_.links.size()) {
