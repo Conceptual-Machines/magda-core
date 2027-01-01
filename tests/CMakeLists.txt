@@ -344,7 +344,7 @@ set(TEST_SOURCES
     agents/test_mix_analysis_audio.cpp
     routing/test_console_routing.cpp
     agents/test_conversation_store.cpp
-    agents/test_agent_runtime.cpp
+    agents/test_fast_inference_policy.cpp
     agents/test_agent_tool_bridge.cpp
     agents/test_console_agent_orchestrator.cpp
     agents/test_console_arrangement_notes.cpp

@@ -24,7 +24,6 @@
 #include "../../../../agents/internal_plugins.hpp"
 #include "../../../../agents/llama_model_manager.hpp"
 #include "../../../../agents/llm_presets.hpp"
-#include "../../../../agents/llm_tool_model.hpp"
 #include "../../../../agents/midi_context.hpp"
 #include "../../../../agents/mixing_agent.hpp"
 #include "../../../../agents/music_agent.hpp"
@@ -86,27 +85,27 @@ std::unique_ptr<::llm::LLMClient> toolCallingClient(
     return magda::createLLMClient(llmConfig, "tool-loop");
 }
 
-using AgentStream = magda::agent::LlmToolModel::TextStream;
+using AgentStream = std::function<bool(const juce::String&)>;
 /// What a run is doing now, shown beside the console's spinner; empty when it is done.
 using AgentActivity = std::function<void(const juce::String&)>;
 const juce::String kActivityDetail = ConsoleTranscript::activityDetailSeparator();
 
 /// Streams a line as each tool call starts and how it ended.
-class StreamingToolExecutor final : public magda::agent::ToolExecutor {
+class StreamingToolExecutor final : public ::llm::agents::ToolExecutor {
   public:
-    StreamingToolExecutor(magda::agent::ToolExecutor& inner, AgentStream stream,
+    StreamingToolExecutor(::llm::agents::ToolExecutor& inner, AgentStream stream,
                           AgentActivity activity)
         : inner_(inner), stream_(std::move(stream)), activity_(std::move(activity)) {}
 
-    magda::agent::ToolResult execute(const magda::agent::ToolExecutionRequest& request,
-                                     const magda::agent::CancellationToken& cancellation) override {
+    ::llm::agents::ToolOutcome execute(const ::llm::agents::ToolCallRequest& request,
+                                       const ::llm::CancellationToken& cancellation) override {
         stream_("\n> " + request.call.name);
         activity_("Running " + request.call.name);
         // A job the call starts reports each new stage as a line, and its percentage beside the
         // spinner.
         auto tracked = request;
         juce::String lastStage;
-        tracked.onJobProgress = [&](double progress, const juce::String& stage) {
+        tracked.onProgress = [&](double progress, const juce::String& stage) {
             if (stage.isNotEmpty() && stage != lastStage) {
                 lastStage = stage;
                 stream_("\n  " + stage);
@@ -115,35 +114,34 @@ class StreamingToolExecutor final : public magda::agent::ToolExecutor {
             activity_((lastStage.isEmpty() ? "Running " + request.call.name : lastStage) +
                       kActivityDetail + percent);
         };
-        auto result = inner_.execute(tracked, cancellation);
+        auto outcome = inner_.execute(tracked, cancellation);
         activity_("Thinking");
-        if (!result.success) {
-            stream_(" failed: " + describe(result.error.value_or(magda::agent::ToolError{})) +
-                    "\n");
-            return result;
+        if (!outcome.result) {
+            stream_(" failed: " + describe(outcome.result.error()) + "\n");
+            return outcome;
         }
-        if (const auto* steps = result.content["results"].getArray();
+        if (const auto* steps = (*outcome.result)["results"].getArray();
             steps != nullptr && request.call.name == "batch.apply")
             stream_("\n  " + juce::String(steps->size()) + " steps applied as one undo step");
         stream_("\n");
-        return result;
+        return outcome;
     }
 
   private:
-    magda::agent::ToolExecutor& inner_;
+    ::llm::agents::ToolExecutor& inner_;
     AgentStream stream_;
     AgentActivity activity_;
 };
 
 /// Run @p definition to the end, streaming its text and tool calls, and format its outcome as
 /// the console's reply.
-std::string runAgentDefinition(const magda::agent::AgentDefinition& definition,
-                               magda::agent::ToolExecutor& remoteExecutor, ::llm::LLMClient& client,
-                               magda::remote::RemoteApiHost& host, const std::string& message,
-                               const std::string& priorConversation,
-                               const magda::agent::CancellationToken& cancellation,
+std::string runAgentDefinition(const ::llm::agents::AgentDefinition& definition,
+                               ::llm::agents::ToolExecutor& remoteExecutor,
+                               ::llm::LLMClient& client, magda::remote::RemoteApiHost& host,
+                               const std::string& message, const std::string& priorConversation,
+                               const ::llm::CancellationToken& cancellation,
                                const AgentStream& stream, const AgentActivity& activity,
-                               std::vector<magda::agent::ConversationTurn>* followUp = nullptr) {
+                               ::llm::Conversation* followUp = nullptr) {
     // A batch shows how many steps the model has written so far, counted on its "method" keys.
     juce::String writing;
     int stepsWritten = 0;
@@ -158,44 +156,47 @@ std::string runAgentDefinition(const magda::agent::AgentDefinition& definition,
         endThinking();
         return stream(piece);
     };
-    magda::agent::LlmToolModel model(
-        client, 0.1f, text,
-        [&](const juce::String& name) {
-            endThinking();
-            writing = name;
-            stepsWritten = 0;
-            carry.clear();
-            activity("Writing " + name);
-        },
-        [&](const juce::String& piece) {
-            if (writing != "batch.apply")
-                return;
-            const auto text = carry + piece;
-            const int before = stepsWritten;
-            for (int at = text.indexOf("\"method\""); at >= 0;
-                 at = text.indexOf(at + 1, "\"method\""))
-                ++stepsWritten;
-            carry = text.getLastCharacters(7);  // too short to hold a whole "method"
-            if (stepsWritten != before)
-                activity("Writing batch.apply" + kActivityDetail + juce::String(stepsWritten) +
-                         (stepsWritten == 1 ? " step" : " steps"));
-        },
-        [&](const juce::String& piece) {
-            const auto mark = ConsoleTranscript::dimMark();
-            stream((std::exchange(thinking, true) ? juce::String() : "\n" + mark) +
-                   piece.replace("\n", "\n" + mark));
-        });
+    const auto onToolCall = [&](const juce::String& name) {
+        endThinking();
+        writing = name;
+        stepsWritten = 0;
+        carry.clear();
+        activity("Writing " + name);
+    };
+    const auto onToolArguments = [&](const juce::String& piece) {
+        if (writing != "batch.apply")
+            return;
+        const auto text = carry + piece;
+        const int before = stepsWritten;
+        for (int at = text.indexOf("\"method\""); at >= 0; at = text.indexOf(at + 1, "\"method\""))
+            ++stepsWritten;
+        carry = text.getLastCharacters(7);  // too short to hold a whole "method"
+        if (stepsWritten != before)
+            activity("Writing batch.apply" + kActivityDetail + juce::String(stepsWritten) +
+                     (stepsWritten == 1 ? " step" : " steps"));
+    };
+    const auto onThinking = [&](const juce::String& piece) {
+        const auto mark = ConsoleTranscript::dimMark();
+        stream((std::exchange(thinking, true) ? juce::String() : "\n" + mark) +
+               piece.replace("\n", "\n" + mark));
+    };
+    ::llm::agents::LlmToolModel model(client, {.onText = text,
+                                               .onThinking = onThinking,
+                                               .onToolCall = onToolCall,
+                                               .onToolArguments = onToolArguments});
     StreamingToolExecutor executor(remoteExecutor, stream, activity);
     activity("Thinking");
     // Approving here matches the DSL executors, which apply mutations without a per-step
     // prompt; the hook is where an approval UI lands.
-    magda::agent::AgentRuntime runtime(model, executor, [](const magda::agent::ApprovalRequest&) {
-        return magda::agent::ApprovalDecision{};
-    });
+    ::llm::agents::Hooks hooks;
+    hooks.approve = [](const ::llm::agents::ApprovalRequest&) {
+        return ::llm::agents::ApprovalDecision{};
+    };
+    ::llm::agents::AgentRuntime runtime(model, executor, std::move(hooks));
 
-    magda::agent::AgentRunInput input;
+    ::llm::agents::RunInput input;
     // A follow-up carries the run it continues, which already holds the chat before it.
-    if (followUp != nullptr && !followUp->empty()) {
+    if (followUp != nullptr && !followUp->messages.empty()) {
         input.conversation = std::move(*followUp);
         input.userMessage = juce::String(message);
     } else {
@@ -203,30 +204,29 @@ std::string runAgentDefinition(const magda::agent::AgentDefinition& definition,
                                 ? juce::String(message)
                                 : juce::String(priorConversation) + "\nUser request: " + message;
     }
-    input.projectRevision = host.service().currentRevision();
-    const auto runStart = input.conversation.size();
+    input.revision = host.service().currentRevision();
+    const auto runStart = input.conversation.messages.size();
 
     const auto result = runtime.run(definition, input, cancellation);
     if (followUp != nullptr)
         *followUp = magda::agent::followUpConversation(result.conversation, runStart);
 
     std::string response = result.finalText.toStdString();
-    if (result.state != magda::agent::RunState::Completed) {
+    if (!result.completed()) {
         if (!response.empty())
             response += "\n";
-        response += "[agent stopped: " + std::string(magda::agent::toString(result.reason));
+        response += "[agent stopped: " + std::string(::llm::agents::toString(result.reason));
         if (result.detail.isNotEmpty())
             response += ": " + result.detail.toStdString();
         response += "]";
         // The streamed lines are replaced by this reply, so the last refusal is restated here.
         for (auto step = result.trace.rbegin(); step != result.trace.rend(); ++step) {
             const auto failed = std::ranges::find_if(
-                step->toolResults, [](const auto& tool) { return !tool.success; });
-            if (failed == step->toolResults.end())
+                step->calls, [](const auto& trace) { return !trace.outcome.result; });
+            if (failed == step->calls.end())
                 continue;
-            response += "\n[" + failed->toolName.toStdString() + " failed: " +
-                        describe(failed->error.value_or(magda::agent::ToolError{})).toStdString() +
-                        "]";
+            response += "\n[" + failed->call.name.toStdString() +
+                        " failed: " + describe(failed->outcome.result.error()).toStdString() + "]";
             break;
         }
     }
@@ -248,7 +248,7 @@ std::string runAgentDefinition(const magda::agent::AgentDefinition& definition,
 std::optional<std::string> runAgentToolLoop(magda::AgentSurfaceId surfaceId,
                                             const std::string& message,
                                             const std::string& priorConversation,
-                                            const magda::agent::CancellationToken& cancellation,
+                                            const ::llm::CancellationToken& cancellation,
                                             const AgentStream& stream,
                                             const AgentActivity& activity) {
     if (!magda::Config::getInstance().getAgentToolLoopEnabled())
@@ -266,7 +266,7 @@ std::optional<std::string> runAgentToolLoop(magda::AgentSurfaceId surfaceId,
     if (tools.empty())
         return std::nullopt;
 
-    magda::agent::AgentDefinition definition;
+    ::llm::agents::AgentDefinition definition;
     definition.id = "console-" + juce::String(surface.name);
     definition.systemPrompt = "You are MAGDA's " + juce::String(surface.name) + " agent. " +
                               juce::String(surface.responsibility);
@@ -278,6 +278,7 @@ std::optional<std::string> runAgentToolLoop(magda::AgentSurfaceId surfaceId,
     definition.tools = std::move(tools);
     definition.budget.maxSteps = surface.runPolicy.maxSteps;
     definition.budget.maxMutations = surface.runPolicy.maxMutations;
+    definition.budget.maxTokens = surface.runPolicy.maxTokens;
 
     magda::agent::RemoteAgentToolExecutor executor(host->service(), surface);
     return runAgentDefinition(definition, executor, *client, *host, message, priorConversation,
@@ -290,7 +291,7 @@ std::optional<std::string> runAgentToolLoop(magda::AgentSurfaceId surfaceId,
  */
 std::optional<std::string> runUserAgent(const std::string& message,
                                         const std::string& priorConversation,
-                                        const magda::agent::CancellationToken& cancellation,
+                                        const ::llm::CancellationToken& cancellation,
                                         const AgentStream& stream, const AgentActivity& activity,
                                         magda::agent::AgentFollowUp& followUp) {
     const auto alias =
@@ -948,7 +949,7 @@ void AIChatConsoleContent::RequestThread::run() {
     // RemoteApiService with the surface allowlist as its tool set, and its
     // summary flows through the same prose channel the mix agent uses. A
     // nullopt is a preflight refusal, and the DSL workflows below run instead.
-    const magda::agent::CancellationToken cancellation([this] { return threadShouldExit(); });
+    const ::llm::CancellationToken cancellation([this] { return threadShouldExit(); });
     // The mix-analysis caveat belongs to that agent's prose, not to a tool loop's summary.
     bool mixCaveat = false;
     // Read here and written back by the completion below; a new request waits for this thread.
@@ -981,7 +982,7 @@ void AIChatConsoleContent::RequestThread::run() {
                 if (event.type == magda::agent::ConsoleRunEventType::Token)
                     onToken(event.text);
             },
-            magda::agent::CancellationToken([this] { return threadShouldExit(); }));
+            ::llm::CancellationToken([this] { return threadShouldExit(); }));
         if (output.cancelled || threadShouldExit())
             return;
         dslCode = std::move(output.dslCode);

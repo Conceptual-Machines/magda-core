@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <juce_agents/juce_agents.h>
 #include <juce_core/juce_core.h>
 
 #include <chrono>
@@ -11,8 +12,6 @@
 #include <vector>
 
 namespace magda::agent {
-
-class CancellationToken;
 
 /**
  * Advisory output from a low-latency local model.
@@ -66,7 +65,7 @@ class FastInferencePolicy {
   public:
     virtual ~FastInferencePolicy() = default;
     virtual FastInferenceResult evaluate(const FastInferenceRequest& request,
-                                         const CancellationToken& cancellation) = 0;
+                                         const llm::CancellationToken& cancellation) = 0;
 };
 
 /**
@@ -93,6 +92,16 @@ struct FastInferenceTrace {
     std::vector<juce::String> selectedTools;
     juce::String fallbackReason;
 };
+
+/**
+ * @brief The agent loop's opening hook that asks @p policy how to start a run.
+ *
+ * @p contextFeatures are compact features, such as the active view, never the project's state.
+ * @p policy and @p trace must outlive the run. Returns no hook when @p config is disabled.
+ */
+llm::agents::OpeningHook fastInferenceOpening(FastInferencePolicy& policy,
+                                              FastInferenceConfig config, juce::var contextFeatures,
+                                              FastInferenceTrace& trace);
 
 const char* toString(FastInferenceDecision decision);
 

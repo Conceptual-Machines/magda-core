@@ -259,8 +259,8 @@ std::vector<remote::McpPrompt> toMcpPrompts(const std::vector<UserAgentLoad>& lo
     return prompts;
 }
 
-AgentDefinition toAgentDefinition(const UserAgent& agent) {
-    AgentDefinition definition;
+llm::agents::AgentDefinition toAgentDefinition(const UserAgent& agent) {
+    llm::agents::AgentDefinition definition;
     definition.id = "user-" + agent.alias;
     definition.systemPrompt =
         agent.prompt +
@@ -273,19 +273,16 @@ AgentDefinition toAgentDefinition(const UserAgent& agent) {
     return definition;
 }
 
-std::vector<ConversationTurn> followUpConversation(std::vector<ConversationTurn> conversation,
-                                                   std::size_t lastRunStart) {
-    std::vector<ConversationTurn> carried;
-    for (std::size_t i = 0; i < conversation.size(); ++i) {
-        auto& turn = conversation[i];
-        if (i >= lastRunStart) {
-            carried.push_back(std::move(turn));
-            continue;
+llm::Conversation followUpConversation(llm::Conversation conversation, std::size_t lastRunStart) {
+    llm::Conversation carried;
+    for (std::size_t i = 0; i < conversation.messages.size(); ++i) {
+        auto& message = conversation.messages[i];
+        if (i < lastRunStart) {
+            if (message.role == "tool" || message.content.trim().isEmpty())
+                continue;
+            message.toolCalls.clear();
         }
-        if (turn.role == ConversationRole::Tool || turn.text.trim().isEmpty())
-            continue;
-        turn.toolCalls.clear();
-        carried.push_back(std::move(turn));
+        carried.messages.push_back(std::move(message));
     }
     return carried;
 }

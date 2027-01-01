@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <juce_agents/juce_agents.h>
 #include <juce_core/juce_core.h>
 
 #include <optional>
@@ -16,7 +17,6 @@
 
 #include "../daw/api/remote_mcp_prompts.hpp"
 #include "../daw/core/ConsoleRouting.hpp"
-#include "agent_runtime.hpp"
 
 namespace magda::agent {
 
@@ -69,20 +69,21 @@ const UserAgentLoad* findFailedUserAgent(const std::vector<UserAgentLoad>& loads
 std::vector<remote::McpPrompt> toMcpPrompts(const std::vector<UserAgentLoad>& loads);
 
 /** @brief The runtime definition: the prompt, the resolved tools and the budget. */
-AgentDefinition toAgentDefinition(const UserAgent& agent);
+llm::agents::AgentDefinition toAgentDefinition(const UserAgent& agent);
 
 /** @brief A user agent's last run, which a follow-up addressed to it continues. */
 struct AgentFollowUp {
     juce::String alias;
-    std::vector<ConversationTurn> conversation;
+    llm::Conversation conversation;
 };
 
 /**
  * @brief @p conversation for the next run: the run from @p lastRunStart on whole, the turns
  * before it as their text only, so the carried tool results stay those of one run.
+ *
+ * It names no earlier response, so a provider that keeps the conversation itself reads this one.
  */
-std::vector<ConversationTurn> followUpConversation(std::vector<ConversationTurn> conversation,
-                                                   std::size_t lastRunStart);
+llm::Conversation followUpConversation(llm::Conversation conversation, std::size_t lastRunStart);
 
 const char* toString(AgentContextProvider provider);
 const char* toString(AgentOutputKind kind);

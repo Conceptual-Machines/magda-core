@@ -2937,18 +2937,21 @@ class RemoteServiceLiveTest final : public juce::UnitTest {
 
             magda::agent::RemoteAgentToolExecutor executor(fixture.service, "@vocal",
                                                            {"clips.analyzeSpeech"});
-            magda::agent::ToolResult result;
+            llm::agents::ToolOutcome outcome;
             std::atomic<bool> finished{false};
             std::atomic<int> progressReports{0};
             std::thread agent([&] {
-                result = executor.execute(
+                outcome = executor.execute(
                     {.call = {.id = "call_0",
                               .name = "clips.analyzeSpeech",
-                              .arguments = object({{"clipId", clipId}})},
-                     .expectedRevision = 0,
+                              .arguments = object({{"clipId", clipId}}),
+                              .rawArguments = {},
+                              .error = {},
+                              .providerData = {}},
+                     .revision = {},
                      .permissions = {},
                      .deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20),
-                     .onJobProgress = [&](double, const juce::String&) { ++progressReports; }},
+                     .onProgress = [&](double, const juce::String&) { ++progressReports; }},
                     {});
                 finished = true;
             });
@@ -2964,10 +2967,11 @@ class RemoteServiceLiveTest final : public juce::UnitTest {
                 messages->runDispatchLoopUntil(10);
             agent.join();
 
-            expect(result.success, result.error ? result.error->message : juce::String());
-            expect(result.content["state"].toString() == "completed",
-                   juce::JSON::toString(result.content, true));
-            const auto* phrases = result.content["result"]["phrases"].getArray();
+            expect(outcome.result.has_value(),
+                   outcome.result ? juce::String() : describe(outcome.result.error()));
+            const auto result = outcome.result.value_or(juce::var());
+            expect(result["state"].toString() == "completed", juce::JSON::toString(result, true));
+            const auto* phrases = result["result"]["phrases"].getArray();
             expect(phrases != nullptr && phrases->size() == 1);
             dir.deleteRecursively();
         }

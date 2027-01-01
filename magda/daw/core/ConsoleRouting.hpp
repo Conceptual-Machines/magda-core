@@ -66,7 +66,9 @@ enum class AgentOutputKind {
 struct AgentRunPolicy {
     std::size_t maxSteps = 8;
     std::size_t maxMutations = 8;
-    std::size_t maxTokens = 32'000;  ///< Input and output, summed over the run's model calls.
+    /// Input and output, summed over the run's model calls. Each call sends the whole
+    /// conversation again, so a run of a dozen steps spends far more than it writes.
+    std::size_t maxTokens = 300'000;
     bool approveMutations = true;
 };
 

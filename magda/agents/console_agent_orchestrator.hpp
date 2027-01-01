@@ -4,6 +4,7 @@
 #pragma once
 
 #include <juce_core/juce_core.h>
+#include <juce_llm/juce_llm.h>
 
 #include <atomic>
 #include <functional>
@@ -12,7 +13,6 @@
 
 #include "../daw/core/ClipTypes.hpp"
 #include "../daw/core/ConsoleRouting.hpp"
-#include "agent_runtime.hpp"
 #include "automation_parser.hpp"
 #include "compact_parser.hpp"
 
@@ -69,19 +69,19 @@ class ConsoleAgentOrchestrator {
   public:
     struct Workflows {
         std::function<ConsoleRunOutput(const ConsoleRunRequest&, const ConsoleRunObserver&,
-                                       const CancellationToken&)>
+                                       const llm::CancellationToken&)>
             command;
         std::function<ConsoleRunOutput(const ConsoleRunRequest&, const ConsoleRunObserver&,
-                                       const CancellationToken&)>
+                                       const llm::CancellationToken&)>
             music;
         std::function<ConsoleRunOutput(const ConsoleRunRequest&, const ConsoleRunObserver&,
-                                       const CancellationToken&)>
+                                       const llm::CancellationToken&)>
             automation;
         std::function<ConsoleRunOutput(const ConsoleRunRequest&, const ConsoleRunObserver&,
-                                       const CancellationToken&)>
+                                       const llm::CancellationToken&)>
             drummer;
         std::function<ConsoleRunOutput(const ConsoleRunRequest&, const ConsoleRunObserver&,
-                                       const CancellationToken&)>
+                                       const llm::CancellationToken&)>
             mixing;
     };
 
@@ -90,7 +90,7 @@ class ConsoleAgentOrchestrator {
     explicit ConsoleAgentOrchestrator(Workflows workflows);
 
     ConsoleRunOutput run(const ConsoleRunRequest& request, const ConsoleRunObserver& observer = {},
-                         const CancellationToken& cancellation = {});
+                         const llm::CancellationToken& cancellation = {});
 
     void cancel();
     void resetCancellation();
@@ -100,9 +100,9 @@ class ConsoleAgentOrchestrator {
   private:
     static ConsoleRunOutput runWorkflow(
         const std::function<ConsoleRunOutput(const ConsoleRunRequest&, const ConsoleRunObserver&,
-                                             const CancellationToken&)>& workflow,
+                                             const llm::CancellationToken&)>& workflow,
         const ConsoleRunRequest& request, const ConsoleRunObserver& observer,
-        const CancellationToken& cancellation);
+        const llm::CancellationToken& cancellation);
 
     Workflows workflows_;
     CommandAgent* command_ = nullptr;
