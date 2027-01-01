@@ -99,6 +99,8 @@ The set is saved with the track in the project. **Save As...** writes it to a fi
 
 Instead of a set, the lane can use a rack whose chains have [variations](../fx-chain.md#variations). Choose the rack under **Choose From** in the same menu, or as the **Source** in the track inspector. Each variation is listed by the name of its first chain, and no switch keys are needed. Renaming that chain renames the articulation in the track's clips.
 
+The lane can also use the states of an [Articulations modulator](../modulation/modulators.md#articulations). Choose the device that has it, or the modulator itself when it is on a rack or on the track.
+
 Then choose articulations in the lane:
 
 - **Drag** over some beats and pick a name for them. Hold ++alt++ to ignore the grid.

@@ -17,6 +17,7 @@
 #include "core/ChainRoutingModel.hpp"
 #include "core/ChainWalk.hpp"
 #include "core/DrumGridPads.hpp"
+#include "core/ModulatorType.hpp"
 #include "core/RackInfo.hpp"
 #include "core/TrackChain.hpp"
 #include "core/TrackInfo.hpp"
@@ -301,6 +302,8 @@ class Compiler {
     /// One op per track any modifier listens to, after every track has been
     /// emitted so that every tap exists to read.
     void emitModulationTaps();
+    static std::bitset<128> switchKeysOf(const TrackInfo& track);
+    PortRef takeSwitchKeys(const TrackInfo& track, PortRef midi);
 
     ChainSignal emitElements(const std::vector<ChainElement>& elements, const ChainSite& site,
                              ChainSignal signal);
@@ -456,6 +459,8 @@ class Compiler {
     std::set<ParamKey> noteDelayTargets_;
     /// A delayed chain's notes, which the modifiers inside it hear instead of the track's.
     std::vector<std::pair<OpKey, PortRef>> chainNoteTaps_;
+    /// What each track with switch keys is sent before they are taken out (#3922).
+    std::vector<std::pair<OpKey, PortRef>> switchKeyTaps_;
 };
 
 OpId Compiler::addOp(OpKind kind, const OpKey& key, std::vector<PortRef> inputs,
@@ -2188,9 +2193,52 @@ void Compiler::emitTrack(const TrackInfo& track) {
     routeOutput(track, emitStrip(track, signal));
 }
 
+/// The keys the modulators on @p track take for themselves, wherever on it they live.
+std::bitset<128> Compiler::switchKeysOf(const TrackInfo& track) {
+    std::bitset<128> keys;
+    const auto take = [&keys](const ModArray& mods) {
+        for (const auto& mod : mods)
+            if (mod.enabled && mod.type == ModType::Extension)
+                if (const auto* type = findModulatorType(mod.extensionType);
+                    type != nullptr && type->switchKeys)
+                    keys |= type->switchKeys(mod);
+    };
+    take(track.mods);
+    chain_walk::forEachNode(
+        track.chain.fxChainElements, ChainNodePath::trackLevel(track.id), chain_walk::Pads::Enter,
+        [&take](const DeviceInfo& device, const ChainNodePath&) { take(device.mods); },
+        [&take](const RackInfo& rack, const ChainNodePath&) {
+            take(rack.mods);
+            return chain_walk::Descend::Into;
+        });
+    for (const auto& element : track.chain.postFxChainElements)
+        take(element.device.mods);
+    return keys;
+}
+
+PortRef Compiler::takeSwitchKeys(const TrackInfo& track, PortRef midi) {
+    const auto keys = switchKeysOf(track);
+    const auto sent = trackMidiInput_.find(track.id);
+    if (keys.none() || sent == trackMidiInput_.end())
+        return midi;
+
+    OpKey key{track.id,          INVALID_RACK_ID,      INVALID_CHAIN_ID,
+              INVALID_DEVICE_ID, OpRole::SwitchKeyTap, 0};
+    switchKeyTaps_.emplace_back(key, sent->second);
+    if (!midi.valid())
+        return midi;
+
+    key.role = OpRole::SwitchKeyGate;
+    const auto gate = addOp(OpKind::MidiNoteGate, key, {midi}, {SignalKind::Midi});
+    plan_.ops[static_cast<std::size_t>(gate)].noteGateOut = keys;
+    return PortRef{gate, 0};
+}
+
 PortRef Compiler::emitStrip(const TrackInfo& track, ChainSignal signal) {
     const auto isMaster = track.id == master_.id;
     const ChainSite fxSite{track.id, INVALID_RACK_ID, INVALID_CHAIN_ID, ChainSegment::Fx};
+
+    signal.midi = takeSwitchKeys(track, signal.midi);
 
     // --- chain ---
 
@@ -2476,8 +2524,9 @@ void Compiler::emitModulationTaps() {
         addOp(OpKind::ModSource, key, {audio, midi}, {});
     }
 
-    for (const auto& [key, midi] : chainNoteTaps_)
-        addOp(OpKind::ModSource, key, {noInput(), midi}, {});
+    for (const auto* taps : {&chainNoteTaps_, &switchKeyTaps_})
+        for (const auto& [key, midi] : *taps)
+            addOp(OpKind::ModSource, key, {noInput(), midi}, {});
 }
 
 RenderPlan Compiler::run() {

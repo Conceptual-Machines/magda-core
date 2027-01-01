@@ -31,6 +31,8 @@ struct ParamLinksPopover::Row : juce::Component {
     magda::ControlTarget target;
     float amount = 0.0f;
     bool bipolar = false;
+    /// An Articulations link: the amount is the value it sets, so it has no polarity (#3922).
+    bool held = false;
 
     magda::DraggableValueLabel amountLabel{magda::DraggableValueLabel::Format::Percentage};
     juce::TextButton polarity;
@@ -67,6 +69,8 @@ struct ParamLinksPopover::Row : juce::Component {
     }
 
     void sync() {
+        amountLabel.setRange(held ? 0.0 : -1.0, 1.0, 0.0);
+        polarity.setVisible(!held);
         amountLabel.setValue(amount, juce::dontSendNotification);
         polarity.setToggleState(bipolar, juce::dontSendNotification);
         polarity.setButtonText(bipolar ? "BI" : "UNI");
@@ -138,6 +142,7 @@ bool ParamLinksPopover::refresh() {
         row->index = mod.modIndex;
         row->amount = mod.link.amount;
         row->bipolar = mod.link.bipolar;
+        row->held = !mod.link.stateTargets.empty();
         rows.push_back(std::move(row));
     }
 
@@ -198,7 +203,7 @@ void ParamLinksPopover::paint(juce::Graphics& g) {
         float low = 0.0f;
         float high = 0.0f;
         for (const auto& row : rows_) {
-            if (row->isMacro != macros)
+            if (row->isMacro != macros || row->held)
                 continue;
             if (row->bipolar) {
                 low -= std::abs(row->amount);

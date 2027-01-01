@@ -9,6 +9,7 @@
 #include <optional>
 #include <utility>
 
+#include "ArticulationModulatorStates.hpp"
 #include "ChainWalk.hpp"
 #include "ClipManager.hpp"
 #include "ClipOperations.hpp"
@@ -28,8 +29,17 @@ namespace {
 /// Beats this close are one instant: a lane change here applies to the note.
 constexpr double kSameBeat = 1.0e-6;
 
+/// What @p track's lane is set to use, there or not.
+StateSource chosenSource(const TrackInfo& track) {
+    return {.device = track.articulationDevice,
+            .rack = track.articulationRack,
+            .modulators = track.articulationModulators};
+}
+
 /// What @p source can be told to go to.
 std::vector<NamedDeviceState> statesOf(const TrackInfo& track, const StateSource& source) {
+    if (source.modulators && source.rack == INVALID_RACK_ID)
+        return articulation_modulator::namedStatesOf(track.mods);
     std::vector<NamedDeviceState> states;
     chain_walk::forEachNode(
         track.chain.fxChainElements, ChainNodePath::trackLevel(track.id), chain_walk::Pads::Enter,
@@ -38,12 +48,22 @@ std::vector<NamedDeviceState> statesOf(const TrackInfo& track, const StateSource
                 states = NamedDeviceStates::getInstance().statesOf(device);
         },
         [&](const RackInfo& rack, const ChainNodePath&) {
-            if (rack.id == source.rack)
+            if (rack.id == source.rack && source.modulators)
+                states = articulation_modulator::namedStatesOf(rack.mods);
+            else if (rack.id == source.rack)
                 for (const auto& [variation, name] : namedVariationsOf(rack))
                     states.push_back({name, variation - 1});
             return chain_walk::Descend::Into;
         });
     return states;
+}
+
+/// What StateSelectMessage::device holds for @p source, whose states are on @p track.
+DeviceId addressOf(const TrackInfo& track, const StateSource& source) {
+    if (source.rack == INVALID_RACK_ID)
+        return source.modulators ? StateSelectMessage::trackModulators(track.id) : source.device;
+    return source.modulators ? StateSelectMessage::rackModulators(source.rack)
+                             : StateSelectMessage::rackTarget(source.rack);
 }
 
 /// The message that selects @p name on @p track, at beat zero.
@@ -52,13 +72,14 @@ std::optional<GeneratedMidiEvent> messageFor(const TrackInfo& track, const juce:
     if (const auto source = sourceOf(track)) {
         const auto states = statesOf(track, *source);
         const auto state = std::ranges::find(states, name, &NamedDeviceState::name);
-        const bool isRack = source->rack != INVALID_RACK_ID;
-        if (state == states.end() ||
-            !StateSelectMessage::canAddress(isRack ? source->rack : source->device, state->number))
+        const int id = source->rack != INVALID_RACK_ID ? source->rack
+                       : source->modulators            ? track.id
+                                                       : source->device;
+        if (state == states.end() || !StateSelectMessage::canAddress(id, state->number))
             return std::nullopt;
         event.status = GeneratedMidiEvent::kStateSelect;
         event.data1 = static_cast<std::uint8_t>(state->number);
-        event.stateDevice = isRack ? StateSelectMessage::rackTarget(source->rack) : source->device;
+        event.stateDevice = addressOf(track, *source);
         return event;
     }
 
@@ -181,17 +202,17 @@ class SetTrackArticulationsCommand : public UndoableCommand {
         : trackId_(track.id),
           oldSet_(track.articulationSet),
           newSet_(std::move(set)),
-          oldSource_{.device = track.articulationDevice, .rack = track.articulationRack},
+          oldSource_(chosenSource(track)),
           newSource_(std::move(source)),
           description_(std::move(description)) {}
 
     void execute() override {
         TrackManager::getInstance().setTrackArticulations(trackId_, newSet_, newSource_.device,
-                                                          newSource_.rack);
+                                                          newSource_.rack, newSource_.modulators);
     }
     void undo() override {
         TrackManager::getInstance().setTrackArticulations(trackId_, oldSet_, oldSource_.device,
-                                                          oldSource_.rack);
+                                                          oldSource_.rack, oldSource_.modulators);
     }
     juce::String getDescription() const override {
         return description_;
@@ -270,6 +291,8 @@ class RackFollower : private TrackManagerListener {
 
 std::vector<StateSource> stateSources(const TrackInfo& track) {
     std::vector<StateSource> sources;
+    if (const auto* mod = articulation_modulator::firstIn(track.mods))
+        sources.push_back({.modulators = true, .name = mod->name});
     chain_walk::forEachNode(
         track.chain.fxChainElements, ChainNodePath::trackLevel(track.id), chain_walk::Pads::Enter,
         [&](const DeviceInfo& device, const ChainNodePath&) {
@@ -279,13 +302,16 @@ std::vector<StateSource> stateSources(const TrackInfo& track) {
         [&](const RackInfo& rack, const ChainNodePath&) {
             if (rack.playsVariations())
                 sources.push_back({.rack = rack.id, .name = rack.name});
+            if (const auto* mod = articulation_modulator::firstIn(rack.mods))
+                sources.push_back(
+                    {.rack = rack.id, .modulators = true, .name = rack.name + ": " + mod->name});
             return chain_walk::Descend::Into;
         });
     return sources;
 }
 
 std::optional<StateSource> sourceOf(const TrackInfo& track) {
-    const StateSource wanted{.device = track.articulationDevice, .rack = track.articulationRack};
+    const auto wanted = chosenSource(track);
     if (wanted.sameAs({}))
         return std::nullopt;
     for (const auto& source : stateSources(track))
@@ -485,9 +511,7 @@ bool setTrackSet(TrackId trackId, const ArticulationSet& set,
     CompoundOperationScope scope("Edit Articulations");
     auto& undo = UndoManager::getInstance();
     undo.executeCommand(std::make_unique<SetTrackArticulationsCommand>(
-        *track, set,
-        StateSource{.device = track->articulationDevice, .rack = track->articulationRack},
-        "Edit Articulations"));
+        *track, set, chosenSource(*track), "Edit Articulations"));
     for (auto& rename : clipRenames(trackId, renames))
         undo.executeCommand(std::move(rename));
     return true;

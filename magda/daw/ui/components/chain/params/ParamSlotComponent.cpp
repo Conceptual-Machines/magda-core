@@ -394,6 +394,10 @@ void ParamSlotComponent::handleLinkModeClick() {
         if (!isLinked) {
             if (onModLinkedWithAmount) {
                 onModLinkedWithAmount(activeMod_.modIndex, thisTarget, initialAmount);
+                // An Articulations link starts at the parameter's own value instead (#3922).
+                if (const auto* linked = resolveModPtr(activeMod_))
+                    if (const auto* link = linked->getLink(thisTarget))
+                        initialAmount = link->amount;
             }
         }
 

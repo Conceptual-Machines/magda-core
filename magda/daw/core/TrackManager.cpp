@@ -1737,14 +1737,16 @@ void TrackManager::setTrackMixerFaderTopInset(TrackId trackId, int inset) {
 }
 
 void TrackManager::setTrackArticulations(TrackId trackId, const ArticulationSet& set,
-                                         DeviceId device, RackId rack) {
+                                         DeviceId device, RackId rack, bool modulators) {
     auto* track = getTrack(trackId);
-    if (track == nullptr || (track->articulationSet == set && track->articulationDevice == device &&
-                             track->articulationRack == rack))
+    if (track == nullptr ||
+        (track->articulationSet == set && track->articulationDevice == device &&
+         track->articulationRack == rack && track->articulationModulators == modulators))
         return;
     track->articulationSet = set;
     track->articulationDevice = device;
     track->articulationRack = rack;
+    track->articulationModulators = modulators;
     notifyTrackPropertyChanged(trackId);
     MidiEventGenerators::getInstance().changed();
 }

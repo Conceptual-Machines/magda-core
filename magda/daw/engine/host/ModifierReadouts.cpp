@@ -24,6 +24,7 @@ std::span<const int> readingsOf(ModType type) {
     static constexpr std::array kLfo{engine::kModifierLevel, engine::kLfoPhase,
                                      engine::kLfoTriggers};
     static constexpr std::array kOutput{engine::kModifierOutput};
+    static constexpr std::array kReading{engine::kModulatorReading};
     switch (type) {
         case ModType::Envelope:
             return kEnvelope;
@@ -33,7 +34,7 @@ std::span<const int> readingsOf(ModType type) {
         case ModType::Follower:
             return kOutput;
         case ModType::Extension:
-            break;
+            return kReading;
     }
     return {};
 }
@@ -100,6 +101,8 @@ void ModifierReadouts::publish(const engine::EngineSession& session, TrackManage
             live.triggerCount =
                 static_cast<std::uint32_t>(std::lround(read(readout, engine::kLfoTriggers)));
         }
+        if (readout.type == ModType::Extension)
+            live.reading = live.value;
         model.setModLiveValue(readout.path, readout.modId, readout.type, live);
     }
 }

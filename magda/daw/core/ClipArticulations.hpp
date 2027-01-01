@@ -39,18 +39,20 @@ struct Choice {
     juce::String detail;
 };
 
-/** @brief A device whose named states, or a rack whose variations, the lane can use. */
+/** @brief Whose named states the lane can use: a device's, a rack's variations or a modulator's. */
 struct StateSource {
     DeviceId device = INVALID_DEVICE_ID;
     RackId rack = INVALID_RACK_ID;
+    /// The Articulations modulators of @ref rack, or of the track without one (#3922).
+    bool modulators = false;
     juce::String name;
 
     bool sameAs(const StateSource& other) const {
-        return device == other.device && rack == other.rack;
+        return device == other.device && rack == other.rack && modulators == other.modulators;
     }
 };
 
-/** @brief The devices with named states and the racks with variations in @p track's FX chain. */
+/** @brief What the lane can use on @p track, its own modulators first. */
 std::vector<StateSource> stateSources(const TrackInfo& track);
 
 /** @brief The device or rack @p track's lane uses, or nothing for its set. */
