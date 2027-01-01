@@ -20,6 +20,7 @@ namespace magda {
 namespace {
 
 constexpr double kCrossfadeSeconds = 0.012;  // 12 ms equal-power crossfade at boundaries
+constexpr int kBlockSamples = 65536;  // Between checks for a cancel, which a Save As waits on
 
 // Longest take defines the comp timeline extent.
 double compLengthSeconds(const AudioClipModel& audio) {
@@ -59,6 +60,7 @@ struct CompSnapshot {
     juce::File outputFile;
     ClipId clipId = INVALID_CLIP_ID;
     std::uint64_t projectGeneration = 0;
+    std::uint64_t epoch = 0;
     engine::AudioFileMetadata metadata;
 };
 
@@ -104,8 +106,12 @@ void readTakeInto(juce::AudioFormatReader& reader, juce::AudioBuffer<float>& des
 }
 
 // Stitch the comp into a WAV. Returns the rendered duration in seconds, or 0 on
-// failure. Runs on a background thread; touches no shared state.
-double stitchComp(const CompSnapshot& snap) {
+// failure or once cancelled. Runs on a background thread; `epoch` is all it shares.
+double stitchComp(const CompSnapshot& snap, const std::atomic<std::uint64_t>& epoch) {
+    const auto cancelled = [&] { return epoch.load() != snap.epoch; };
+    if (cancelled())
+        return 0.0;
+
     juce::AudioFormatManager formats;
     formats.registerBasicFormats();
 
@@ -135,7 +141,8 @@ double stitchComp(const CompSnapshot& snap) {
 
     juce::AudioBuffer<float> out(numChannels, total);
     out.clear();
-    std::vector<float> gains;
+    juce::AudioBuffer<float> temp(numChannels, kBlockSamples);
+    std::vector<float> gains(kBlockSamples);
 
     for (size_t i = 0; i < snap.sections.size(); ++i) {
         const auto& sec = snap.sections[i];
@@ -152,41 +159,42 @@ double stitchComp(const CompSnapshot& snap) {
 
         const int regionStart = juce::jmax(0, secStart - (blendIn ? half : 0));
         const int regionEnd = juce::jmin(total, secEnd + (blendOut ? half : 0));
-        const int regionLen = regionEnd - regionStart;
-        if (regionLen <= 0)
-            continue;
-
-        juce::AudioBuffer<float> temp(numChannels, regionLen);
-        temp.clear();
-        readTakeInto(*readers[takeIndex], temp, 0, regionStart, regionLen);
 
         // Equal-power fades into the overlap windows so neighbouring sections sum
         // to constant power across each boundary. The gain follows the sample
         // position alone, so the ramp is built once and applied per channel.
-        gains.assign(static_cast<size_t>(regionLen), 1.0f);
-        for (int n = 0; n < regionLen; ++n) {
-            const int absN = regionStart + n;
-            float gain = 1.0f;
-            if (blendIn && absN < secStart + half) {
-                const float p = juce::jlimit(
-                    0.0f, 1.0f, (absN - (secStart - half)) / static_cast<float>(2 * half));
-                gain *= fadeInGain(p);
-            }
-            if (blendOut && absN > secEnd - half) {
-                const float p = juce::jlimit(
-                    0.0f, 1.0f, (absN - (secEnd - half)) / static_cast<float>(2 * half));
-                gain *= fadeOutGain(p);
-            }
-            gains[static_cast<size_t>(n)] = gain;
-        }
-        for (int ch = 0; ch < numChannels; ++ch)
-            juce::FloatVectorOperations::multiply(temp.getWritePointer(ch), gains.data(),
-                                                  regionLen);
+        for (int start = regionStart; start < regionEnd; start += kBlockSamples) {
+            if (cancelled())
+                return 0.0;
+            const int length = juce::jmin(kBlockSamples, regionEnd - start);
+            temp.clear();
+            readTakeInto(*readers[takeIndex], temp, 0, start, length);
 
-        for (int ch = 0; ch < numChannels; ++ch)
-            out.addFrom(ch, regionStart, temp, ch, 0, regionLen);
+            for (int n = 0; n < length; ++n) {
+                const int absN = start + n;
+                float gain = 1.0f;
+                if (blendIn && absN < secStart + half) {
+                    const float p = juce::jlimit(
+                        0.0f, 1.0f, (absN - (secStart - half)) / static_cast<float>(2 * half));
+                    gain *= fadeInGain(p);
+                }
+                if (blendOut && absN > secEnd - half) {
+                    const float p = juce::jlimit(
+                        0.0f, 1.0f, (absN - (secEnd - half)) / static_cast<float>(2 * half));
+                    gain *= fadeOutGain(p);
+                }
+                gains[static_cast<size_t>(n)] = gain;
+            }
+            for (int ch = 0; ch < numChannels; ++ch) {
+                juce::FloatVectorOperations::multiply(temp.getWritePointer(ch), gains.data(),
+                                                      length);
+                out.addFrom(ch, start, temp, ch, 0, length);
+            }
+        }
     }
 
+    if (cancelled())
+        return 0.0;
     std::unique_ptr<juce::OutputStream> stream = snap.outputFile.createOutputStream();
     if (!stream)
         return 0.0;
@@ -202,7 +210,11 @@ double stitchComp(const CompSnapshot& snap) {
     auto writer = wav.createWriterFor(stream, options);
     if (!writer)
         return 0.0;
-    writer->writeFromAudioSampleBuffer(out, 0, total);
+    for (int start = 0; start < total; start += kBlockSamples) {
+        if (cancelled())
+            return 0.0;
+        writer->writeFromAudioSampleBuffer(out, start, juce::jmin(kBlockSamples, total - start));
+    }
     writer.reset();
     return total / sampleRate;
 }
@@ -294,23 +306,43 @@ void CompService::renderComp(ClipId clipId) {
     snap.outputFile = rendersDir.getChildFile("comp_" + juce::String(static_cast<int>(clipId)) +
                                               "_" + juce::Uuid().toDashedString() + ".wav");
 
-    ++pending_[clipId];
-    pool_->addJob([snap]() {
-        const double dur = stitchComp(snap);
+    snap.epoch = epoch_.load();
+
+    pending_[clipId].push_back(snap.outputFile);
+    pool_->addJob([this, snap]() {
+        double dur = 0.0;
+        {
+            const std::scoped_lock files(filesMutex_);
+            dur = stitchComp(snap, epoch_);
+        }
         juce::MessageManager::callAsync([snap, dur]() {
-            auto& pending = getInstance().pending_;
-            if (auto it = pending.find(snap.clipId); it != pending.end() && --it->second <= 0)
-                pending.erase(it);
-            if (dur <= 0.0 || !applyCompRender(snap, dur))
+            auto& self = getInstance();
+            if (auto it = self.pending_.find(snap.clipId); it != self.pending_.end()) {
+                std::erase(it->second, snap.outputFile);
+                if (it->second.empty())
+                    self.pending_.erase(it);
+            }
+            if (dur <= 0.0 || snap.epoch != self.epoch_.load() || !applyCompRender(snap, dur))
                 snap.outputFile.deleteFile();
         });
     });
 }
 
-void CompService::rerenderPending() {
-    const auto clipIds = pending_ | std::views::keys | toStd<std::vector<ClipId>>();
+CompService::ScopedMediaMove::ScopedMediaMove()
+    : files_(getInstance().filesMutex_, std::defer_lock) {
+    auto& service = getInstance();
+    ++service.epoch_;
+    files_.lock();
+    for (const auto& file : service.pending_ | std::views::values | std::views::join)
+        file.deleteFile();
+}
+
+CompService::ScopedMediaMove::~ScopedMediaMove() {
+    files_.unlock();
+    auto& service = getInstance();
+    const auto clipIds = service.pending_ | std::views::keys | toStd<std::vector<ClipId>>();
     for (const auto clipId : clipIds)
-        renderComp(clipId);
+        service.renderComp(clipId);
 }
 
 void CompService::afterQueuedRenders(std::function<void()> fn) {

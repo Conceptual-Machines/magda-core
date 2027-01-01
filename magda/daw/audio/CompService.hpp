@@ -5,9 +5,13 @@
 
 #include <juce_audio_formats/juce_audio_formats.h>
 
+#include <atomic>
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
+#include <vector>
 
 #include "core/ClipTypes.hpp"
 
@@ -40,8 +44,19 @@ class CompService {
     /** Re-render the clip's existing comp (e.g. after project load). */
     void renderComp(ClipId clipId);
 
-    /** @brief Render again every clip with a render still running, after its media moved. */
-    void rerenderPending();
+    /**
+     * @brief Hold while the project's media moves: no render has a file open, and none of their
+     *        files is left to move. Renders them again when it goes. Message thread only.
+     */
+    class ScopedMediaMove {
+      public:
+        ScopedMediaMove();
+        ~ScopedMediaMove();
+
+      private:
+        std::unique_lock<std::mutex> files_;
+        JUCE_DECLARE_NON_COPYABLE(ScopedMediaMove)
+    };
 
     /** @brief Call @p fn on the message thread once every render queued before it has landed. */
     void afterQueuedRenders(std::function<void()> fn);
@@ -51,7 +66,10 @@ class CompService {
     ~CompService();
 
     std::unique_ptr<juce::ThreadPool> pool_;
-    std::map<ClipId, int> pending_;  ///< Renders queued per clip; message thread only.
+    /// Files of the renders that have not landed, per clip; message thread only.
+    std::map<ClipId, std::vector<juce::File>> pending_;
+    std::mutex filesMutex_;                ///< Held by a render while it has files open.
+    std::atomic<std::uint64_t> epoch_{0};  ///< A render from an earlier epoch is dropped.
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(CompService)
 };

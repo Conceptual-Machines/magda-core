@@ -6,6 +6,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <catch2/catch_test_macros.hpp>
+#include <cmath>
 #include <memory>
 #include <vector>
 
@@ -20,7 +21,7 @@ namespace {
 constexpr int kRate = 48000;
 constexpr TrackId kTrack = 61;
 
-void writeConstant(const juce::File& file, float value) {
+void writeConstant(const juce::File& file, float value, int samples = kRate / 2) {
     juce::WavAudioFormat wav;
     std::unique_ptr<juce::FileOutputStream> stream(file.createOutputStream());
     REQUIRE(stream != nullptr);
@@ -28,7 +29,7 @@ void writeConstant(const juce::File& file, float value) {
         wav.createWriterFor(stream.get(), kRate, 1, 24, {}, 0));
     REQUIRE(writer != nullptr);
     stream.release();
-    juce::AudioBuffer<float> buf(1, kRate / 2);
+    juce::AudioBuffer<float> buf(1, samples);
     for (int i = 0; i < buf.getNumSamples(); ++i)
         buf.setSample(0, i, value);
     REQUIRE(writer->writeFromAudioSampleBuffer(buf, 0, buf.getNumSamples()));
@@ -105,6 +106,15 @@ struct CompFixture {
             juce::MessageManager::getInstance()->runDispatchLoopUntil(20);
         return *landed;
     }
+
+    // Queue a render and return once its file is on disk. No messages run, so it has not landed.
+    bool startRender() const {
+        CompService::getInstance().setSection(clipId, 0.0, 0.25, 0);
+        const auto deadline = juce::Time::getMillisecondCounter() + 10000;
+        while (compFiles().isEmpty() && juce::Time::getMillisecondCounter() < deadline)
+            juce::Thread::yield();
+        return !compFiles().isEmpty();
+    }
 };
 
 }  // namespace
@@ -152,4 +162,66 @@ TEST_CASE("A comp render running across Save As plays from the saved project", "
     CHECK(source.getParentDirectory() == renders);
     CHECK(source.getFileName().startsWith("comp_"));
     CHECK(source.existsAsFile());
+}
+
+TEST_CASE("Save As leaves no file behind from a comp render that had not landed", "[comp]") {
+    CompFixture f;
+    REQUIRE(f.startRender());
+    REQUIRE(ProjectManager::getInstance().saveProjectAs(f.saveTarget()));
+    REQUIRE(CompFixture::waitForRenders());
+
+    const auto files = f.compFiles();
+    REQUIRE(files.size() == 1);
+    CHECK(f.sourcePath() == files.getFirst().getFullPathName());
+}
+
+TEST_CASE("A comp render running across a failed Save As plays from the old folder", "[comp]") {
+    CompFixture f;
+    const auto renders = ProjectManager::getInstance().getRendersDirectory();
+    const auto target = f.saveTarget();
+    // A folder where the project file goes: the media moves, then the write fails.
+    REQUIRE(ProjectManager::saveTargetFor(target).getChildFile("blocker").createDirectory());
+    REQUIRE(f.startRender());
+    REQUIRE_FALSE(ProjectManager::getInstance().saveProjectAs(target));
+    REQUIRE(CompFixture::waitForRenders());
+
+    CHECK(ProjectManager::getInstance().getRendersDirectory() == renders);
+    const auto files = f.compFiles();
+    REQUIRE(files.size() == 1);
+    CHECK(f.sourcePath() == files.getFirst().getFullPathName());
+    CHECK(files.getFirst().getSize() > 0);
+}
+
+TEST_CASE("A comp longer than one render block plays each take in its own section", "[comp]") {
+    CompFixture f;
+    const auto recordings = ProjectManager::getInstance().getRecordingsDirectory();
+    auto& audio = f.clip().audio();
+    for (size_t i = 0; i < 2; ++i) {
+        const auto take =
+            recordings.getChildFile("long_" + juce::String(static_cast<int>(i)) + ".wav");
+        writeConstant(take, i == 0 ? 0.25f : 0.5f, 4 * kRate);
+        audio.takes[i].filePath = take.getFullPathName();
+        audio.takes[i].durationSeconds = 4.0;
+    }
+    CompService::getInstance().setSection(f.clipId, 1.0, 3.0, 0);
+    REQUIRE(CompFixture::waitForRenders());
+
+    juce::AudioFormatManager formats;
+    formats.registerBasicFormats();
+    const std::unique_ptr<juce::AudioFormatReader> reader(
+        formats.createReaderFor(juce::File(f.sourcePath())));
+    REQUIRE(reader != nullptr);
+    REQUIRE(reader->lengthInSamples == 4 * kRate);
+    juce::AudioBuffer<float> out(1, 4 * kRate);
+    REQUIRE(reader->read(&out, 0, 4 * kRate, 0, true, true));
+
+    int wrong = 0;
+    const int fade = kRate / 100;
+    for (int i = 0; i < out.getNumSamples(); ++i) {
+        if (std::abs(i - kRate) <= fade || std::abs(i - 3 * kRate) <= fade)
+            continue;
+        const float expected = i > kRate && i < 3 * kRate ? 0.25f : 0.5f;
+        wrong += std::abs(out.getSample(0, i) - expected) > 1.0e-5f ? 1 : 0;
+    }
+    CHECK(wrong == 0);
 }

@@ -699,6 +699,11 @@ std::optional<ProjectManager::PendingSave> ProjectManager::prepareSave(const juc
     auto targetMediaDir = actualFile.getParentDirectory().getChildFile(mediaDirName);
     ensureMediaSubdirectories(targetMediaDir);
 
+    // Ends once the folder has switched, so the comps render again into the one they belong to.
+    std::optional<CompService::ScopedMediaMove> compRenders;
+    if (oldMediaDir != targetMediaDir)
+        compRenders.emplace();
+
     if (oldMediaDir != juce::File() && oldMediaDir != targetMediaDir && oldMediaDir.isDirectory()) {
         // No saved project names temp media, so a copy would only leave it behind.
         if (isManagedTempMediaDirectory(oldMediaDir))
@@ -714,9 +719,7 @@ std::optional<ProjectManager::PendingSave> ProjectManager::prepareSave(const juc
     // Switched now, not at the commit: media recorded while the file is written lands with the
     // rest (#3738).
     mediaDirectory_ = targetMediaDir;
-    // A comp render still running was stitched from the old folder; it is dropped when it lands.
-    if (oldMediaDir != mediaDirectory_)
-        CompService::getInstance().rerenderPending();
+    compRenders.reset();
 
     if (requiresV1ProjectCopy() &&
         daw::audio::convertFourOscDevices(TrackManager::getInstance()) > 0)
@@ -766,8 +769,10 @@ bool ProjectManager::writeSave(const PendingSave& pending, juce::String& error) 
 bool ProjectManager::commitSave(PendingSave pending, bool written, const juce::String& error) {
     if (!written) {
         if (pending.generation == projectGeneration_ && pending.sequence == saveSequence_ &&
-            pending.previousMedia != juce::File())
+            pending.previousMedia != juce::File()) {
+            const CompService::ScopedMediaMove compRenders;
             restoreMedia(pending);
+        }
         DBG("Failed to save project: " + error);
         lastError_ =
             "The project could not be saved. Please check disk space and file permissions.";
@@ -1688,14 +1693,11 @@ void ProjectManager::restoreMedia(const PendingSave& pending) {
             restore[to] = from;
         }
     }
-    const bool switched = mediaDirectory_ != pending.previousMedia;
     mediaDirectory_ = pending.previousMedia;
     relinkMediaPaths([&](const juce::String& path) {
         const auto it = restore.find(path);
         return it == restore.end() ? juce::String() : it->second;
     });
-    if (switched)
-        CompService::getInstance().rerenderPending();
 }
 
 void ProjectManager::foldLegacyMediaDirectories(const juce::File& mediaRoot) {
