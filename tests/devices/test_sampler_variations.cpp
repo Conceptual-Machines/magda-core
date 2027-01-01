@@ -300,3 +300,102 @@ TEST_CASE("Cut repeats fades out the same note's last hit in 3 ms", "[sampler][3
     CHECK(cut.getSample(0, 60) > cut.getSample(0, 200) + 0.003f);
     CHECK(cut.getSample(0, 200) == Catch::Approx(0.06f).margin(0.0005));
 }
+
+TEST_CASE("With keys on, the last key played picks the variation and there are no turns",
+          "[sampler][3918]") {
+    const auto path = import("keys", {"seq_length=3 seq_position=1", "seq_length=3 seq_position=2",
+                                      "seq_length=3 seq_position=3", "key=36",
+                                      "key=37 seq_length=3 seq_position=2"});
+    Running running(path);
+    const auto off = [](int note) { return juce::MidiMessage::noteOff(1, note); };
+    const auto level = [&running](const std::vector<juce::MidiMessage>& midi) {
+        running.block(midi);
+        return juce::roundToInt(100.0f * running.block({}).getSample(0, 0));
+    };
+    // Each hit is let go at once, so the next is heard alone.
+    running.sampler.setDisplayValue(Sampler::kRelease, 0.001f);
+    const auto hit = [&](int note) {
+        const int heard = level({Running::on(note)});
+        level({off(note)});
+        return heard;
+    };
+
+    CHECK(hit(60) == 1);
+
+    running.sampler.setDisplayValue(Sampler::kVariationKeys, 1.0f);
+    running.sampler.setDisplayValue(Sampler::kVariationKey, 1.0f);
+    // Variation 1 before any key, whatever the turn would have been.
+    CHECK(hit(60) == 1);
+    CHECK(hit(60) == 1);
+    CHECK(level({Running::on(3)}) == 0);
+    CHECK(running.sampler.getKeyedVariation() == 3);
+    CHECK(hit(60) == 4);
+    CHECK(hit(60) == 4);
+    // All always plays, and a sound without the variation plays its lowest.
+    CHECK(hit(36) == 8);
+    CHECK(hit(37) == 16);
+    // It stays when let go, until another is pressed.
+    level({off(3)});
+    CHECK(hit(60) == 4);
+    level({Running::on(1)});
+    CHECK(hit(60) == 1);
+    level({Running::on(2), off(1)});
+    level({off(2)});
+    CHECK(running.sampler.getKeyedVariation() == 2);
+    CHECK(hit(60) == 2);
+    level({juce::MidiMessage::allNotesOff(1)});
+    CHECK(hit(60) == 2);
+
+    // Off again, the notes take turns on from there.
+    running.sampler.setDisplayValue(Sampler::kVariationKeys, 0.0f);
+    CHECK(hit(60) == 4);
+    CHECK(hit(60) == 1);
+}
+
+TEST_CASE("A variation key plays no zone, in any voice mode", "[sampler][3918]") {
+    const auto path = import("silent", {"lokey=0 hikey=127 seq_length=2 seq_position=1",
+                                        "lokey=0 hikey=127 seq_length=2 seq_position=2"});
+    for (const float mode : {0.0f, 1.0f, 2.0f}) {
+        Running running(path);
+        running.sampler.setDisplayValue(Sampler::kVoiceMode, mode);
+        // Off, the key is a note like any other.
+        running.block({Running::on(1)});
+        CHECK(running.block({}).getMagnitude(0, 512) > 0.0f);
+        running.sampler.reset();
+
+        running.sampler.setDisplayValue(Sampler::kVariationKeys, 1.0f);
+        running.block({Running::on(1)});
+        CHECK(running.block({}).getMagnitude(0, 512) == 0.0f);
+        running.block({Running::on(60)});
+        CHECK(running.block({}).getSample(0, 0) == Catch::Approx(0.02f).margin(0.001));
+        // Letting go of it leaves the note alone.
+        running.block({juce::MidiMessage::noteOff(1, 1)});
+        CHECK(running.block({}).getSample(0, 0) == Catch::Approx(0.02f).margin(0.001));
+        // Past the last variation a key is a note again.
+        running.sampler.reset();
+        running.block({Running::on(2)});
+        CHECK(running.block({}).getMagnitude(0, 512) > 0.0f);
+        // Turned off again, so is the first key.
+        running.sampler.reset();
+        running.sampler.setDisplayValue(Sampler::kVariationKeys, 0.0f);
+        running.block({Running::on(1)});
+        CHECK(running.block({}).getMagnitude(0, 512) > 0.0f);
+    }
+}
+
+TEST_CASE("An articulation's key keeps switching it, and a variation is picked within it",
+          "[sampler][3918]") {
+    const auto path = import("articulated", {"sw_last=1 sw_default=1 seq_length=2 seq_position=1",
+                                             "sw_last=1 seq_length=2 seq_position=2",
+                                             "sw_last=2 seq_length=2 seq_position=1",
+                                             "sw_last=2 seq_length=2 seq_position=2"});
+    Running running(path);
+    // Keys 0 and 1 would pick variations 1 and 2, but 1 is an articulation's.
+    running.sampler.setDisplayValue(Sampler::kVariationKeys, 1.0f);
+    running.block({Running::on(1)});
+    CHECK(running.sampler.getKeyedVariation() == 1);
+    running.block({Running::on(2)});
+    running.block({Running::on(0), Running::on(60)});
+    CHECK(running.sampler.getKeyedVariation() == 1);
+    CHECK(running.block({}).getSample(0, 0) == Catch::Approx(0.04f).margin(0.001));
+}

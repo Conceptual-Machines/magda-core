@@ -11,7 +11,10 @@
 
 #include "custom_ui/SamplerZoneRow.hpp"
 #include "layout/DashedAddButton.hpp"
+#include "layout/VariationCells.hpp"
 #include "plugins/sampler/SamplerZones.hpp"
+#include "ui/components/common/LinkableTextSlider.hpp"
+#include "ui/components/common/SegmentedChoice.hpp"
 
 namespace magda::daw::ui {
 
@@ -35,6 +38,18 @@ class SamplerZoneList : public juce::Component, public juce::TooltipClient {
     /// Add zone was pressed.
     std::function<void()> onAdd;
 
+    /// Turns the variation keys on and off (#3918), for the device's parameter.
+    magda::SegmentedChoice& keysChoice() {
+        return keysChoice_;
+    }
+    void setKeysOn(bool on);
+    /// The key that picks variation 1, for the device's parameter.
+    LinkableTextSlider& variationKeySlider() {
+        return keySlider_;
+    }
+    /// Lights the key of the variation picked last; 0 is none.
+    void setKeyedVariation(int variation);
+
     static constexpr int kTabsHeight = 24;
 
     void paint(juce::Graphics& g) override;
@@ -46,6 +61,11 @@ class SamplerZoneList : public juce::Component, public juce::TooltipClient {
     juce::Rectangle<int> tabBounds(SamplerZoneRow::View view) const;
 
     SamplerZoneRow::View view_ = SamplerZoneRow::View::Mix;
+    magda::SegmentedChoice keysChoice_;
+    bool keysOn_ = false;
+    LinkableTextSlider keySlider_{TextSlider::Format::Decimal};
+    juce::Rectangle<int> keyRow_;
+    int keyedVariation_ = 0;
     VariationCellBar cellBar_;
     int variations_ = 0;
     int selected_ = -1;

@@ -18,6 +18,10 @@ class SegmentedChoice : public juce::Component, public juce::TooltipClient {
     int getSelectedIndex() const {
         return selected_;
     }
+    /// The text of the option selected, or nothing.
+    juce::String getSelectedOption() const {
+        return options_[selected_];
+    }
     /// A single lit-or-not segment named @p label, for an Off / On choice.
     void setToggle(const juce::String& label);
     /// Help for the whole choice, and optionally for each option, shown over that option.

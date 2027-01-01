@@ -3,6 +3,8 @@
 
 #include "layout/VariationCells.hpp"
 
+#include <juce_audio_basics/juce_audio_basics.h>
+
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -85,6 +87,26 @@ void VariationCells::paint(juce::Graphics& g, int variation) const {
         g.setColour(ActiveTheme::getColour(ActiveTheme::DEVICE_DIM2));
         g.drawRoundedRectangle(boundsOf(cell).toFloat().reduced(0.5f), 2.0f, 1.0f);
         g.drawText("+", boundsOf(cell), juce::Justification::centred, false);
+    }
+}
+
+void VariationCells::paintKeys(juce::Graphics& g, juce::Rectangle<int> strip, int firstKey,
+                               int picked) const {
+    if (firstKey < 0)
+        return;
+    g.setFont(FontManager::getInstance().getMonoFont(9.5f));
+    for (int cell = first_; cell < first_ + visible() && cell <= count_; ++cell) {
+        const int key = firstKey + cell - 1;
+        if (key > 127)
+            return;
+        const auto bounds = boundsOf(cell).withY(strip.getY()).withHeight(strip.getHeight());
+        g.setColour(ActiveTheme::getColour(cell == picked ? ActiveTheme::DEVICE_BLUE
+                                                          : ActiveTheme::DEVICE_FIELD));
+        g.fillRoundedRectangle(bounds.toFloat(), 2.0f);
+        g.setColour(ActiveTheme::getColour(cell == picked ? ActiveTheme::DEVICE_BG
+                                                          : ActiveTheme::DEVICE_DIM));
+        g.drawText(juce::MidiMessage::getMidiNoteName(key, true, false, 3), bounds,
+                   juce::Justification::centred, false);
     }
 }
 

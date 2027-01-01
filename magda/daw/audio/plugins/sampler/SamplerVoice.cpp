@@ -21,6 +21,7 @@ SamplerPlayback::SamplerPlayback() {
 void SamplerPlayback::publish(SamplerZoneMap map) {
     map.generation = nextGeneration_++;
     map.findSwitches();
+    map.findLastVariation();
     map.turns.assign(map.zones.size(), 0);
     auto next = std::make_shared<const SamplerZoneMap>(std::move(map));
     latest_.store(next.get(), std::memory_order_release);
@@ -385,6 +386,8 @@ void SamplerSynth::apply(const SamplerVoiceSettings& settings) {
     glideSeconds = settings.glideSeconds;
     variationOrder_ = settings.variationOrder;
     cutRepeats_ = settings.cutRepeats;
+    variationKeys_.setFirst(settings.variationKey);
+    byKeys_ = settings.variationKey != magda::VariationKeys::kNoKey;
     for (int i = 0; i < getNumVoices(); ++i)
         if (auto* voice = dynamic_cast<SamplerVoice*>(getVoice(i)))
             voice->apply(settings);
@@ -437,6 +440,29 @@ void SamplerSynth::selectSwitch(int key) {
         switchKey_ = key;
 }
 
+int SamplerSynth::keyedVariation() const {
+    return zoneMap_ != nullptr ? variationKeys_.picked(zoneMap_->lastVariation) : 0;
+}
+
+// By keys there are no turns: the picked variation, or else the lowest there is, so none is silent.
+// silent.
+int SamplerSynth::pickVariation() {
+    if (!byKeys_)
+        return variations_.pick(variationOrder_);
+    if (const int picked = keyedVariation(); variations_.take(picked))
+        return picked;
+    for (int variation = 1; variation <= zoneMap_->lastVariation; ++variation)
+        if (variations_.take(variation))
+            return variation;
+    return 0;
+}
+
+// An articulation's switch keeps to the articulation.
+bool SamplerSynth::pressVariationKey(int note) {
+    return zoneMap_ != nullptr && !zoneMap_->isSwitch(note) &&
+           variationKeys_.press(note, zoneMap_->lastVariation);
+}
+
 float SamplerSynth::gainOf(const SamplerZone& zone, int note, int midiVelocity) const {
     if (!zone.hasAudio() || !zone.settings.playsOnSwitch(switchKey_))
         return 0.0f;
@@ -460,7 +486,7 @@ void SamplerSynth::pickZones(int note, float velocity) {
         if (const int variation = zones[i].settings.variation;
             variation > 0 && gainOf(zones[i], note, midiVelocity) > 0.0f)
             variations_.offer(variation, turnOf(i));
-    const int playing = variations_.pick(variationOrder_);
+    const int playing = pickVariation();
 
     for (size_t i = 0; i < zones.size() && picked_.size() < picked_.capacity(); ++i) {
         const int variation = zones[i].settings.variation;
@@ -486,6 +512,8 @@ void SamplerSynth::startZone(SamplerVoice* voice, const SamplerZone* zone, int m
 
 void SamplerSynth::noteOn(int midiChannel, int midiNoteNumber, float velocity) {
     selectSwitch(midiNoteNumber);
+    if (pressVariationKey(midiNoteNumber))
+        return;
     if (voiceMode == Poly) {
         pickZones(midiNoteNumber, velocity);
         const juce::ScopedLock sl(lock);
@@ -553,6 +581,8 @@ void SamplerSynth::noteOn(int midiChannel, int midiNoteNumber, float velocity) {
 }
 
 void SamplerSynth::noteOff(int midiChannel, int midiNoteNumber, float velocity, bool allowTailOff) {
+    if (variationKeys_.release(midiNoteNumber))
+        return;
     if (voiceMode == Poly) {
         juce::Synthesiser::noteOff(midiChannel, midiNoteNumber, velocity, allowTailOff);
         return;
@@ -585,6 +615,7 @@ void SamplerSynth::noteOff(int midiChannel, int midiNoteNumber, float velocity, 
 
 void SamplerSynth::allNotesOff(int midiChannel, bool allowTailOff) {
     heldNotes.clear();
+    variationKeys_.releaseAll();
     juce::Synthesiser::allNotesOff(midiChannel, allowTailOff);
 }
 

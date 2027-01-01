@@ -3,7 +3,12 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <algorithm>
+#include <utility>
+#include <vector>
+
 #include "JuceTestStateGuard.hpp"
+#include "magda/daw/ui/components/chain/custom_ui/SamplerUI.hpp"
 #include "magda/daw/ui/components/chain/custom_ui/SamplerZoneList.hpp"
 
 /** The variation cells of the Sampler's zone list (#3916). */
@@ -13,6 +18,14 @@ using daw::ui::SamplerZoneList;
 using daw::ui::SamplerZoneRow;
 
 namespace {
+
+template <typename T> void collect(juce::Component& parent, std::vector<T*>& found) {
+    for (auto* child : parent.getChildren()) {
+        if (auto* match = dynamic_cast<T*>(child))
+            found.push_back(match);
+        collect(*child, found);
+    }
+}
 
 /** @brief A zone list on its VAR tab, whose edits come back as they do from the device. */
 struct Zones {
@@ -52,14 +65,6 @@ struct Zones {
                 now,
                 1,
                 false};
-    }
-
-    static void collect(juce::Component& parent, std::vector<SamplerZoneRow*>& rows) {
-        for (auto* child : parent.getChildren()) {
-            if (auto* row = dynamic_cast<SamplerZoneRow*>(child))
-                rows.push_back(row);
-            collect(*child, rows);
-        }
     }
 
     SamplerZoneRow& row(int index) {
@@ -148,6 +153,34 @@ class SamplerZoneCellsTest final : public juce::UnitTest {
             expectEquals(ui.edits, 1);
             expectEquals(ui.zones[0].variation, 2);
             expectEquals(selects, 1);
+        });
+
+        test::runWithCleanJuceState([this] {
+            beginTest("Keys turns on and off, and the order comes back (#3918)");
+            daw::ui::SamplerUI ui;
+            ui.setSize(900, 300);
+            ui.updateVariations(2.0f, 0.0f, 0.0f, 24.0f);
+            std::vector<std::pair<int, float>> changes;
+            ui.onParameterChanged = [&changes](int index, float value) {
+                changes.emplace_back(index, value);
+            };
+            std::vector<SamplerZoneList*> lists;
+            collect(ui, lists);
+            auto& keys = lists.front()->keysChoice();
+            const auto orderIs = [&ui](const juce::String& option) {
+                std::vector<SegmentedChoice*> choices;
+                collect(ui, choices);
+                return std::ranges::any_of(
+                    choices, [&](auto* choice) { return choice->getSelectedOption() == option; });
+            };
+            expect(orderIs("Random"));
+            expect(!lists.front()->variationKeySlider().isEnabled());
+            keys.mouseDown(Zones::at(keys, {5, 5}));
+            expect(orderIs("As Played"));
+            expect(lists.front()->variationKeySlider().isEnabled());
+            keys.mouseDown(Zones::at(keys, {5, 5}));
+            expect(orderIs("Random"));
+            expect(changes == std::vector<std::pair<int, float>>{{33, 1.0f}, {33, 0.0f}});
         });
     }
 };

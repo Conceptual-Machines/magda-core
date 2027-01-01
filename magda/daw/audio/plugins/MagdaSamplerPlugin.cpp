@@ -365,6 +365,31 @@ sdk::ParameterDescriptor slotInfo(int index) {
             info.defaultValue = 0.0f;
             break;
 
+        case MagdaSamplerPlugin::kVariationKeys:
+            info.stableId = "variationKeys";
+            info.name = "Variation Keys";
+            info.scale = ParameterScale::Discrete;
+            info.choices = sdk::choicesFromLabels({"Off", "On"});
+            info.minValue = 0.0f;
+            info.maxValue = 1.0f;
+            info.defaultValue = 0.0f;
+            break;
+
+        case MagdaSamplerPlugin::kVariationKey: {
+            info.stableId = "variationKey";
+            info.name = "First Variation Key";
+            info.scale = ParameterScale::Discrete;
+            std::vector<std::string> labels;
+            for (int key = 0; key < 128; ++key)
+                labels.push_back(
+                    juce::MidiMessage::getMidiNoteName(key, true, true, 3).toStdString());
+            info.choices = sdk::choicesFromLabels(labels);
+            info.minValue = 0.0f;
+            info.maxValue = 127.0f;
+            info.defaultValue = 0.0f;
+            break;
+        }
+
         default:
             break;
     }
@@ -508,6 +533,9 @@ SamplerVoiceSettings MagdaSamplerPlugin::voiceSettings() const {
     settings.variationOrder =
         static_cast<magda::VariationOrder>(std::lround(displayValue(kVariationOrder)));
     settings.cutRepeats = displayValue(kVariationCut) >= 0.5f;
+    settings.variationKey = displayValue(kVariationKeys) >= 0.5f
+                                ? static_cast<int>(std::lround(displayValue(kVariationKey)))
+                                : magda::VariationKeys::kNoKey;
     return settings;
 }
 

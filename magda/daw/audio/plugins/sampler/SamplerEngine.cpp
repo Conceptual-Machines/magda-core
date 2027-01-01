@@ -97,6 +97,7 @@ void SamplerEngine::render(juce::AudioBuffer<float>& audio, const DeviceMidiInpu
 
     synth_.beginBlock(eventFractions_);
     synth_.renderNextBlock(audio, blockMidi_, 0, numSamples);
+    keyedVariation_.store(synth_.keyedVariation(), std::memory_order_relaxed);
     playingSwitch_.store(synth_.switchKey(), std::memory_order_release);
 
     // Playhead position from the first sounding voice, and the oldest map any voice reads.
