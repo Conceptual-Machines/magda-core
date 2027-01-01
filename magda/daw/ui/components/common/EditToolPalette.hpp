@@ -5,30 +5,30 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
-#include <array>
-
 #include "EditTool.hpp"
+#include "EditToolbar.hpp"
 #include "SvgButton.hpp"
 
 namespace magda {
 
-/// The arrangement's tool tooltips, Pointer to Erase.
-inline constexpr std::array<const char*, 5> kArrangementToolTooltips{
-    "Pointer",
-    "Pencil: draw a MIDI clip on an empty lane",
-    "Slice: split a clip where you click",
-    "Glue: join a clip to the next one on its track",
-    "Erase: click or sweep over clips",
+inline const EditToolList kArrangementTools{
+    {EditTool::Pointer, "Pointer: move clips by their top half, select time in the bottom half"},
+    {EditTool::Pencil, "Pencil: draw a MIDI clip on an empty lane"},
+    {EditTool::Slice, "Slice: split a clip where you click"},
+    {EditTool::Glue, "Glue: join a clip to the next one on its track"},
+    {EditTool::Erase, "Erase: click or sweep over clips"},
+    {EditTool::Move, "Move: drag anywhere on a clip to move it"},
+    {EditTool::Range, "Range: drag anywhere to select time"},
 };
 
-/** @brief Opens the five tools in a popup over @p screenArea; a pick or a tool key closes it. */
-void showEditToolPalette(EditToolState& state, const std::array<const char*, 5>& tooltips,
+/** @brief Opens @p tools in a popup over @p screenArea; a pick or a tool key closes it. */
+void showEditToolPalette(EditToolState& state, const EditToolList& tools,
                          juce::Rectangle<int> screenArea);
 
 /** @brief Shows @p state's tool; a click opens the palette under it. */
 class CurrentEditToolButton final : public SvgButton, private juce::ChangeListener {
   public:
-    CurrentEditToolButton(EditToolState& state, const std::array<const char*, 5>& tooltips);
+    CurrentEditToolButton(EditToolState& state, const EditToolList& tools);
     ~CurrentEditToolButton() override;
 
   private:
@@ -36,7 +36,7 @@ class CurrentEditToolButton final : public SvgButton, private juce::ChangeListen
     void showTool();
 
     EditToolState& state_;
-    std::array<const char*, 5> tooltips_;
+    EditToolList tools_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(CurrentEditToolButton)
 };

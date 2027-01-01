@@ -48,6 +48,10 @@ const char* idOf(EditTool tool) {
             return "marker";
         case EditTool::Label:
             return "label";
+        case EditTool::Move:
+            return "move";
+        case EditTool::Range:
+            return "range";
     }
     return "";
 }
@@ -59,8 +63,11 @@ juce::Identifier savedKey(EditSurface surface, EditTool tool) {
 }  // namespace
 
 const std::vector<EditTool>& editToolsOf(EditSurface surface) {
-    static const std::vector<EditTool> clipsAndNotes{
-        EditTool::Pointer, EditTool::Pencil, EditTool::Slice, EditTool::Glue, EditTool::Erase};
+    static const std::vector<EditTool> clips{EditTool::Pointer, EditTool::Pencil, EditTool::Slice,
+                                             EditTool::Glue,    EditTool::Erase,  EditTool::Move,
+                                             EditTool::Range};
+    static const std::vector<EditTool> notes{EditTool::Pointer, EditTool::Pencil, EditTool::Slice,
+                                             EditTool::Glue, EditTool::Erase};
     static const std::vector<EditTool> audio{EditTool::Pointer, EditTool::Label, EditTool::Marker};
     static const std::vector<EditTool> envelope{EditTool::Line, EditTool::Pencil, EditTool::Flat};
     switch (surface) {
@@ -69,10 +76,11 @@ const std::vector<EditTool>& editToolsOf(EditSurface surface) {
         case EditSurface::GainEnvelope:
             return envelope;
         case EditSurface::Arrangement:
+            return clips;
         case EditSurface::MidiEditor:
             break;
     }
-    return clipsAndNotes;
+    return notes;
 }
 
 EditToolKeyMap::EditToolKeyMap() {

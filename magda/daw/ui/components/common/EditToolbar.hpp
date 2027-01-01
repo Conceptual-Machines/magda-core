@@ -79,7 +79,10 @@ class Row {
 /** @brief The icon a tool's button draws, as BinaryData and its size. */
 std::pair<const char*, int> editToolIcon(EditTool tool);
 
-/** @brief The five tool buttons in their well, bound to one surface's EditToolState. */
+/** @brief Tools in toolbar order, each with its tooltip. */
+using EditToolList = std::vector<std::pair<EditTool, const char*>>;
+
+/** @brief A surface's tool buttons in their well, bound to its EditToolState. */
 class EditToolButtons : public juce::Component, private juce::ChangeListener {
   public:
     static constexpr int kWidth =
@@ -89,8 +92,7 @@ class EditToolButtons : public juce::Component, private juce::ChangeListener {
     /** @p tooltips are in tool order, Pointer to Erase; each tool's key is added to its own. */
     EditToolButtons(EditToolState& state, const std::array<const char*, 5>& tooltips);
     /** Only @p tools, in that order, each with its tooltip. */
-    EditToolButtons(EditToolState& state,
-                    const std::vector<std::pair<EditTool, const char*>>& tools);
+    EditToolButtons(EditToolState& state, const EditToolList& tools);
     ~EditToolButtons() override;
 
     /** Greys out @p tool's button; it stays where it is. */

@@ -22,8 +22,10 @@ TEST_CASE("EditToolKeyMap: the defaults are 1 onwards in toolbar order", "[keyma
     for (const auto surface : {EditSurface::Arrangement, EditSurface::MidiEditor}) {
         CHECK(keys.toolFor(surface, typed('1')) == EditTool::Pointer);
         CHECK(keys.toolFor(surface, typed('5')) == EditTool::Erase);
-        CHECK_FALSE(keys.toolFor(surface, typed('6')));
     }
+    CHECK(keys.toolFor(EditSurface::Arrangement, typed('6')) == EditTool::Move);
+    CHECK(keys.toolFor(EditSurface::Arrangement, typed('7')) == EditTool::Range);
+    CHECK_FALSE(keys.toolFor(EditSurface::MidiEditor, typed('6')));
     CHECK(keys.toolFor(EditSurface::AudioEditor, typed('3')) == EditTool::Marker);
     CHECK(keys.toolFor(EditSurface::GainEnvelope, typed('1')) == EditTool::Line);
     CHECK_FALSE(keys.toolFor(EditSurface::GainEnvelope, typed('4')));

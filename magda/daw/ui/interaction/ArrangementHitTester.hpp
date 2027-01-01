@@ -70,6 +70,13 @@ struct ModifierSnapshot {
     }
 };
 
+/** @brief How the active tool divides a lane and its clips (#3869). */
+enum class ZoneMode {
+    Split,  ///< Upper half moves and marquees, lower half selects a time range.
+    Move,   ///< All of it is the upper half.
+    Range,  ///< All of it is the lower half, edges and handles included.
+};
+
 // ============================================================================
 // Panel surface (TrackContentPanel space)
 // ============================================================================
@@ -119,6 +126,8 @@ struct PanelSnapshot {
     // defers to the clip there). Computed by the caller: hit-testing child
     // components is the one thing that can't be plain data.
     bool clipAtPoint = false;
+
+    ZoneMode zones = ZoneMode::Split;
 };
 
 /** Track index whose hit band contains y, or -1 (getTrackIndexAtY). */
@@ -192,6 +201,7 @@ struct ClipHit {
     bool onFadeOut = false;
     bool onVolume = false;
     bool lowerHalf = false;
+    ZoneMode zones = ZoneMode::Split;
 };
 
 /** Everything clipHit() needs, as plain data. The audio-only fields carry
@@ -209,6 +219,7 @@ struct ClipSnapshot {
     float volumeGainLinear = 1.0f;  // jlimit(0,1, decibelsToGain(volumeDB))
     bool volumeLineShown = true;    // false under a shown gain envelope (#3064)
     bool mixHandles = true;         // false where an ARA plugin plays the clip raw (#1579)
+    ZoneMode zones = ZoneMode::Split;
 };
 
 /** Zone + hover flags for a clip-local point. Priority: fade handles >
@@ -230,7 +241,8 @@ juce::Rectangle<float> clipVolumeHandleBounds(const ClipSnapshot& s);
 
 /** Cursor for a clip hit. Modifier tools take priority (Shift+Ctrl erase,
  *  Alt copy-drag, Cmd+Alt blade), then the zone table. `selected` gates the
- *  handle and grab cursors; the resize edges show on any clip (#3869). */
+ *  handle and grab cursors, though the Move tool grabs any clip; the resize
+ *  edges show on any clip (#3869). */
 CursorKind clipCursor(const ClipHit& hit, bool selected, const ModifierSnapshot& mods);
 
 // ============================================================================

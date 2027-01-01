@@ -765,7 +765,10 @@ TrackChainContent::TrackChainContent()
     insertStrip_->isSuppressed = [this]() {
         return dragOriginalIndex_ >= 0 || dropInsertIndex_ >= 0 || isZoomDragging_;
     };
-    insertStrip_->onInsert = [this](int index) { showAddDeviceMenu(index, *insertStrip_); };
+    insertStrip_->onInsert = [this](int index) {
+        const bool atEnd = index >= static_cast<int>(nodeComponents_.size());
+        showAddDeviceMenu(atEnd ? std::nullopt : std::optional<int>(index), *insertStrip_);
+    };
     insertStrip_->onGapChanged = [this](std::optional<int> index) {
         if (openInsertGap_ == index)
             return;

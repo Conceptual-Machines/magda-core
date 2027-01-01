@@ -7,10 +7,12 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "core/DeviceInfo.hpp"
 #include "core/TrackManager.hpp"
+#include "ui/components/chain/layout/ChainInsertStrip.hpp"
 
 namespace magda::daw::ui {
 
@@ -26,9 +28,9 @@ class NodeComponent;
  * owning BottomPanel). Post-FX is flat by construction — no racks, no
  * instruments — so this is a much simpler sibling of TrackChainContent.
  *
- * Devices are added by the header "+" button or by dropping a plugin from the
- * browser; reordered by dragging a slot; removed via the slot's own delete
- * button (which routes through the post-fx-aware removeDeviceFromChainByPath).
+ * Devices are added by the "+" button, by the strip on a device's edge (#3912)
+ * or by dropping a plugin from the browser; reordered by dragging a slot; removed via the slot's
+ * own delete button (which routes through the post-fx-aware removeDeviceFromChainByPath).
  */
 class PostFxPanelContent : public juce::Component, public magda::TrackManagerListener {
   public:
@@ -56,7 +58,7 @@ class PostFxPanelContent : public juce::Component, public magda::TrackManagerLis
 
     void rebuildSlots();
     void layoutSlots();
-    void showAddDeviceMenu();
+    void showAddDeviceMenu(std::optional<int> insertIndex, juce::Component& anchor);
     int findSlotIndex(const NodeComponent* node) const;
     int calculateInsertIndex(int xInContainer) const;
     int indicatorX(int insertIndex) const;
@@ -70,6 +72,9 @@ class PostFxPanelContent : public juce::Component, public magda::TrackManagerLis
     std::unique_ptr<Container> container_;
     std::vector<std::unique_ptr<DeviceSlotComponent>> slots_;
     juce::TextButton addButton_;
+    std::unique_ptr<ChainInsertStrip> insertStrip_;  ///< After the container, which it listens to.
+    std::optional<int> openInsertGap_;
+    bool slideLayout_ = false;  ///< Slides the slots while the strip's gap opens or closes.
     std::unique_ptr<FaderSideTag> faderSideTag_;
 
     // Drag-to-reorder state (driven by the slots' NodeComponent drag callbacks).

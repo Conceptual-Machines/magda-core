@@ -187,7 +187,9 @@ juce_add_binary_data(MagdaAssets
     ../../assets/icons/midi_editor/v1/me-label.svg
     ../../assets/icons/midi_editor/v1/me-marker.svg
     ../../assets/icons/midi_editor/v1/me-piano-roll.svg
+    ../../assets/icons/midi_editor/v1/me-move.svg
     ../../assets/icons/midi_editor/v1/me-pointer.svg
+    ../../assets/icons/midi_editor/v1/me-range.svg
     ../../assets/icons/midi_editor/v1/me-slice.svg
     ../../assets/icons/midi_editor/v1/me-time-bend.svg
     ../../assets/icons/midi_editor/v1/me-velocity.svg

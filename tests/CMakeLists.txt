@@ -1159,6 +1159,7 @@ target_sources(magda_juce_tests PRIVATE
     clips/test_clip_inspector_juce.cpp
     clips/test_multi_clip_resize_preview_juce.cpp
     clips/test_clip_volume_handle_juce.cpp
+    clips/test_move_range_tools_juce.cpp
     clips/test_drag_snap_bypass_juce.cpp
     clips/test_clip_paint_juce.cpp
     # The clip span decides what plays, not which notes the piano roll shows.

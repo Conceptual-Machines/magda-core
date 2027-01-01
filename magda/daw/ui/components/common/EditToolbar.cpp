@@ -126,13 +126,17 @@ std::pair<const char*, int> editToolIcon(EditTool tool) {
             return {BinaryData::memarker_svg, BinaryData::memarker_svgSize};
         case EditTool::Label:
             return {BinaryData::melabel_svg, BinaryData::melabel_svgSize};
+        case EditTool::Move:
+            return {BinaryData::memove_svg, BinaryData::memove_svgSize};
+        case EditTool::Range:
+            return {BinaryData::merange_svg, BinaryData::merange_svgSize};
     }
     return {BinaryData::mepointer_svg, BinaryData::mepointer_svgSize};
 }
 
 namespace {
 
-std::vector<std::pair<EditTool, const char*>> allTools(const std::array<const char*, 5>& tooltips) {
+EditToolList allTools(const std::array<const char*, 5>& tooltips) {
     return {{EditTool::Pointer, tooltips[0]},
             {EditTool::Pencil, tooltips[1]},
             {EditTool::Slice, tooltips[2]},
@@ -145,11 +149,10 @@ std::vector<std::pair<EditTool, const char*>> allTools(const std::array<const ch
 EditToolButtons::EditToolButtons(EditToolState& state, const std::array<const char*, 5>& tooltips)
     : EditToolButtons(state, allTools(tooltips)) {}
 
-EditToolButtons::EditToolButtons(EditToolState& state,
-                                 const std::vector<std::pair<EditTool, const char*>>& tools)
-    : state_(state) {
-    static constexpr std::array<const char*, 9> kNames{
-        "Pointer", "Pencil", "Slice", "Glue", "Erase", "Line", "Flat", "Marker", "Label"};
+EditToolButtons::EditToolButtons(EditToolState& state, const EditToolList& tools) : state_(state) {
+    static constexpr std::array<const char*, 11> kNames{"Pointer", "Pencil", "Slice", "Glue",
+                                                        "Erase",   "Line",   "Flat",  "Marker",
+                                                        "Label",   "Move",   "Range"};
     for (const auto& [tool, tooltip] : tools) {
         const auto [svg, svgSize] = editToolIcon(tool);
         auto button = std::make_unique<SvgButton>(kNames[static_cast<size_t>(tool)], svg,

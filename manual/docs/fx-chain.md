@@ -35,6 +35,7 @@ The chain can contain:
 ## Working with Devices
 
 - **Drag** plugins from the [Plugin Browser](panels/browsers.md) onto the chain to add them, or click the **+** at the end of the chain (*Add a device*) to pick one from a menu: **Internal** devices first, then plugins grouped by manufacturer
+- **Hold the pointer** still on the edge of a device to show a **+** strip, then click the strip to add a device at that position. This works in the track chain, racks, Drum Grid pads and the post-FX panel
 - **Drag** devices to reorder them in the chain; hold ++alt++ while dragging to **copy** instead of move (the cursor shows a copy badge)
 - **Click** a device to select it; the selected device is highlighted in the accent colour. ++cmd++-click adds or removes a device from a multi-selection, ++shift++-click selects a range
 - **++cmd+d++** duplicates the selected device(s) in place

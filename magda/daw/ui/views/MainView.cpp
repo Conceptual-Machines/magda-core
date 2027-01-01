@@ -392,8 +392,8 @@ void MainView::setupComponents() {
         styleCornerButton(*btn);
     };
 
-    editToolButton = std::make_unique<CurrentEditToolButton>(EditToolState::arrangement(),
-                                                             kArrangementToolTooltips);
+    editToolButton =
+        std::make_unique<CurrentEditToolButton>(EditToolState::arrangement(), kArrangementTools);
     styleCornerButton(*editToolButton);
 
     setupCornerButton(zoomFitButton, "ZoomFit", BinaryData::zoom_out_map_svg,
@@ -1579,8 +1579,7 @@ bool MainView::showToolPalette() {
     if (!isShowing() || !cornerShortcutActive(currentViewMode_, CornerButton::EditTool))
         return false;
     const auto mouse = juce::Desktop::getMousePosition();
-    showEditToolPalette(EditToolState::arrangement(), kArrangementToolTooltips,
-                        {mouse.x, mouse.y, 1, 1});
+    showEditToolPalette(EditToolState::arrangement(), kArrangementTools, {mouse.x, mouse.y, 1, 1});
     return true;
 }
 
