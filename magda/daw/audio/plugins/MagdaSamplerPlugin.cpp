@@ -506,15 +506,26 @@ sdk::RestoreResult MagdaSamplerPlugin::restoreState(const sdk::StateNode& state)
     loopEnabled_.store(state.getBool(stateKey(StateIDs::loopEnabled), false),
                        std::memory_order_relaxed);
 
-    auto listed = SamplerEngine::listedZones(state);
-    if (listed.empty()) {
-        restoreRootZone(state);
-        return sdk::RestoreResult::success();
-    }
-
-    // Each file is read again only if it changed, so an edit to one zone cuts no voice.
-    engine_.setZones(std::move(listed), true);
+    restoreZones(state);
+    engine_.restoreSwitchKey(
+        state.getInt(stateKey(StateIDs::articulationKey), -1),
+        juce::String::fromUTF8(state.getString(stateKey(StateIDs::instrument)).c_str()));
     return sdk::RestoreResult::success();
+}
+
+sdk::StateNode MagdaSamplerPlugin::takePerformedState() {
+    sdk::StateNode performed;
+    if (const auto key = engine_.takeSwitchKey())
+        performed.setInt(stateKey(StateIDs::articulationKey), *key);
+    return performed;
+}
+
+void MagdaSamplerPlugin::restoreZones(const sdk::StateNode& state) {
+    // Each file is read again only if it changed, so an edit to one zone cuts no voice.
+    if (auto listed = SamplerEngine::listedZones(state); !listed.empty())
+        engine_.setZones(std::move(listed), true);
+    else
+        restoreRootZone(state);
 }
 
 void MagdaSamplerPlugin::restoreRootZone(const sdk::StateNode& state) {

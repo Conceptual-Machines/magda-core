@@ -5,13 +5,16 @@
 
 #include <algorithm>
 
+#include "core/StateSelectMessage.hpp"
+
 namespace magda::daw::audio {
 
 SamplerEngine::SamplerEngine(int voices, const VoiceFactory& makeVoice) {
     eventFractions_.reserve(kMaxBlockEvents);
     seenEvents_.reserve(kMaxSeenEdges);
-    // A short message costs JUCE its three bytes, a sample position and a length.
-    blockMidi_.ensureSize(kMaxBlockEvents * (3 + sizeof(juce::int32) + sizeof(juce::uint16)));
+    // An event costs JUCE its bytes, a sample position and a length; a state select is the longest.
+    blockMidi_.ensureSize(kMaxBlockEvents * (magda::StateSelectMessage::kSize +
+                                             sizeof(juce::int32) + sizeof(juce::uint16)));
 
     synth_.addSound(new SamplerSound());
     for (int i = 0; i < voices; ++i)
@@ -35,9 +38,17 @@ void SamplerEngine::stopAll() {
 }
 
 bool SamplerEngine::beginBlock(const DeviceMidiInput* in) {
+    // Read ahead of the map, so a key requested for new zones never meets the old ones.
+    int requested = requestedSwitch_.load(std::memory_order_acquire);
     const auto& map = playback_.acquire();
     synth_.setZoneMap(&map);
     blockMap_ = &map;
+    if (requested >= 0)
+        synth_.selectSwitch(requested);
+    playingSwitch_.store(synth_.switchKey(), std::memory_order_release);
+    // After it is playing, so takeSwitchKey() always finds one of the two.
+    if (requested >= 0)
+        requestedSwitch_.compare_exchange_strong(requested, -1, std::memory_order_acq_rel);
     const bool eventsArrive = in != nullptr && (in->size() > 0 || in->isAllNotesOff());
     if (sounding_ || eventsArrive)
         return true;
@@ -86,6 +97,7 @@ void SamplerEngine::render(juce::AudioBuffer<float>& audio, const DeviceMidiInpu
 
     synth_.beginBlock(eventFractions_);
     synth_.renderNextBlock(audio, blockMidi_, 0, numSamples);
+    playingSwitch_.store(synth_.switchKey(), std::memory_order_release);
 
     // Playhead position from the first sounding voice, and the oldest map any voice reads.
     std::uint64_t oldestRead = blockMap_->generation;
@@ -133,6 +145,8 @@ SamplerZoneSettings SamplerEngine::zoneFromState(const sdk::StateNode& node) {
         static_cast<std::uint32_t>(node.getInt(stateKey(IDs::chokeGroups), 0)) & kChokeMask;
     zone.chokedBy =
         static_cast<std::uint32_t>(node.getInt(stateKey(IDs::chokedBy), 0)) & kChokeMask;
+    zone.switchLow = juce::jlimit(-1, 127, node.getInt(stateKey(IDs::switchLow), -1));
+    zone.switchHigh = juce::jlimit(-1, 127, node.getInt(stateKey(IDs::switchHigh), -1));
     return zone;
 }
 
@@ -148,6 +162,24 @@ void SamplerEngine::setZones(std::vector<SamplerZoneSettings> zones, bool list) 
     zones_ = std::move(zones);
     zoneList_ = list;
     publishZones();
+}
+
+void SamplerEngine::restoreSwitchKey(int key, const juce::String& instrument) {
+    if (key == documentSwitch_ && instrument == documentInstrument_)
+        return;
+    documentSwitch_ = key;
+    documentInstrument_ = instrument;
+    if (key >= 0)
+        requestedSwitch_.store(key, std::memory_order_release);
+}
+
+std::optional<int> SamplerEngine::takeSwitchKey() {
+    const int requested = requestedSwitch_.load(std::memory_order_acquire);
+    const int key = requested >= 0 ? requested : playingSwitch_.load(std::memory_order_acquire);
+    if (key == documentSwitch_ || !zoneMap().isSwitch(key))
+        return std::nullopt;
+    documentSwitch_ = key;
+    return key;
 }
 
 std::shared_ptr<const SampleAudio> SamplerEngine::audioFor(const juce::String& path) {

@@ -3630,6 +3630,8 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
     void beginOfflineRender() override {
         // A device still compiling would render as nothing.
         finishPatchLoads();
+        // The render builds its devices from the model.
+        capturePerformedStates();
 
         if (offlineRenders_++ > 0)
             return;
@@ -4266,12 +4268,38 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
         if (session_ == nullptr)
             return;
 
+        capturePerformedStates();
+
         for (const auto key : factory_.externalKeys())
             requestCapture(key);
 
         // drain() rather than returning to the message loop: the caller
         // writes the project file as soon as this returns.
         control_->drain();
+    }
+
+    /** @brief Write what playing moved in MAGDA's own devices into the model (#3892). */
+    void capturePerformedStates() {
+        TrackManager::getInstance().forEachTrackIncludingMaster([this](TrackInfo& track) {
+            for (const auto& [key, device] : adapter::devicesIn(track))
+                if (device->format == PluginFormat::Internal)
+                    capturePerformedState(key, *device);
+        });
+    }
+
+    /// Written without a projection or a notification: the device already plays it.
+    void capturePerformedState(engine::DeviceKey key, DeviceInfo& model) const {
+        const auto held = session_ != nullptr ? session_->device(key) : nullptr;
+        auto* device = held != nullptr ? magdaIn(*held) : nullptr;
+        if (device == nullptr || device_state::isFutureDeviceState(model.pluginState))
+            return;
+        const auto performed = device->takePerformedState();
+        if (performed.properties().empty() && performed.children().empty())
+            return;
+        if (auto doc = device_state::decode(model.pluginState)) {
+            audio::applyReportedState(*doc, performed);
+            model.pluginState = device_state::encode(*doc);
+        }
     }
 
     // Message-thread menu operations. Drain before returning to the caller;
@@ -4547,14 +4575,15 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
         if (session_ == nullptr)
             return;
 
-        // Only externally hosted devices expose ExternalPluginState through EngineHost.
-        // Internal-device snapshots use their separate authored-state paths.
         auto asked = false;
-        for (const auto key : keysOfDeviceAt(devicePath))
+        for (const auto key : keysOfDeviceAt(devicePath)) {
             if (factory_.isExternalKey(key)) {
                 requestCapture(key);
                 asked = true;
+            } else if (auto* model = modelDeviceAt(key)) {
+                capturePerformedState(key, *model);
             }
+        }
 
         if (asked)
             control_->drain();
@@ -4636,6 +4665,7 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
             return;
 
         const auto& tracks = TrackManager::getInstance().getTracks();
+        capturePerformedStates();
         for (const auto key : devicesBakedInto(tracks, *master, trackId))
             if (!factory_.isExternalKey(key) || readPluginIntoModel(key))
                 devicesToUnload_.insert(key);

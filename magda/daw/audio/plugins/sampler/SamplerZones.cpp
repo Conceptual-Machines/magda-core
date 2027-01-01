@@ -22,6 +22,25 @@ const juce::Identifier SamplerStateIDs::loopEnd("loopEnd");
 const juce::Identifier SamplerStateIDs::instrument("instrument");
 const juce::Identifier SamplerStateIDs::chokeGroups("chokeGroups");
 const juce::Identifier SamplerStateIDs::chokedBy("chokedBy");
+const juce::Identifier SamplerStateIDs::switchLow("switchLow");
+const juce::Identifier SamplerStateIDs::switchHigh("switchHigh");
+const juce::Identifier SamplerStateIDs::articulation("articulation");
+const juce::Identifier SamplerStateIDs::name("name");
+const juce::Identifier SamplerStateIDs::key("key");
+const juce::Identifier SamplerStateIDs::articulationKey("articulationKey");
+
+void SamplerZoneMap::findSwitches() {
+    switchKeys.reset();
+    for (const auto& zone : zones)
+        if (zone.settings.isSwitched())
+            for (int key = zone.settings.switchLow; key <= std::min(127, zone.settings.switchHigh);
+                 ++key)
+                switchKeys.set(static_cast<std::size_t>(key));
+    firstSwitch = -1;
+    for (int key = 127; key >= 0; --key)
+        if (isSwitch(key))
+            firstSwitch = key;
+}
 
 std::unique_ptr<juce::AudioFormatReader> createSamplerReader(const juce::File& file) {
     // One manager per read: a static one outlives JUCE's leak counters and trips the detector.

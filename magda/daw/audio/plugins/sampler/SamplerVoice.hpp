@@ -289,8 +289,13 @@ class SamplerSynth : public juce::Synthesiser {
     void apply(const SamplerVoiceSettings& settings);
 
     /// The zones the block's notes pick from. Audio thread, before rendering.
-    void setZoneMap(const SamplerZoneMap* map) {
-        zoneMap_ = map;
+    void setZoneMap(const SamplerZoneMap* map);
+
+    /** @brief Later notes play the zones of key switch @p key; ignored when no zone has it. */
+    void selectSwitch(int key);
+    /// The key switch in use, or -1. Audio thread.
+    int switchKey() const {
+        return switchKey_;
     }
 
     void noteOn(int midiChannel, int midiNoteNumber, float velocity) override;
@@ -317,6 +322,8 @@ class SamplerSynth : public juce::Synthesiser {
     SamplerVoice* monoVoice();
     /// The zones that answer @p note at @p velocity, taking round-robin turns, into @ref picked_.
     void pickZones(int note, float velocity);
+    /// The level @p zone answers a note at, 0 when it does not.
+    float gainOf(const SamplerZone& zone, int note, int midiVelocity) const;
     struct PickedZone {
         const SamplerZone* zone;
         /// The note's velocity scaled by the zone's fades.
@@ -327,6 +334,7 @@ class SamplerSynth : public juce::Synthesiser {
                    float velocity);
 
     const SamplerZoneMap* zoneMap_ = nullptr;
+    int switchKey_ = -1;
     std::vector<PickedZone> picked_;
     /// Which round-robin zone the next note-on plays, counted across notes as a rack does.
     std::uint32_t nextTurn_ = 0;
