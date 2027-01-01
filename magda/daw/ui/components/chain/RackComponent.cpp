@@ -20,6 +20,7 @@
 #include "core/ChainWalk.hpp"
 #include "core/Config.hpp"
 #include "core/PresetManager.hpp"
+#include "core/RackVariations.hpp"
 #include "core/RangesHelpers.hpp"
 #include "core/TrackCommands.hpp"
 #include "core/UndoManager.hpp"
@@ -348,6 +349,21 @@ void RackComponent::initializeCommon(const magda::RackInfo& rack) {
     chainViewport_.setInterceptsMouseClicks(false, true);
     addAndMakeVisible(chainViewport_);
 
+    variationKeys_ = std::make_unique<RackVariationKeysRow>(rackPath_);
+    variationRules_ = std::make_unique<RackVariationRulesRow>(rackPath_);
+    variationBar_.onScroll = [this](int first) {
+        for (auto& row : chainRows_) {
+            row->variationCells().setFirst(first);
+            row->repaint();
+        }
+        if (const auto* rack = magda::TrackManager::getInstance().getRackByPath(rackPath_);
+            rack != nullptr && !chainRows_.empty())
+            variationKeys_->update(*rack, chainRows_.front()->variationCells());
+    };
+    addChildComponent(*variationKeys_);
+    addChildComponent(*variationRules_);
+    addChildComponent(variationBar_);
+
     // Create chain panel (initially hidden)
     chainPanel_ = std::make_unique<ChainPanel>();
     chainPanel_->onClose = [this]() { hideChainPanel(); };
@@ -415,6 +431,9 @@ void RackComponent::timerCallback() {
     magda::DeviceMeters::Levels levels;
     if (audioEngine->deviceMeters().rackPeak(rackId_, levels))
         levelMeter_.setLevels(levels);
+
+    if (variationKeys_->isVisible())
+        variationKeys_->setPicked(audioEngine->deviceMeters().rackVariation(rackId_));
 }
 
 void RackComponent::syncExtensionViews() {
@@ -507,21 +526,23 @@ void RackComponent::mouseDown(const juce::MouseEvent& e) {
 
 namespace {
 
-constexpr std::array<std::pair<RackComponent::ChainView, int>, 5> kChainTabBits{{
+constexpr std::array<std::pair<RackComponent::ChainView, int>, 6> kChainTabBits{{
     {RackComponent::ChainView::Mix, magda::chain_tabs::Mix},
     {RackComponent::ChainView::Key, magda::chain_tabs::Key},
     {RackComponent::ChainView::Velocity, magda::chain_tabs::Velocity},
+    {RackComponent::ChainView::Variation, magda::chain_tabs::Variation},
     {RackComponent::ChainView::Fade, magda::chain_tabs::Fade},
     {RackComponent::ChainView::Time, magda::chain_tabs::Time},
 }};
 
 const char* chainTabName(RackComponent::ChainView view) {
     using View = RackComponent::ChainView;
-    return view == View::Mix        ? "MIX"
-           : view == View::Key      ? "KEY"
-           : view == View::Velocity ? "VEL"
-           : view == View::Fade     ? "FADE"
-                                    : "TIME";
+    return view == View::Mix         ? "MIX"
+           : view == View::Key       ? "KEY"
+           : view == View::Velocity  ? "VEL"
+           : view == View::Variation ? "VAR"
+           : view == View::Fade      ? "FADE"
+                                     : "TIME";
 }
 
 /// MIX and FADE for every rack; the note tabs where a chain holds something that takes notes.
@@ -624,8 +645,10 @@ void RackComponent::styleShellControls() {
     save.setHoverColor(ActiveTheme::PRESET_INDIGO);
     save.setIconPadding(4.0f);  // the floppy sits well inside its viewBox, as on a device
     styleHeaderPower();
-    chainViewport_.getVerticalScrollBar().setColour(
-        juce::ScrollBar::thumbColourId, ActiveTheme::getColour(ActiveTheme::DEVICE_LINE2));
+    for (auto* bar :
+         {&chainViewport_.getVerticalScrollBar(), static_cast<juce::ScrollBar*>(&variationBar_)})
+        bar->setColour(juce::ScrollBar::thumbColourId,
+                       ActiveTheme::getColour(ActiveTheme::DEVICE_LINE2));
 
     auto& title = getNameLabel();
     title.setFont(FontManager::getInstance().getHeadingFont(13.5f));
@@ -737,6 +760,9 @@ void RackComponent::resizedContent(juce::Rectangle<int> contentArea) {
         if (selector_)
             selector_->setVisible(false);
         addChainButton_.setVisible(false);
+        for (auto* control : std::initializer_list<juce::Component*>{
+                 variationKeys_.get(), variationRules_.get(), &variationBar_})
+            control->setVisible(false);
         chainViewport_.setVisible(false);
         chainViewport_.setBounds(0, 0, 0, 0);  // Clear stale bounds
         if (chainPanel_)
@@ -752,6 +778,9 @@ void RackComponent::resizedContent(juce::Rectangle<int> contentArea) {
     const bool bandsShown = bandsShown_;
     addChainButton_.setVisible(bandsShown);
     chainViewport_.setVisible(bandsShown);
+    for (auto* control : std::initializer_list<juce::Component*>{
+             variationKeys_.get(), variationRules_.get(), &variationBar_})
+        control->setVisible(false);
     modButton_->setVisible(true);
     macroButton_->setVisible(true);
     levelMeter_.setVisible(true);
@@ -807,7 +836,11 @@ void RackComponent::layoutChainList(juce::Rectangle<int> list) {
     const auto rowView = static_cast<ChainRowComponent::View>(static_cast<int>(chainView_));
     for (auto& row : chainRows_)
         row->setView(rowView);
-    area.removeFromTop(ROW_GAP);
+    const bool variations = !multiband_ && chainView_ == ChainView::Variation;
+    if (variations)
+        area = layoutVariationControls(area);
+    else
+        area.removeFromTop(ROW_GAP);
     chainViewport_.setBounds(area);
 
     const int totalHeight = stackedChainRowsHeight();
@@ -836,6 +869,45 @@ void RackComponent::layoutChainList(juce::Rectangle<int> list) {
         }
     }
     addChainButton_.setBounds(0, y, width, ADD_CHAIN_HEIGHT);
+    if (variations)
+        fitVariationCells();
+}
+
+juce::Rectangle<int> RackComponent::layoutVariationControls(juce::Rectangle<int> area) {
+    area.removeFromTop(2);
+    variationKeys_->setBounds(area.removeFromTop(RackVariationKeysRow::kHeight));
+    area.removeFromTop(2);
+    variationRules_->setBounds(area.removeFromBottom(RackVariationRulesRow::kHeight));
+    // At the width the rows have beside a scroll bar, the narrowest they get.
+    const bool scrolls = !chainRows_.empty() && [&] {
+        auto& row = *chainRows_.front();
+        row.variationCells().setCount(variations_);
+        row.setSize(area.getWidth() - chainViewport_.getScrollBarThickness() - 2,
+                    ChainRowComponent::getPreferredHeight());
+        return row.variationCells().visible() < row.variationCells().total();
+    }();
+    variationBar_.setVisible(scrolls);
+    if (scrolls)
+        variationBar_.setBounds(area.removeFromBottom(VariationCellBar::kHeight + 4)
+                                    .withTrimmedTop(2)
+                                    .withHeight(VariationCellBar::kHeight));
+    variationKeys_->setVisible(true);
+    variationRules_->setVisible(true);
+    return area;
+}
+
+void RackComponent::fitVariationCells() {
+    for (auto& row : chainRows_)
+        row->variationCells().setCount(variations_);
+    if (chainRows_.empty())
+        return;
+    const auto& cells = chainRows_.front()->variationCells();
+    variationKeys_->setSize(chainRows_.front()->getWidth(), RackVariationKeysRow::kHeight);
+    const auto numbers = cells.numbersArea();
+    variationBar_.setBounds(variationBar_.getBounds()
+                                .withX(chainViewport_.getX() + numbers.getX())
+                                .withWidth(numbers.getWidth()));
+    variationBar_.fit(cells);
 }
 
 // The 12px fader over the meter. Racks have no dry/wet (#2328) and no delta solo.
@@ -1095,6 +1167,9 @@ void RackComponent::rebuildChainRows() {
             row->setNodePath(rackPath_.withChain(chain.id));
             if (selector_)
                 row->setModulatedSelector(selector_->getModulatedValue());
+            row->onScrollCells = [this](const auto& event, const auto& wheel) {
+                return variationBar_.isVisible() && variationBar_.scrollBy(event, wheel);
+            };
             // Wire up double-click to toggle expand/collapse
             row->onDoubleClick = [this](magda::ChainId chainId) {
                 if (selectedChainId_ == chainId) {
@@ -1121,8 +1196,14 @@ void RackComponent::rebuildChainRows() {
         chainRows_[i]->setColourIndex(static_cast<int>(i));
     syncChainTabs(*rack);
     syncMultiband(*rack);
+    const int before =
+        std::exchange(variations_, VariationCells::countFor(magda::variationCountOf(*rack)));
+    variationRules_->update(*rack);
 
     resized();
+    // A variation just added may be past the last cell that shows.
+    if (before > 0 && variations_ == before + 1)
+        variationBar_.reveal(variations_ + 1);
     repaint();
 }
 

@@ -1086,6 +1086,22 @@ void TrackApiLive::setChainZones(const ChainNodePath& chainPath, const ChainZone
     TrackManager::getInstance().setChainZones(chainPath, zones);
 }
 
+void TrackApiLive::setChainVariation(const ChainNodePath& chainPath, int variation) {
+    TrackManager::getInstance().setChainVariation(chainPath, variation);
+}
+
+void TrackApiLive::setRackVariationOrder(const ChainNodePath& rackPath, VariationOrder order) {
+    TrackManager::getInstance().setRackVariationOrder(rackPath, order);
+}
+
+void TrackApiLive::setRackCutRepeats(const ChainNodePath& rackPath, bool cutRepeats) {
+    TrackManager::getInstance().setRackCutRepeats(rackPath, cutRepeats);
+}
+
+void TrackApiLive::setRackVariationKeys(const ChainNodePath& rackPath, bool on, int firstKey) {
+    TrackManager::getInstance().setRackVariationKeys(rackPath, on, firstKey);
+}
+
 void TrackApiLive::setRackChainSelector(const ChainNodePath& rackPath, float value) {
     TrackManager::getInstance().setRackChainSelector(rackPath, value);
 }

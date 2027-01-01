@@ -68,6 +68,7 @@ target_sources(magda_daw PRIVATE
     DeviceStateCommands.cpp
     StepPatternState.cpp
     StepPatternCommands.cpp
+    RackVariations.cpp
     TrackCommands.cpp
     PadCommands.cpp
     PadSettings.cpp
@@ -165,6 +166,8 @@ target_sources(magda_daw PRIVATE
     GainStagingManager.hpp
     UndoManager.hpp
     EditOperation.hpp
+    RackVariations.hpp
+    VariationPicker.hpp
     ClipCommands.hpp
     ClipPropertyCommands.hpp
     WarpMarkerCommands.hpp

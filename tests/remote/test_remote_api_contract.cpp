@@ -1747,6 +1747,17 @@ TEST_CASE("Rack and chain writes have closed path-addressed contracts",
                              rackUpdate.inputSchema)
                     .empty());
 
+    CHECK(validateJson(object({{"rackPath", rackPath},
+                               {"variationOrder", "random"},
+                               {"cutRepeats", true},
+                               {"variationKeys", true},
+                               {"variationKey", 24}}),
+                       rackUpdate.inputSchema)
+              .empty());
+    CHECK_FALSE(validateJson(object({{"rackPath", rackPath}, {"variationOrder", "sideways"}}),
+                             rackUpdate.inputSchema)
+                    .empty());
+
     requireEditOperation("racks.remove");
     const auto& chainCreate = requireEditOperation("chains.create");
     CHECK(validateJson(object({{"rackPath", rackPath}, {"name", "Parallel"}}),
@@ -1782,6 +1793,12 @@ TEST_CASE("Rack and chain writes have closed path-addressed contracts",
     CHECK_FALSE(
         validateJson(object({{"chainPath", chainPath}, {"noteDelay", object({{"ms", 60000.0}})}}),
                      chainUpdate.inputSchema)
+            .empty());
+    CHECK(
+        validateJson(object({{"chainPath", chainPath}, {"variation", 2}}), chainUpdate.inputSchema)
+            .empty());
+    CHECK_FALSE(
+        validateJson(object({{"chainPath", chainPath}, {"variation", -1}}), chainUpdate.inputSchema)
             .empty());
     requireEditOperation("chains.remove");
 

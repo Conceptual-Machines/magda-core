@@ -181,8 +181,10 @@ std::optional<ParamKey> paramKeyFor(const magda::ControlTarget& target) {
 }
 
 std::optional<ParamKey> chainSelectorKeyFor(const PlanOp& op) {
-    if (op.kind != OpKind::Fader || op.key.role != OpRole::RackChainFader ||
-        op.key.deviceId != INVALID_DEVICE_ID || op.key.rackId == INVALID_RACK_ID)
+    const bool readsSelector =
+        (op.kind == OpKind::Fader && op.key.role == OpRole::RackChainFader) ||
+        !op.hitRoutes.empty();
+    if (!readsSelector || op.key.deviceId != INVALID_DEVICE_ID || op.key.rackId == INVALID_RACK_ID)
         return std::nullopt;
     ParamKey key;
     key.kind = ParamKey::Kind::ChainSelector;
@@ -207,7 +209,7 @@ std::optional<ParamKey> chainNoteDelayKeyFor(const PlanOp& op) {
 
 std::optional<ParamKey> chainVolumeKeyFor(const PlanOp& op) {
     auto key = chainSelectorKeyFor(op);
-    if (!key.has_value())
+    if (!key.has_value() || op.kind != OpKind::Fader)
         return std::nullopt;
     key->kind = ParamKey::Kind::ChainVolume;
     key->index = op.key.chainId;

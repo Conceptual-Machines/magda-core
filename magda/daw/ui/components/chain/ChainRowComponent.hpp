@@ -16,6 +16,7 @@
 #include "core/RackInfo.hpp"
 #include "core/SelectionManager.hpp"
 #include "core/TrackManager.hpp"
+#include "layout/VariationCells.hpp"
 #include "ui/components/common/DraggableValueLabel.hpp"
 #include "ui/components/common/SvgButton.hpp"
 
@@ -49,10 +50,11 @@ class ChainNameLabel : public juce::Label {
  * zone views swap the mix controls for the chain's key, velocity or selector zone (#1808).
  */
 class ChainRowComponent : public juce::Component,
+                          public juce::TooltipClient,
                           public magda::SelectionManagerListener,
                           public magda::TrackManagerListener {
   public:
-    enum class View { Mix, Key, Velocity, Fade, Time };
+    enum class View { Mix, Key, Velocity, Variation, Fade, Time };
 
     ChainRowComponent(RackComponent& owner, magda::TrackId trackId, magda::RackId rackId,
                       const magda::ChainInfo& chain);
@@ -60,11 +62,19 @@ class ChainRowComponent : public juce::Component,
 
     void paint(juce::Graphics& g) override;
     void resized() override;
-    void mouseEnter(const juce::MouseEvent& event) override;
-    void mouseExit(const juce::MouseEvent& event) override;
     void mouseDown(const juce::MouseEvent& event) override;
     void mouseUp(const juce::MouseEvent& event) override;
     void mouseDoubleClick(const juce::MouseEvent& event) override;
+    void mouseWheelMove(const juce::MouseEvent& event,
+                        const juce::MouseWheelDetails& wheel) override;
+    juce::String getTooltip() override;
+
+    /// The cells the Variation view shows, which the list counts and scrolls (#3915).
+    VariationCells& variationCells() {
+        return cells_;
+    }
+    /// A wheel over the cells; true when it scrolled them.
+    std::function<bool(const juce::MouseEvent&, const juce::MouseWheelDetails&)> onScrollCells;
 
     static int getPreferredHeight();
 
@@ -140,6 +150,7 @@ class ChainRowComponent : public juce::Component,
 
     void styleControls();
     void commitZones(const magda::ChainZones& zones);
+    void commitVariation(int variation);
     void commitNoteDelay(const magda::ChainNoteDelay& delay);
     /// The delay label's range for noteDelay_'s mode, and its text.
     void syncDelayLabel();
@@ -166,7 +177,8 @@ class ChainRowComponent : public juce::Component,
     std::unique_ptr<magda::SvgButton> onButton_;      // Bypass/enable toggle (power icon)
     std::unique_ptr<magda::SvgButton> deleteButton_;  // Delete chain
     ZoneBar zoneBar_;
-    juce::TextButton roundRobinButton_{"RR"};
+    VariationCells cells_;
+    int variation_ = 0;
     magda::ChainZones zones_;
     magda::DraggableValueLabel delayLabel_;
     juce::TextButton syncButton_{"SYNC"};
@@ -186,6 +198,21 @@ class ChainRowComponent : public juce::Component,
     double dragStartDelay_ = 0.0;
 
     void lookAndFeelChanged() override;
+
+    /// Hover covers the children too, so the row highlights under its controls. Apart from the row,
+    /// which would otherwise hear each of its own clicks twice.
+    struct HoverListener : juce::MouseListener {
+        explicit HoverListener(ChainRowComponent& row) : row(row) {}
+        void mouseEnter(const juce::MouseEvent&) override {
+            row.updateHover();
+        }
+        void mouseExit(const juce::MouseEvent&) override {
+            row.updateHover();
+        }
+        ChainRowComponent& row;
+    };
+    void updateHover();
+    HoverListener hoverListener_{*this};
 
     static constexpr int ROW_HEIGHT = 38;
     static constexpr int COLUMN_GAP = 4;

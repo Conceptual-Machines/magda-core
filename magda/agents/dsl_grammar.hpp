@@ -156,10 +156,12 @@ METHOD CHAINING:
 - .rack.new(name="Parallel") - Add a top-level rack with its default chain
 - .rack.delete(id=12) - Remove a top-level rack by its state-snapshot id
 - .rack.set(id=12, bypassed=true, volume_db=-3, chain_selector=64) - Control a rack; chain_selector 0-127 picks chains by their selector zones
+- .rack.set(id=12, variation_order="random", cut_repeats=true, variation_keys=false, variation_key=0) - How a rack's variations take turns (forward, backward or random), whether a repeated note fades out the one before it, and whether keys pick the variation instead, until the next one, variation_key picking 1 and the keys above it the rest
 - .rack.chain_new(name="Wet") - Add a chain to the preceding/new rack
 - .rack.chain_delete(rack_id=12, chain_id=34) - Remove a rack chain
 - .rack.chain_set(rack_id=12, chain_id=34, muted=true, solo=true, bypassed=false, volume_db=-6, pan=0.2, output=1) - Configure a chain
-- .rack.chain_set(rack_id=12, chain_id=34, key_low=36, key_high=59, key_fade_high=4, velocity_low=1, velocity_high=127, selector_low=0, selector_high=63, selector_fade_high=16, round_robin=false) - Set a chain's key, velocity and chain-selector zones (0-127, fades ramp in from each edge)
+- .rack.chain_set(rack_id=12, chain_id=34, key_low=36, key_high=59, key_fade_high=4, velocity_low=1, velocity_high=127, selector_low=0, selector_high=63, selector_fade_high=16) - Set a chain's key, velocity and chain-selector zones (0-127, fades ramp in from each edge)
+- .rack.chain_set(rack_id=12, chain_id=34, variation=2) - Of the numbered chains a hit falls into, those of one variation (1-128) play, the next hit plays the next; 0 plays on every hit
 - .delete() - Delete track
 - .clip.rename(index=0, name="Intro") - Rename clip at index on track
 - .clip.rename(name="Intro") - Rename all currently selected clips (omit index)

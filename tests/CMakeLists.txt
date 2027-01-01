@@ -534,6 +534,7 @@ set(TEST_SOURCES
     core/test_track_availability.cpp
     core/test_chain_note_delay_edit.cpp
     core/test_variation_picker.cpp
+    core/test_rack_variations.cpp
     core/test_variation_keys.cpp
     core/test_id_ranges.cpp
     core/test_insert_cc_knobs.cpp
@@ -563,6 +564,8 @@ set(TEST_SOURCES
     # A rack chain's note delay (#3578).
     list(APPEND TEST_SOURCES engine/test_chain_note_delay.cpp)
     list(APPEND TEST_SOURCES engine/test_pad_choke.cpp)
+    # A rack's variations, one per hit (#3915).
+    list(APPEND TEST_SOURCES engine/test_rack_hits.cpp)
     # The multiband rack crossover.
     list(APPEND TEST_SOURCES engine/test_band_splitter.cpp)
     # The panic flag beside a MIDI port (#2418).

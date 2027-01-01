@@ -21,6 +21,7 @@
 #include "HostedParameterEdit.hpp"
 #include "IdAllocator.hpp"
 #include "PadChannels.hpp"
+#include "RackVariations.hpp"
 #include "SelectionManager.hpp"
 #include "TrackInfo.hpp"
 #include "TrackTypes.hpp"
@@ -945,6 +946,13 @@ class TrackManager : public daw::audio::DeviceIdAllocator, public daw::audio::De
     void setRackVolume(const ChainNodePath& rackPath, float volume);
     /// The rack's chain selector, clamped to 0-127 (#1808).
     void setRackChainSelector(const ChainNodePath& rackPath, float value);
+    /// How a rack's variations take turns, whether a repeated note cuts the one before it, and
+    /// whether keys pick them instead, from @p firstKey up (#3915, #3918).
+    void setRackVariationOrder(const ChainNodePath& rackPath, VariationOrder order);
+    void setRackCutRepeats(const ChainNodePath& rackPath, bool cutRepeats);
+    void setRackVariationKeys(const ChainNodePath& rackPath, bool on, int firstKey);
+    /// The variation a chain plays in, or 0 to play on every hit.
+    void setChainVariation(const ChainNodePath& chainPath, int variation);
     /// A rack chain's key, velocity and selector zones, clamped (#1808).
     void setChainZones(const ChainNodePath& chainPath, const ChainZones& zones);
     /// A rack chain's note delay, clamped to its range (#3578).

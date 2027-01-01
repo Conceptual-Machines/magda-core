@@ -9256,6 +9256,25 @@
                         "minimum": 0,
                         "maximum": 127
                       },
+                      "variationOrder": {
+                        "type": "string",
+                        "enum": [
+                          "forward",
+                          "backward",
+                          "random"
+                        ]
+                      },
+                      "cutRepeats": {
+                        "type": "boolean"
+                      },
+                      "variationKeys": {
+                        "type": "boolean"
+                      },
+                      "variationKey": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 127
+                      },
                       "chainIds": {
                         "type": "array",
                         "items": {
@@ -9276,6 +9295,10 @@
                       "volumeDb",
                       "pan",
                       "chainSelector",
+                      "variationOrder",
+                      "cutRepeats",
+                      "variationKeys",
+                      "variationKey",
                       "chainIds"
                     ],
                     "additionalProperties": false
@@ -9520,8 +9543,7 @@
                           "selectorLow",
                           "selectorHigh",
                           "selectorFadeLow",
-                          "selectorFadeHigh",
-                          "roundRobin"
+                          "selectorFadeHigh"
                         ]
                       },
                       "noteDelay": {
@@ -9551,6 +9573,11 @@
                           "ms",
                           "noteValue"
                         ]
+                      },
+                      "variation": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 128
                       },
                       "deviceIds": {
                         "type": "array",
@@ -9582,6 +9609,7 @@
                       "pan",
                       "zones",
                       "noteDelay",
+                      "variation",
                       "deviceIds",
                       "nestedRackIds"
                     ],
@@ -10436,6 +10464,25 @@
                         "minimum": 0,
                         "maximum": 127
                       },
+                      "variationOrder": {
+                        "type": "string",
+                        "enum": [
+                          "forward",
+                          "backward",
+                          "random"
+                        ]
+                      },
+                      "cutRepeats": {
+                        "type": "boolean"
+                      },
+                      "variationKeys": {
+                        "type": "boolean"
+                      },
+                      "variationKey": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 127
+                      },
                       "chainIds": {
                         "type": "array",
                         "items": {
@@ -10456,6 +10503,10 @@
                       "volumeDb",
                       "pan",
                       "chainSelector",
+                      "variationOrder",
+                      "cutRepeats",
+                      "variationKeys",
+                      "variationKey",
                       "chainIds"
                     ],
                     "additionalProperties": false
@@ -10700,8 +10751,7 @@
                           "selectorLow",
                           "selectorHigh",
                           "selectorFadeLow",
-                          "selectorFadeHigh",
-                          "roundRobin"
+                          "selectorFadeHigh"
                         ]
                       },
                       "noteDelay": {
@@ -10731,6 +10781,11 @@
                           "ms",
                           "noteValue"
                         ]
+                      },
+                      "variation": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 128
                       },
                       "deviceIds": {
                         "type": "array",
@@ -10762,6 +10817,7 @@
                       "pan",
                       "zones",
                       "noteDelay",
+                      "variation",
                       "deviceIds",
                       "nestedRackIds"
                     ],
@@ -33806,6 +33862,25 @@
                     "minimum": 0,
                     "maximum": 127
                   },
+                  "variationOrder": {
+                    "type": "string",
+                    "enum": [
+                      "forward",
+                      "backward",
+                      "random"
+                    ]
+                  },
+                  "cutRepeats": {
+                    "type": "boolean"
+                  },
+                  "variationKeys": {
+                    "type": "boolean"
+                  },
+                  "variationKey": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 127
+                  },
                   "chainIds": {
                     "type": "array",
                     "items": {
@@ -33826,6 +33901,10 @@
                   "volumeDb",
                   "pan",
                   "chainSelector",
+                  "variationOrder",
+                  "cutRepeats",
+                  "variationKeys",
+                  "variationKey",
                   "chainIds"
                 ],
                 "additionalProperties": false
@@ -34070,8 +34149,7 @@
                       "selectorLow",
                       "selectorHigh",
                       "selectorFadeLow",
-                      "selectorFadeHigh",
-                      "roundRobin"
+                      "selectorFadeHigh"
                     ]
                   },
                   "noteDelay": {
@@ -34101,6 +34179,11 @@
                       "ms",
                       "noteValue"
                     ]
+                  },
+                  "variation": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 128
                   },
                   "deviceIds": {
                     "type": "array",
@@ -34132,6 +34215,7 @@
                   "pan",
                   "zones",
                   "noteDelay",
+                  "variation",
                   "deviceIds",
                   "nestedRackIds"
                 ],
@@ -38665,6 +38749,25 @@
                         "minimum": 0,
                         "maximum": 127
                       },
+                      "variationOrder": {
+                        "type": "string",
+                        "enum": [
+                          "forward",
+                          "backward",
+                          "random"
+                        ]
+                      },
+                      "cutRepeats": {
+                        "type": "boolean"
+                      },
+                      "variationKeys": {
+                        "type": "boolean"
+                      },
+                      "variationKey": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 127
+                      },
                       "chainIds": {
                         "type": "array",
                         "items": {
@@ -38685,6 +38788,10 @@
                       "volumeDb",
                       "pan",
                       "chainSelector",
+                      "variationOrder",
+                      "cutRepeats",
+                      "variationKeys",
+                      "variationKey",
                       "chainIds"
                     ],
                     "additionalProperties": false
@@ -38929,8 +39036,7 @@
                           "selectorLow",
                           "selectorHigh",
                           "selectorFadeLow",
-                          "selectorFadeHigh",
-                          "roundRobin"
+                          "selectorFadeHigh"
                         ]
                       },
                       "noteDelay": {
@@ -38960,6 +39066,11 @@
                           "ms",
                           "noteValue"
                         ]
+                      },
+                      "variation": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 128
                       },
                       "deviceIds": {
                         "type": "array",
@@ -38991,6 +39102,7 @@
                       "pan",
                       "zones",
                       "noteDelay",
+                      "variation",
                       "deviceIds",
                       "nestedRackIds"
                     ],
@@ -42488,6 +42600,25 @@
                         "minimum": 0,
                         "maximum": 127
                       },
+                      "variationOrder": {
+                        "type": "string",
+                        "enum": [
+                          "forward",
+                          "backward",
+                          "random"
+                        ]
+                      },
+                      "cutRepeats": {
+                        "type": "boolean"
+                      },
+                      "variationKeys": {
+                        "type": "boolean"
+                      },
+                      "variationKey": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 127
+                      },
                       "chainIds": {
                         "type": "array",
                         "items": {
@@ -42508,6 +42639,10 @@
                       "volumeDb",
                       "pan",
                       "chainSelector",
+                      "variationOrder",
+                      "cutRepeats",
+                      "variationKeys",
+                      "variationKey",
                       "chainIds"
                     ],
                     "additionalProperties": false
@@ -42752,8 +42887,7 @@
                           "selectorLow",
                           "selectorHigh",
                           "selectorFadeLow",
-                          "selectorFadeHigh",
-                          "roundRobin"
+                          "selectorFadeHigh"
                         ]
                       },
                       "noteDelay": {
@@ -42783,6 +42917,11 @@
                           "ms",
                           "noteValue"
                         ]
+                      },
+                      "variation": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 128
                       },
                       "deviceIds": {
                         "type": "array",
@@ -42814,6 +42953,7 @@
                       "pan",
                       "zones",
                       "noteDelay",
+                      "variation",
                       "deviceIds",
                       "nestedRackIds"
                     ],
@@ -46249,6 +46389,25 @@
                         "minimum": 0,
                         "maximum": 127
                       },
+                      "variationOrder": {
+                        "type": "string",
+                        "enum": [
+                          "forward",
+                          "backward",
+                          "random"
+                        ]
+                      },
+                      "cutRepeats": {
+                        "type": "boolean"
+                      },
+                      "variationKeys": {
+                        "type": "boolean"
+                      },
+                      "variationKey": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 127
+                      },
                       "chainIds": {
                         "type": "array",
                         "items": {
@@ -46269,6 +46428,10 @@
                       "volumeDb",
                       "pan",
                       "chainSelector",
+                      "variationOrder",
+                      "cutRepeats",
+                      "variationKeys",
+                      "variationKey",
                       "chainIds"
                     ],
                     "additionalProperties": false
@@ -46513,8 +46676,7 @@
                           "selectorLow",
                           "selectorHigh",
                           "selectorFadeLow",
-                          "selectorFadeHigh",
-                          "roundRobin"
+                          "selectorFadeHigh"
                         ]
                       },
                       "noteDelay": {
@@ -46544,6 +46706,11 @@
                           "ms",
                           "noteValue"
                         ]
+                      },
+                      "variation": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 128
                       },
                       "deviceIds": {
                         "type": "array",
@@ -46575,6 +46742,7 @@
                       "pan",
                       "zones",
                       "noteDelay",
+                      "variation",
                       "deviceIds",
                       "nestedRackIds"
                     ],
@@ -56390,6 +56558,25 @@
               "minimum": 0,
               "maximum": 127
             },
+            "variationOrder": {
+              "type": "string",
+              "enum": [
+                "forward",
+                "backward",
+                "random"
+              ]
+            },
+            "cutRepeats": {
+              "type": "boolean"
+            },
+            "variationKeys": {
+              "type": "boolean"
+            },
+            "variationKey": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 127
+            },
             "chainIds": {
               "type": "array",
               "items": {
@@ -56410,6 +56597,10 @@
             "volumeDb",
             "pan",
             "chainSelector",
+            "variationOrder",
+            "cutRepeats",
+            "variationKeys",
+            "variationKey",
             "chainIds"
           ],
           "additionalProperties": false
@@ -56749,6 +56940,42 @@
             "minimum": 0,
             "maximum": 127
           }
+        },
+        {
+          "name": "variationOrder",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "enum": [
+              "forward",
+              "backward",
+              "random"
+            ],
+            "maxLength": 16384
+          }
+        },
+        {
+          "name": "cutRepeats",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "variationKeys",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "variationKey",
+          "required": false,
+          "schema": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 127
+          }
         }
       ],
       "result": {
@@ -56920,6 +57147,25 @@
               "minimum": 0,
               "maximum": 127
             },
+            "variationOrder": {
+              "type": "string",
+              "enum": [
+                "forward",
+                "backward",
+                "random"
+              ]
+            },
+            "cutRepeats": {
+              "type": "boolean"
+            },
+            "variationKeys": {
+              "type": "boolean"
+            },
+            "variationKey": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 127
+            },
             "chainIds": {
               "type": "array",
               "items": {
@@ -56940,6 +57186,10 @@
             "volumeDb",
             "pan",
             "chainSelector",
+            "variationOrder",
+            "cutRepeats",
+            "variationKeys",
+            "variationKey",
             "chainIds"
           ],
           "additionalProperties": false
@@ -57614,6 +57864,15 @@
             },
             "additionalProperties": false
           }
+        },
+        {
+          "name": "variation",
+          "required": false,
+          "schema": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 128
+          }
         }
       ],
       "result": {
@@ -57855,8 +58114,7 @@
                 "selectorLow",
                 "selectorHigh",
                 "selectorFadeLow",
-                "selectorFadeHigh",
-                "roundRobin"
+                "selectorFadeHigh"
               ]
             },
             "noteDelay": {
@@ -57886,6 +58144,11 @@
                 "ms",
                 "noteValue"
               ]
+            },
+            "variation": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 128
             },
             "deviceIds": {
               "type": "array",
@@ -57917,6 +58180,7 @@
             "pan",
             "zones",
             "noteDelay",
+            "variation",
             "deviceIds",
             "nestedRackIds"
           ],
@@ -59575,6 +59839,42 @@
             "items": {
               "type": "object"
             }
+          }
+        },
+        {
+          "name": "variationOrder",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "enum": [
+              "forward",
+              "backward",
+              "random"
+            ],
+            "maxLength": 16384
+          }
+        },
+        {
+          "name": "cutRepeats",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "variationKeys",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "variationKey",
+          "required": false,
+          "schema": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 127
           }
         }
       ],

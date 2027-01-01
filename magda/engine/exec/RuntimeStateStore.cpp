@@ -250,6 +250,7 @@ PlanBindings RuntimeStateStore::realise(const RenderPlan& plan, const RenderCont
 
             case OpKind::MergeMidi:
             case OpKind::MidiNoteGate:
+            case OpKind::MidiZoneSplit:
             case OpKind::ModSource:
                 if (op.key == midiInputRouteKey(op.key.trackId) ||
                     op.key == midiOutRouteKey(op.key.trackId)) {
@@ -369,7 +370,7 @@ std::size_t RuntimeStateStore::releaseDeleted(const RenderPlan& livePlan,
         if (op.kind == OpKind::Meter)
             liveMeters.insert(op.key);
         else if (op.kind == OpKind::MergeMidi || op.kind == OpKind::MidiNoteGate ||
-                 op.kind == OpKind::ModSource)
+                 op.kind == OpKind::MidiZoneSplit || op.kind == OpKind::ModSource)
             liveMidiOps.insert(op.key);
     }
 

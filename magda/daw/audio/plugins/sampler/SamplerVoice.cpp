@@ -410,6 +410,11 @@ void SamplerSynth::handleMidiEvent(const juce::MidiMessage& message) {
         selectSwitch(select->state);
         return;
     }
+    // Ends voices at once, where JUCE lets them release.
+    if (message.isAllSoundOff()) {
+        allNotesOff(message.getChannel(), false);
+        return;
+    }
     juce::Synthesiser::handleMidiEvent(message);
 }
 

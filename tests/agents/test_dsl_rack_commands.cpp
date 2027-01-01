@@ -47,6 +47,35 @@ TEST_CASE("DSL creates and configures a rack and its chains", "[dsl][racks]") {
     tracks.clearAllTracks();
 }
 
+TEST_CASE("DSL sets a rack's variations and how they take turns", "[dsl][racks][3915]") {
+    auto& tracks = TrackManager::getInstance();
+    tracks.clearAllTracks();
+    const auto trackId = tracks.createTrack("Drums", TrackType::Media);
+
+    MagdaApiLive api;
+    dsl::Interpreter interpreter(api);
+    const auto run = [&interpreter](const juce::String& code) {
+        return interpreter.execute(code.toRawUTF8());
+    };
+    REQUIRE(run("track(id=1).rack.new(name=\"Snare\")"
+                ".rack.chain_new(name=\"B\").rack.chain_new(name=\"C\")"
+                ".rack.chain_set(variation=2)"
+                ".rack.set(variation_order=\"backward\", cut_repeats=true,"
+                " variation_keys=true, variation_key=12)"));
+    const auto& rack = getRack(tracks.getTrack(trackId)->chain.fxChainElements.front());
+    CHECK(rack.variationOrder == VariationOrder::Backward);
+    CHECK(rack.cutRepeats);
+    CHECK(rack.variationKeys);
+    CHECK(rack.variationKey == 12);
+    REQUIRE(rack.chains.size() == 3);
+    CHECK(rack.chains[1].variation == 0);
+    CHECK(rack.chains[2].variation == 2);
+
+    CHECK_FALSE(run("track(id=1).rack.set(id=" + juce::String(rack.id) +
+                    ", variation_order=\"sideways\")"));
+    tracks.clearAllTracks();
+}
+
 TEST_CASE("DSL fx.add after rack.new lands inside the rack chain", "[dsl][racks]") {
     auto& tracks = TrackManager::getInstance();
     tracks.clearAllTracks();
@@ -91,6 +120,7 @@ TEST_CASE("DSL sets a rack's chain selector and a chain's zones", "[dsl][racks][
     CHECK(zones.keyFadeHigh == 4);
     CHECK(zones.selectorLow == 64);
     CHECK(zones.selectorFadeLow == 63);  // clamped to the selector span
-    CHECK(zones.roundRobin);
+    CHECK_FALSE(zones.roundRobin);
+    CHECK(rack.chains.front().variation == 1);
     tracks.clearAllTracks();
 }

@@ -10,6 +10,7 @@
 #include "ChainSelectorControl.hpp"
 #include "MultibandControls.hpp"
 #include "NodeComponent.hpp"
+#include "RackVariationRows.hpp"
 #include "ZoneBar.hpp"
 #include "core/RackInfo.hpp"
 #include "core/SelectionManager.hpp"
@@ -36,7 +37,7 @@ class ChainPanel;
 class RackComponent : public NodeComponent, public juce::Timer {
   public:
     /// The chain list's tabs (#1808).
-    enum class ChainView { Mix, Key, Velocity, Fade, Time };
+    enum class ChainView { Mix, Key, Velocity, Variation, Fade, Time };
 
     // Constructor for top-level rack (in track)
     RackComponent(magda::TrackId trackId, const magda::RackInfo& rack);
@@ -135,6 +136,10 @@ class RackComponent : public NodeComponent, public juce::Timer {
     /// the name (#3792).
     bool headerTooNarrow() const;
     void layoutChainList(juce::Rectangle<int> list);
+    /// The VAR tab's keys, scroll bar and rules around the rows; returns what is left for them.
+    juce::Rectangle<int> layoutVariationControls(juce::Rectangle<int> area);
+    /// Lines the cells of every row, and the keys over them, up at the width the rows now have.
+    void fitVariationCells();
 
     /// The ticked views: no KEY inside a pad, which plays one note (#3144).
     std::vector<ChainView> shownChainViews() const;
@@ -193,6 +198,13 @@ class RackComponent : public NodeComponent, public juce::Timer {
 
     // Chain rows
     std::vector<std::unique_ptr<ChainRowComponent>> chainRows_;
+
+    /// Around the rows on the VAR tab (#3915, #3918).
+    std::unique_ptr<RackVariationKeysRow> variationKeys_;
+    std::unique_ptr<RackVariationRulesRow> variationRules_;
+    VariationCellBar variationBar_;
+    /// The numbers the cells show.
+    int variations_ = 0;
 
     /// A multiband rack's faceplate over its bands, and the crossovers between band rows.
     bool multiband_ = false;

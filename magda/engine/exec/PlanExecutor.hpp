@@ -24,6 +24,7 @@
 #include "exec/BandSplitter.hpp"
 #include "exec/ChokeGate.hpp"
 #include "exec/HandoffRing.hpp"
+#include "exec/HitRouter.hpp"
 #include "exec/InputTimeline.hpp"
 #include "exec/KeyFilter.hpp"
 #include "exec/NoteDelayLine.hpp"
@@ -945,16 +946,22 @@ class PlanExecutor {
     /// still be rendering, so reading its flag would be a race.
     std::vector<std::shared_ptr<std::atomic<char>>> notePassing_;
 
-    /** @brief Where a zone split sent each sounding note, and whose turn is next. */
+    /** @brief Where a zone split sent each sounding note. */
     struct ZoneSplitState {
         /// Output mask per (channel, note), so a note-off follows its note-on.
         std::array<std::uint64_t, 16 * 128> routed{};
-        std::uint32_t nextTurn = 0;
     };
 
     /// Per MidiZoneSplit op, else null. Not carried across a swap: a note-off
     /// the new table has no entry for goes to every output instead.
     std::vector<std::unique_ptr<ZoneSplitState>> zoneSplitForOp_;
+
+    /// Per MidiZoneSplit op with variations (#3915), else null. Shared with the executor taking
+    /// over by the rack alone, so a chain added or removed does not restart the turns.
+    std::vector<std::shared_ptr<HitRouter>> hitRouterForOp_;
+    void renderHits(std::size_t op, const OpValue& value, const BlockInfo& block);
+    /// The selector a split with variations reads its chains' selector zones at; negative for none.
+    float chainSelectorFor(std::size_t op, const OpValue& value) const;
 
     /// Per BandSplit op, else null. Carried across a swap the way a delay line is, so a moved
     /// plan does not restart the filters from silence.

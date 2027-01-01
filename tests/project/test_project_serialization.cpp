@@ -4813,6 +4813,69 @@ TEST_CASE("A rack's chain selector and chain zones roundtrip",
     CHECK(loaded.chains[0].zones == chain.zones);
 }
 
+TEST_CASE("A rack's variations and how they take turns roundtrip",
+          "[project][serialization][rack][3915]") {
+    RackInfo rack;
+    rack.id = 7;
+    for (const int id : {8, 9}) {
+        ChainInfo chain;
+        chain.id = id;
+        rack.chains.push_back(chain);
+    }
+
+    // A rack without variations is saved as it was before there were any.
+    const auto plain = ProjectSerializer::serializeRackInfo(rack);
+    for (const auto* property : {"variationOrder", "cutRepeats", "variationKeys", "variationKey"})
+        CHECK_FALSE(plain.hasProperty(property));
+    CHECK_FALSE(plain["chains"][0].hasProperty("variation"));
+    RackInfo loaded;
+    REQUIRE(ProjectSerializer::deserializeRackInfo(plain, loaded));
+    CHECK_FALSE(loaded.playsVariations());
+    CHECK(loaded.variationOrder == VariationOrder::Forward);
+    CHECK_FALSE(loaded.cutRepeats);
+    CHECK_FALSE(loaded.variationKeys);
+
+    rack.variationOrder = VariationOrder::Random;
+    rack.cutRepeats = true;
+    rack.variationKeys = true;
+    rack.variationKey = 24;
+    rack.chains[1].variation = 3;
+    const auto json = ProjectSerializer::serializeRackInfo(rack);
+    REQUIRE(ProjectSerializer::deserializeRackInfo(json, loaded));
+    CHECK(loaded.variationOrder == VariationOrder::Random);
+    CHECK(loaded.cutRepeats);
+    CHECK(loaded.variationKeys);
+    CHECK(loaded.variationKey == 24);
+    REQUIRE(loaded.chains.size() == 2);
+    CHECK(loaded.chains[0].variation == 0);
+    CHECK(loaded.chains[1].variation == 3);
+
+    json["chains"][1].getDynamicObject()->setProperty("variation", 900);
+    json.getDynamicObject()->setProperty("variationOrder", "sideways");
+    REQUIRE(ProjectSerializer::deserializeRackInfo(json, loaded));
+    CHECK(loaded.chains[1].variation == ChainInfo::kMaxVariation);
+    CHECK(loaded.variationOrder == VariationOrder::Forward);
+}
+
+TEST_CASE("Saved round-robin chains load as variations", "[project][serialization][rack][3915]") {
+    RackInfo rack;
+    rack.id = 7;
+    for (const int id : {8, 9}) {
+        ChainInfo chain;
+        chain.id = id;
+        chain.zones.keyHigh = 100;
+        rack.chains.push_back(chain);
+    }
+    const auto json = ProjectSerializer::serializeRackInfo(rack);
+    for (int i = 0; i < 2; ++i)
+        json["chains"][i]["zones"].getDynamicObject()->setProperty("roundRobin", true);
+    RackInfo loaded;
+    REQUIRE(ProjectSerializer::deserializeRackInfo(json, loaded));
+    CHECK(loaded.chains[0].variation == 1);
+    CHECK(loaded.chains[1].variation == 2);
+    CHECK_FALSE(loaded.chains[0].zones.roundRobin);
+}
+
 TEST_CASE("A pad's choke group roundtrips and is clamped on load",
           "[project][serialization][rack][3534]") {
     RackInfo rack;

@@ -8,8 +8,9 @@
 
 namespace magda::engine {
 
-void ChokeGate::prepare(double sampleRate) {
+void ChokeGate::prepare(double sampleRate, double fadeSeconds) {
     sampleRate_ = sampleRate;
+    fadeSeconds_ = fadeSeconds;
     gain_ = 1.0f;
     step_ = 0.0f;
     fadeLeft_ = 0;
@@ -38,7 +39,7 @@ void ChokeGate::process(const juce::MidiBuffer& in, const std::bitset<128>& own,
         } else if (chokedBy.test(note) && (gain_ > 0.0f || fadeLeft_ > 0)) {
             applyUntil(audio, done, at);
             done = at;
-            fadeLeft_ = std::max(1, static_cast<int>(std::lround(kFadeSeconds * sampleRate_)));
+            fadeLeft_ = std::max(1, static_cast<int>(std::lround(fadeSeconds_ * sampleRate_)));
             step_ = gain_ / static_cast<float>(fadeLeft_);
         }
     }

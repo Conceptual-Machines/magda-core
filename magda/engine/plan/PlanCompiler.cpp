@@ -312,6 +312,8 @@ class Compiler {
     OpId emitBandSplit(const RackInfo& rack, const ChainSite& site, PortRef input);
     /// The chain's notes through its delay, where it has one or something reaches it.
     PortRef emitNoteDelay(const ChainInfo& chain, const ChainSite& site, PortRef midi);
+    /// The gate that fades chain @p index out as its rack's split says so on @p hits.
+    PortRef emitChainCut(const ChainSite& site, PortRef audio, PortRef hits, int index);
     void collectNoteDelayTargets(const TrackInfo& track);
     ChainSignal emitPadRack(const DeviceInfo& device, const ChainSite& site, ChainSignal signal);
 
@@ -1042,7 +1044,7 @@ std::vector<PortRef> Compiler::alignInputs(const OpKey& key, OpKind kind,
     if (connected < 2)
         return inputs;
 
-    const auto role = [kind] {
+    const auto role = [kind, &key] {
         switch (kind) {
             case OpKind::MixAudio:
                 return OpRole::MixInputDelay;
@@ -1051,7 +1053,9 @@ std::vector<PortRef> Compiler::alignInputs(const OpKey& key, OpKind kind,
             case OpKind::Device:
                 return OpRole::DeviceInputDelay;
             case OpKind::Fader:
-                return OpRole::FaderInputDelay;
+                // At one location with its chain's fader, whose delays it must not share.
+                return key.role == OpRole::RackChainCut ? OpRole::ChainCutInputDelay
+                                                        : OpRole::FaderInputDelay;
             case OpKind::Subtract:
                 return OpRole::SubtractInputDelay;
             case OpKind::OutputSelect:
@@ -1477,6 +1481,15 @@ ChainSignal Compiler::emitDevice(const DeviceInfo& device, const ChainSite& site
     return out;
 }
 
+/** @brief The chains a rack with variations plays, in order. */
+std::vector<HitRoute> hitRoutesOf(const RackInfo& rack) {
+    std::vector<HitRoute> routes;
+    for (const auto& chain : rack.chains)
+        if (chain.outputIndex == 0)
+            routes.push_back({.chain = chain.id, .variation = chain.variation});
+    return routes;
+}
+
 // A multiband rack's chains read their own band of the input rather than all of it.
 OpId Compiler::emitBandSplit(const RackInfo& rack, const ChainSite& site, PortRef input) {
     if (!rack.isMultiband() || !input.valid())
@@ -1553,21 +1566,30 @@ ChainSignal Compiler::emitRack(const RackInfo& rack, const ChainSite& site, Chai
         if (chain.outputIndex == 0)
             splitChains.push_back(chain.id);
     OpId splitOp = INVALID_OP_ID;
-    const bool zoned = std::ranges::any_of(rack.chains, [](const ChainInfo& chain) {
-        return chain.outputIndex == 0 && !chain.zones.notesOpen();
-    });
+    const bool varied = rack.playsVariations();
+    const int firstChainPort = varied ? 1 : 0;
+    const bool zoned = varied || std::ranges::any_of(rack.chains, [](const ChainInfo& chain) {
+                           return chain.outputIndex == 0 && !chain.zones.notesOpen();
+                       });
     if (zoned && splitChains.size() > kMaxZoneRoutes) {
         diagnose("rack " + std::to_string(rack.id) + ": more than " +
                  std::to_string(kMaxZoneRoutes) + " chains, their zones are not applied");
     } else if (signal.midi.valid() && zoned) {
         const OpKey splitKey{site.trackId,           rack.id, INVALID_CHAIN_ID, INVALID_DEVICE_ID,
                              OpRole::RackChainSplit, 0,       site.segment};
-        splitOp = addOp(OpKind::MidiZoneSplit, splitKey, {signal.midi},
-                        std::vector<PortDesc>(splitChains.size(), PortDesc{SignalKind::Midi}));
+        splitOp = addOp(
+            OpKind::MidiZoneSplit, splitKey, {signal.midi},
+            std::vector<PortDesc>(splitChains.size() + firstChainPort, PortDesc{SignalKind::Midi}));
         auto& split = plan_.ops[static_cast<std::size_t>(splitOp)];
         for (const auto& chain : rack.chains)
             if (chain.outputIndex == 0)
                 split.zoneRoutes.push_back(chain.zones);
+        if (varied) {
+            split.hitRoutes = hitRoutesOf(rack);
+            split.hitRules = {.order = rack.variationOrder,
+                              .cutRepeats = rack.cutRepeats,
+                              .firstKey = rack.variationKeys ? rack.variationKey : -1};
+        }
     }
 
     const OpId bandSplitOp = emitBandSplit(rack, site, signal.audio);
@@ -1596,7 +1618,7 @@ ChainSignal Compiler::emitRack(const RackInfo& rack, const ChainSite& site, Chai
             chainSignal.audio = PortRef{bandSplitOp, static_cast<int>(&chain - rack.chains.data())};
         if (splitOp != INVALID_OP_ID) {
             const auto port = std::ranges::find(splitChains, chain.id) - splitChains.begin();
-            chainSignal.midi = PortRef{splitOp, static_cast<int>(port)};
+            chainSignal.midi = PortRef{splitOp, static_cast<int>(port) + firstChainPort};
         }
         if (!chain.bypassed)
             chainSignal.midi = emitNoteDelay(chain, chainSite, chainSignal.midi);
@@ -1607,6 +1629,12 @@ ChainSignal Compiler::emitRack(const RackInfo& rack, const ChainSite& site, Chai
         // A chain that leaves the MIDI stream untouched is transparent to it;
         // only chains that generate MIDI contribute to the rack's MIDI output.
         const auto generatesMidi = chainSignal.midi.valid() && !(chainSignal.midi == chainMidiIn);
+
+        if (varied && rack.cutRepeats && chain.variation > 0 && splitOp != INVALID_OP_ID &&
+            chainSignal.audio.valid())
+            chainSignal.audio = emitChainCut(
+                chainSite, chainSignal.audio, PortRef{splitOp, 0},
+                static_cast<int>(std::ranges::find(splitChains, chain.id) - splitChains.begin()));
 
         // Both signals leave the chain through its fader, which is what makes
         // the chain switchable as a unit: mute and a sibling's solo take the
@@ -1657,6 +1685,17 @@ ChainSignal Compiler::emitRack(const RackInfo& rack, const ChainSite& site, Chai
     }
 
     return out;
+}
+
+PortRef Compiler::emitChainCut(const ChainSite& site, PortRef audio, PortRef hits, int index) {
+    const OpKey key{site.trackId,         site.rackId, site.chainId, INVALID_DEVICE_ID,
+                    OpRole::RackChainCut, 0,           site.segment};
+    const auto op = addOp(OpKind::Fader, key, alignInputs(key, OpKind::Fader, {audio, hits}),
+                          {SignalKind::Audio});
+    auto& gate = plan_.ops[static_cast<std::size_t>(op)];
+    gate.chokeOwn.set(static_cast<std::size_t>(index));
+    gate.chokedBy.set(static_cast<std::size_t>(index + kHitCutOffset));
+    return PortRef{op, 0};
 }
 
 PortRef Compiler::emitNoteDelay(const ChainInfo& chain, const ChainSite& site, PortRef midi) {

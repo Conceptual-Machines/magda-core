@@ -125,6 +125,23 @@ TEST_CASE("A replaced map lives until the audio thread lets go of it",
     CHECK(audio.expired());
 }
 
+TEST_CASE("All sound off ends a sampler's voices without their release",
+          "[devices][sampler][playback][3915]") {
+    ZoneSynth zs({rampZone(4096)});
+    zs.play(60, 1.0f, 64);
+    REQUIRE(zs.voice().isVoiceActive());
+
+    juce::AudioBuffer<float> output(1, 64);
+    output.clear();
+    juce::MidiBuffer midi;
+    midi.addEvent(juce::MidiMessage::allSoundOff(1), 16);
+    zs.synth.renderNextBlock(output, midi, 0, 64);
+    CHECK(output.getSample(0, 15) != 0.0f);
+    for (int s = 16; s < 64; ++s)
+        REQUIRE(output.getSample(0, s) == 0.0f);
+    CHECK_FALSE(zs.voice().isVoiceActive());
+}
+
 TEST_CASE("A voice whose note has ended reads nothing from its map once the map is replaced",
           "[devices][sampler][playback][3637]") {
     ZoneSynth zs({rampZone(64)});

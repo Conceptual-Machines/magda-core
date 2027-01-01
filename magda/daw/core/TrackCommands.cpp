@@ -428,8 +428,7 @@ juce::var zonesParam(const ChainZones& zones) {
                        {"selectorLow", zones.selectorLow},
                        {"selectorHigh", zones.selectorHigh},
                        {"selectorFadeLow", zones.selectorFadeLow},
-                       {"selectorFadeHigh", zones.selectorFadeHigh},
-                       {"roundRobin", zones.roundRobin}});
+                       {"selectorFadeHigh", zones.selectorFadeHigh}});
 }
 
 juce::var noteDelayParam(const ChainNoteDelay& delay) {
@@ -2496,6 +2495,10 @@ void SetRackPropertiesByPathCommand::execute() {
         previousVolumeDb_ = rack->volume;
         previousChainSelector_ = rack->chainSelector;
         previousCrossovers_ = rack->crossovers;
+        previousVariationOrder_ = rack->variationOrder;
+        previousCutRepeats_ = rack->cutRepeats;
+        previousVariationKeys_ = rack->variationKeys;
+        previousVariationKey_ = rack->variationKey;
         captured_ = true;
     }
     if (patch_.bypassed)
@@ -2509,6 +2512,14 @@ void SetRackPropertiesByPathCommand::execute() {
         tracks.setRackChainSelector(rackPath_, *patch_.chainSelector);
     if (patch_.crossovers)
         tracks.setRackCrossovers(rackPath_, *patch_.crossovers);
+    if (patch_.variationOrder)
+        tracks.setRackVariationOrder(rackPath_, *patch_.variationOrder);
+    if (patch_.cutRepeats)
+        tracks.setRackCutRepeats(rackPath_, *patch_.cutRepeats);
+    if (patch_.variationKeys || patch_.variationKey)
+        tracks.setRackVariationKeys(rackPath_,
+                                    patch_.variationKeys.value_or(previousVariationKeys_),
+                                    patch_.variationKey.value_or(previousVariationKey_));
     executed_ = true;
 }
 
@@ -2521,6 +2532,9 @@ void SetRackPropertiesByPathCommand::undo() {
     tracks.setRackVolume(rackPath_, previousVolumeDb_);
     tracks.setRackChainSelector(rackPath_, previousChainSelector_);
     tracks.setRackCrossovers(rackPath_, previousCrossovers_);
+    tracks.setRackVariationOrder(rackPath_, previousVariationOrder_);
+    tracks.setRackCutRepeats(rackPath_, previousCutRepeats_);
+    tracks.setRackVariationKeys(rackPath_, previousVariationKeys_, previousVariationKey_);
     executed_ = false;
 }
 
@@ -2550,6 +2564,15 @@ std::optional<EditForm> SetRackPropertiesByPathCommand::editForm() const {
     if (patch_.crossovers)
         set("crossovers", ProjectSerializer::serializeCrossovers(*patch_.crossovers),
             ProjectSerializer::serializeCrossovers(previousCrossovers_));
+    if (patch_.variationOrder)
+        set("variationOrder", variationOrderName(*patch_.variationOrder),
+            variationOrderName(previousVariationOrder_));
+    if (patch_.cutRepeats)
+        set("cutRepeats", *patch_.cutRepeats, previousCutRepeats_);
+    if (patch_.variationKeys)
+        set("variationKeys", *patch_.variationKeys, previousVariationKeys_);
+    if (patch_.variationKey)
+        set("variationKey", *patch_.variationKey, previousVariationKey_);
     return setterForm("racks.setState", forwardParams, inverseParams);
 }
 
@@ -2605,6 +2628,13 @@ void SetChainPropertiesByPathCommand::execute() {
         tracks.setChainZones(chainPath_, *patch_.zones);
     if (patch_.noteDelay)
         tracks.setChainNoteDelay(chainPath_, *patch_.noteDelay);
+    if (patch_.variation)
+        tracks.setChainVariation(chainPath_, *patch_.variation);
+    // Recorded as the number the old switch became (#3915).
+    if (patch_.zones && patch_.zones->roundRobin) {
+        patch_.zones->roundRobin = false;
+        patch_.variation = tracks.getChainByPath(chainPath_)->variation;
+    }
     executed_ = true;
 }
 
@@ -2621,6 +2651,7 @@ void SetChainPropertiesByPathCommand::undo() {
     tracks.setChainPan(chainPath_, previous_.pan);
     tracks.setChainZones(chainPath_, previous_.zones);
     tracks.setChainNoteDelay(chainPath_, previous_.noteDelay);
+    tracks.setChainVariation(chainPath_, previous_.variation);
     executed_ = false;
 }
 
@@ -2657,6 +2688,8 @@ std::optional<EditForm> SetChainPropertiesByPathCommand::editForm() const {
         set("zones", zonesParam(*patch_.zones), zonesParam(previous_.zones));
     if (patch_.noteDelay)
         set("noteDelay", noteDelayParam(*patch_.noteDelay), noteDelayParam(previous_.noteDelay));
+    if (patch_.variation)
+        set("variation", *patch_.variation, previous_.variation);
     return setterForm("chains.update", forwardParams, inverseParams);
 }
 

@@ -8,6 +8,7 @@ target_sources(magda_daw_app PRIVATE
     ChainSelectorControl.cpp
     LinkableValueLabel.cpp
     RackComponent.cpp
+    RackVariationRows.cpp
     MultibandControls.cpp
     ChainPanel.cpp
     DeviceSlotComponent.cpp
@@ -141,6 +142,7 @@ target_sources(magda_daw_app PRIVATE
     ChainSelectorControl.hpp
     LinkableValueLabel.hpp
     RackComponent.hpp
+    RackVariationRows.hpp
     MultibandControls.hpp
     ChainPanel.hpp
     DeviceSlotComponent.hpp

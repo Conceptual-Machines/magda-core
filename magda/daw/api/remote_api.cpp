@@ -834,7 +834,9 @@ const juce::var& chainZonesSchema() {
         auto schema = parseSchema(kZoneSchema);
         juce::Array<juce::var> required;
         for (const auto& property : schema["properties"].getDynamicObject()->getProperties())
-            required.add(property.name.toString());
+            // Taken as input only: a chain answers with its variation (#3915).
+            if (property.name != juce::Identifier("roundRobin"))
+                required.add(property.name.toString());
         schema.getDynamicObject()->setProperty("required", required);
         return schema;
     }();
@@ -889,11 +891,12 @@ const juce::var& chainSchema() {
             "pan":{"type":"number","minimum":-1,"maximum":1},
             "zones":{},
             "noteDelay":{},
+            "variation":{"type":"integer","minimum":0,"maximum":128},
             "deviceIds":{"type":"array","items":{"type":"integer","minimum":0}},
             "nestedRackIds":{"type":"array","items":{"type":"integer","minimum":0}}
         },
         "required":["id","rackId","nodePath","name","outputIndex","muted","solo","bypassed","volumeDb",
-                    "pan","zones","noteDelay","deviceIds","nestedRackIds"],
+                    "pan","zones","noteDelay","variation","deviceIds","nestedRackIds"],
         "additionalProperties":false
     })json");
         schema["properties"].getDynamicObject()->setProperty("nodePath", devicePathSchema());
@@ -919,10 +922,15 @@ const juce::var& rackSchema() {
             "volumeDb":{"type":"number"},
             "pan":{"type":"number","minimum":-1,"maximum":1},
             "chainSelector":{"type":"number","minimum":0,"maximum":127},
+            "variationOrder":{"type":"string","enum":["forward","backward","random"]},
+            "cutRepeats":{"type":"boolean"},
+            "variationKeys":{"type":"boolean"},
+            "variationKey":{"type":"integer","minimum":0,"maximum":127},
             "chainIds":{"type":"array","items":{"type":"integer","minimum":0}}
         },
         "required":["id","trackId","parentRackId","parentChainId","nodePath","name","bypassed",
-                    "volumeDb","pan","chainSelector","chainIds"],
+                    "volumeDb","pan","chainSelector","variationOrder","cutRepeats",
+                    "variationKeys","variationKey","chainIds"],
         "additionalProperties":false
     })json");
         schema["properties"].getDynamicObject()->setProperty("nodePath", devicePathSchema());
@@ -2209,6 +2217,7 @@ juce::var toJson(const ChainDto& dto) {
     object->setProperty("pan", dto.pan);
     object->setProperty("zones", toJson(dto.zones));
     object->setProperty("noteDelay", toJson(dto.noteDelay));
+    object->setProperty("variation", dto.variation);
     object->setProperty("deviceIds", integerArray(dto.deviceIds));
     object->setProperty("nestedRackIds", integerArray(dto.nestedRackIds));
     return object;
@@ -2226,6 +2235,10 @@ juce::var toJson(const RackDto& dto) {
     object->setProperty("volumeDb", dto.volumeDb);
     object->setProperty("pan", dto.pan);
     object->setProperty("chainSelector", dto.chainSelector);
+    object->setProperty("variationOrder", dto.variationOrder);
+    object->setProperty("cutRepeats", dto.cutRepeats);
+    object->setProperty("variationKeys", dto.variationKeys);
+    object->setProperty("variationKey", dto.variationKey);
     object->setProperty("chainIds", integerArray(dto.chainIds));
     return object;
 }
@@ -2793,6 +2806,7 @@ std::optional<ChainDto> chainFromJson(const juce::var& json, Error& error) {
     dto.pan = static_cast<double>(json["pan"]);
     dto.zones = zonesFromJson(json["zones"]);
     dto.noteDelay = noteDelayFromJson(json["noteDelay"]);
+    dto.variation = readInt(json, "variation");
     dto.deviceIds = readIntegerArray<DeviceId>(json["deviceIds"]);
     dto.nestedRackIds = readIntegerArray<RackId>(json["nestedRackIds"]);
     return dto;
@@ -2812,6 +2826,10 @@ std::optional<RackDto> rackFromJson(const juce::var& json, Error& error) {
     dto.volumeDb = static_cast<double>(json["volumeDb"]);
     dto.pan = static_cast<double>(json["pan"]);
     dto.chainSelector = static_cast<double>(json["chainSelector"]);
+    dto.variationOrder = json["variationOrder"].toString();
+    dto.cutRepeats = static_cast<bool>(json["cutRepeats"]);
+    dto.variationKeys = static_cast<bool>(json["variationKeys"]);
+    dto.variationKey = readInt(json, "variationKey");
     dto.chainIds = readIntegerArray<ChainId>(json["chainIds"]);
     return dto;
 }
@@ -4664,7 +4682,11 @@ OperationRegistry::OperationRegistry() {
                 "rackPath":{},
                 "bypassed":{"type":"boolean"},
                 "volumeDb":{"type":"number"},
-                "chainSelector":{"type":"number","minimum":0,"maximum":127}
+                "chainSelector":{"type":"number","minimum":0,"maximum":127},
+                "variationOrder":{"type":"string","enum":["forward","backward","random"]},
+                "cutRepeats":{"type":"boolean"},
+                "variationKeys":{"type":"boolean"},
+                "variationKey":{"type":"integer","minimum":0,"maximum":127}
             },
             "required":["rackPath"],
             "additionalProperties":false
@@ -4703,7 +4725,8 @@ OperationRegistry::OperationRegistry() {
                 "volumeDb":{"type":"number"},
                 "pan":{"type":"number","minimum":-1,"maximum":1},
                 "zones":{},
-                "noteDelay":{}
+                "noteDelay":{},
+                "variation":{"type":"integer","minimum":0,"maximum":128}
             },
             "required":["chainPath"],
             "additionalProperties":false

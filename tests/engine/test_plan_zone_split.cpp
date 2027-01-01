@@ -205,20 +205,6 @@ TEST_CASE("A velocity crossfade scales the note-on into a chain",
     CHECK(velocities[1] == 40);
 }
 
-TEST_CASE("Round-robin chains take turns while a plain chain plays every hit",
-          "[engine][exec][zonesplit][3007]") {
-    ChainZones turn;
-    turn.roundRobin = true;
-    SplitHarness harness({ChainZones{}, turn, turn});
-    harness.render({on(36, 100)});
-    harness.render({on(36, 100)});
-    harness.render({on(36, 100)});
-
-    CHECK(harness.chains[0]->noteOnVelocities().size() == 3);
-    CHECK(harness.chains[1]->noteOnVelocities().size() == 2);
-    CHECK(harness.chains[2]->noteOnVelocities().size() == 1);
-}
-
 TEST_CASE("A key zone gates by note", "[engine][exec][zonesplit][3007]") {
     ChainZones low;
     low.keyHigh = 59;

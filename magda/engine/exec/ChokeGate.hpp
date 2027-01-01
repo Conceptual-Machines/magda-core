@@ -15,15 +15,16 @@ namespace magda::engine {
  * pad out over kFadeSeconds, and it stays silent until a note of its own.
  *
  * Its voices keep running behind the silence. The pad's next note retriggers them the way any
- * repeated note does, so nothing choked comes back.
+ * repeated note does, so nothing choked comes back. A rack's
+ * variations are cut by the same gate, with the chains' numbers for notes (#3915).
  */
 class ChokeGate {
   public:
     static constexpr double kFadeSeconds = 0.005;
 
-    void prepare(double sampleRate);
-    bool hasConfiguration(double sampleRate) const {
-        return sampleRate_ == sampleRate;
+    void prepare(double sampleRate, double fadeSeconds = kFadeSeconds);
+    bool hasConfiguration(double sampleRate, double fadeSeconds = kFadeSeconds) const {
+        return sampleRate_ == sampleRate && fadeSeconds_ == fadeSeconds;
     }
 
     /**
@@ -46,6 +47,7 @@ class ChokeGate {
     void applyUntil(juce::dsp::AudioBlock<float> audio, int from, int to);
 
     double sampleRate_ = 0.0;
+    double fadeSeconds_ = kFadeSeconds;
     float gain_ = 1.0f;
     float step_ = 0.0f;
     int fadeLeft_ = 0;

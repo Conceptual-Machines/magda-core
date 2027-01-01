@@ -46,6 +46,9 @@ class MidiTap {
      *               timeline rather than inside a callback
      */
     virtual void write(const juce::MidiBuffer& midi, const BlockInfo& block) = 0;
+
+    /** @brief The variation a rack's keys have picked (#3918), or 0. Audio thread. */
+    virtual void setVariation(int /*variation*/) {}
 };
 
 }  // namespace magda::engine

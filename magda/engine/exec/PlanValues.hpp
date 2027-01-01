@@ -90,6 +90,11 @@ struct OpValue {
     float keyHighPassHz = 0.0f;
     float keyLowPassHz = 0.0f;
 
+    /// A split with variations (#3915): the chains that take turns, by bit in port order, and the
+    /// rack's chain selector, negative where the chains' selector zones are not to be read.
+    std::uint64_t playableChains = ~std::uint64_t{0};
+    float chainSelector = -1.0f;
+
     /// A NoteDelay's delay: milliseconds, or beats when synced. Negative keeps the delay the
     /// line last ran at, which is what a table that does not apply should do.
     float noteDelay = -1.0f;

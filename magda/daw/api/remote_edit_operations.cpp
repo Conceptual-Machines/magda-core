@@ -204,7 +204,11 @@ constexpr const char* kRacksSetStateInputSchema = R"json({
         "rackPath":{"type":"object"},"bypassed":{"type":"boolean"},
         "deltaSolo":{"type":"boolean"},"volumeDb":{"type":"number"},
         "chainSelector":{"type":"number","minimum":0,"maximum":127},
-        "crossovers":{"type":"array","maxItems":7,"items":{"type":"object"}}
+        "crossovers":{"type":"array","maxItems":7,"items":{"type":"object"}},
+        "variationOrder":{"type":"string","enum":["forward","backward","random"]},
+        "cutRepeats":{"type":"boolean"},
+        "variationKeys":{"type":"boolean"},
+        "variationKey":{"type":"integer","minimum":0,"maximum":127}
     },
     "required":["rackPath"],"additionalProperties":false
 })json";
@@ -637,6 +641,14 @@ HandlerResult racksSetState(MagdaApi& api, const juce::var& input, const Request
     if (input.hasProperty("crossovers") &&
         !ProjectSerializer::deserializeCrossovers(input["crossovers"], patch.crossovers.emplace()))
         return fail(ErrorCode::ValidationFailed, ProjectSerializer::getLastError());
+    if (input.hasProperty("variationOrder"))
+        patch.variationOrder = variationOrderFromName(input["variationOrder"].toString());
+    if (input.hasProperty("cutRepeats"))
+        patch.cutRepeats = static_cast<bool>(input["cutRepeats"]);
+    if (input.hasProperty("variationKeys"))
+        patch.variationKeys = static_cast<bool>(input["variationKeys"]);
+    if (input.hasProperty("variationKey"))
+        patch.variationKey = static_cast<int>(input["variationKey"]);
     api.undo().executeCommand(
         std::make_unique<SetRackPropertiesByPathCommand>(*path, std::move(patch)));
     return accepted();

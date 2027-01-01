@@ -3356,6 +3356,41 @@ void TrackManager::setRackChainSelector(const ChainNodePath& rackPath, float val
     notifyTrackPropertyChanged(rackPath.trackId);
 }
 
+void TrackManager::setRackVariationOrder(const ChainNodePath& rackPath, VariationOrder order) {
+    auto* rack = getRackByPath(rackPath);
+    if (rack == nullptr || rack->variationOrder == order)
+        return;
+    rack->variationOrder = order;
+    notifyTrackDevicesChanged(rackPath.trackId);
+}
+
+void TrackManager::setRackCutRepeats(const ChainNodePath& rackPath, bool cutRepeats) {
+    auto* rack = getRackByPath(rackPath);
+    if (rack == nullptr || rack->cutRepeats == cutRepeats)
+        return;
+    rack->cutRepeats = cutRepeats;
+    notifyTrackDevicesChanged(rackPath.trackId);
+}
+
+void TrackManager::setRackVariationKeys(const ChainNodePath& rackPath, bool on, int firstKey) {
+    auto* rack = getRackByPath(rackPath);
+    const int clamped = juce::jlimit(0, 127, firstKey);
+    if (rack == nullptr || (rack->variationKeys == on && rack->variationKey == clamped))
+        return;
+    rack->variationKeys = on;
+    rack->variationKey = clamped;
+    notifyTrackDevicesChanged(rackPath.trackId);
+}
+
+void TrackManager::setChainVariation(const ChainNodePath& chainPath, int variation) {
+    auto* chain = getChainByPath(chainPath);
+    const int clamped = juce::jlimit(0, ChainInfo::kMaxVariation, variation);
+    if (chain == nullptr || chain->variation == clamped)
+        return;
+    chain->variation = clamped;
+    notifyTrackDevicesChanged(chainPath.trackId);
+}
+
 // Zones are compiled into the plan's split, so a change recompiles rather than republishes.
 void TrackManager::setChainZones(const ChainNodePath& chainPath, const ChainZones& zones) {
     auto* chain = getChainByPath(chainPath);
@@ -3363,6 +3398,8 @@ void TrackManager::setChainZones(const ChainNodePath& chainPath, const ChainZone
     if (chain == nullptr || chain->zones == clamped)
         return;
     chain->zones = clamped;
+    if (auto* rack = getRackByPath(chainPath.parent()); rack != nullptr)
+        numberRoundRobin(*rack);
     notifyTrackDevicesChanged(chainPath.trackId);
 }
 
