@@ -532,6 +532,7 @@ set(TEST_SOURCES
     core/test_device_info_predicates.cpp
     core/test_track_availability.cpp
     core/test_chain_note_delay_edit.cpp
+    core/test_variation_picker.cpp
     core/test_id_ranges.cpp
     core/test_insert_cc_knobs.cpp
     core/test_four_osc_translation.cpp
