@@ -685,6 +685,8 @@ void MixerView::ChannelStrip::setupControls() {
         }
     };
     volumeSlider->onDragEnd = [this]() { multiTrackBaseVolumes_.clear(); };
+    // The fader covers the meter, so a click that drags nothing is a click on the meter.
+    volumeSlider->onClicked = [this]() { resetPeak(); };
     // Suppress the inner dB text — the readout is shown above the fader by
     // peakLabel, and the slider itself only paints the thumb on top of the
     // LevelMeter that shares its bounds.
@@ -1806,37 +1808,22 @@ void MixerView::ChannelStrip::resized() {
     }
 }
 
-void MixerView::ChannelStrip::setMeterLevel(float level) {
-    setMeterLevels(level, level);
-}
+void MixerView::ChannelStrip::setMeterLevels(const MeterData& levels) {
+    meterLevel = std::max(levels.peakL, levels.peakR);
+    if (levelMeter)
+        levelMeter->setLevels(levels);
 
-void MixerView::ChannelStrip::setMeterLevels(float leftLevel, float rightLevel) {
-    meterLevel = std::max(leftLevel, rightLevel);
-    if (levelMeter) {
-        levelMeter->setLevels(leftLevel, rightLevel);
-    }
-
-    // Update peak value
-    float maxLevel = std::max(leftLevel, rightLevel);
-    if (maxLevel > peakValue_) {
-        peakValue_ = maxLevel;
-        if (peakLabel) {
-            float db = gainToDb(peakValue_);
-            if (std::abs(db) < 0.05f)
-                db = 0.0f;
-            juce::String peakText;
-            if (db <= MIN_DB) {
-                peakText = "-inf";
-            } else {
-                peakText = juce::String(db, 1);
-            }
-            peakLabel->setText(peakText, juce::dontSendNotification);
-        }
+    if (meterLevel > peakValue_) {
+        peakValue_ = meterLevel;
+        if (peakLabel)
+            peakLabel->setText(level_meter_scale::peakText(peakValue_), juce::dontSendNotification);
     }
 }
 
 void MixerView::ChannelStrip::resetPeak() {
     peakValue_ = 0.0f;
+    if (levelMeter)
+        levelMeter->resetPeak();
     if (peakLabel)
         peakLabel->setText("-inf", juce::dontSendNotification);
 }
@@ -3132,7 +3119,7 @@ void MixerView::timerCallback() {
         int trackId = strip->getTrackId();
         MeterData data;
         if (drainPeak(meteringBuffer, trackId, data)) {
-            strip->setMeterLevels(data.peakL, data.peakR);
+            strip->setMeterLevels(data);
         }
     }
 
@@ -3141,16 +3128,13 @@ void MixerView::timerCallback() {
         int trackId = strip->getTrackId();
         MeterData data;
         if (drainPeak(meteringBuffer, trackId, data)) {
-            strip->setMeterLevels(data.peakL, data.peakR);
+            strip->setMeterLevels(data);
         }
     }
 
     // Update master strip meters
-    if (masterStrip) {
-        float masterPeakL = meters.getMasterPeakL();
-        float masterPeakR = meters.getMasterPeakR();
-        masterStrip->setPeakLevels(masterPeakL, masterPeakR);
-    }
+    if (MasterLevels master; masterStrip && meters.master.read(masterCursor_, master))
+        masterStrip->setPeakLevels(master);
 }
 
 void MixerView::visibilityChanged() {

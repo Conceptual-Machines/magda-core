@@ -311,7 +311,7 @@ void MasterChannelStrip::setupControls() {
     peakValueLabel->setColour(juce::Label::textColourId,
                               ActiveTheme::getColour(ActiveTheme::TEXT_PRIMARY));
     peakValueLabel->setFont(FontManager::getInstance().getMonoFont(10.0f));
-    peakValueLabel->setTooltip("Click to reset peak");
+    peakValueLabel->setTooltip("True peak. Click to reset");
     peakValueLabel->onClick = [this]() { resetPeak(); };
     addAndMakeVisible(*peakValueLabel);
 
@@ -699,7 +699,7 @@ void MasterChannelStrip::resized() {
 
         // Value label above meter
         auto labelArea = bounds.removeFromTop(12);
-        peakValueLabel->setBounds(labelArea.removeFromRight(40));
+        peakValueLabel->setBounds(labelArea.removeFromRight(60));
 
         // Single meter on right
         peakMeter->setBounds(bounds.removeFromRight(6));
@@ -735,34 +735,28 @@ void MasterChannelStrip::updateFromMasterState() {
     }
 }
 
-void MasterChannelStrip::setPeakLevels(float leftPeak, float rightPeak) {
-    if (peakMeter) {
-        peakMeter->setLevels(leftPeak, rightPeak);
-    }
+void MasterChannelStrip::setPeakLevels(const MasterLevels& reading) {
+    if (peakMeter)
+        peakMeter->setLevels(reading.levels);
 
-    // Update peak value display (show max of both channels)
-    float maxPeak = std::max(leftPeak, rightPeak);
-    if (maxPeak > peakValue_) {
-        peakValue_ = maxPeak;
-        if (peakValueLabel) {
-            float db = gainToDb(peakValue_);
-            if (std::abs(db) < 0.05f)
-                db = 0.0f;
-            juce::String peakText;
-            if (db <= MIN_DB) {
-                peakText = "-inf";
-            } else {
-                peakText = juce::String(db, 1);
-            }
-            peakValueLabel->setText(peakText, juce::dontSendNotification);
-        }
+    if (reading.truePeak > truePeak_) {
+        truePeak_ = reading.truePeak;
+        updatePeakReadout();
     }
 }
 
 void MasterChannelStrip::resetPeak() {
-    peakValue_ = 0.0f;
-    if (peakValueLabel)
-        peakValueLabel->setText("-inf", juce::dontSendNotification);
+    truePeak_ = 0.0f;
+    if (peakMeter)
+        peakMeter->resetPeak();
+    updatePeakReadout();
+}
+
+void MasterChannelStrip::updatePeakReadout() {
+    if (peakValueLabel == nullptr)
+        return;
+    const auto text = level_meter_scale::peakText(truePeak_);
+    peakValueLabel->setText(truePeak_ > 0.0f ? text + " dBTP" : text, juce::dontSendNotification);
 }
 
 }  // namespace magda

@@ -306,10 +306,14 @@ class EngineHostAudioInputTest final : public juce::UnitTest {
         tracks.setTrackInputMonitor(track, magda::InputMonitorMode::In);
 
         std::map<magda::TrackId, float> meters;
+        std::map<magda::TrackId, float> truePeaks;
+        std::map<magda::TrackId, float> rms;
         Host host;
         host.setHardwareInputProvider([] { return loopbackCatalog(); });
-        host.meterInto([&meters](magda::TrackId id, float left, float right) {
-            meters[id] = std::max({meters[id], left, right});
+        host.meterInto([&](magda::TrackId id, const magda::engine::LevelTap::Levels& levels) {
+            meters[id] = std::max(meters[id], levels.loudest());
+            truePeaks[id] = std::max({truePeaks[id], levels.truePeak[0], levels.truePeak[1]});
+            rms[id] = std::max({rms[id], levels.rms[0], levels.rms[1]});
         });
         host.start(devices);
         settle(host);
@@ -319,6 +323,11 @@ class EngineHostAudioInputTest final : public juce::UnitTest {
         expectWithinAbsoluteError(stereo.right / stereo.left, levelOf(3) / levelOf(2), 0.001f,
                                   "each side reads its own channel");
         expect(meterAfter(meters, track, *devices.device) > 0.001f, "the track meters its input");
+        expect(rms[track] > 0.001f && rms[track] <= meters[track] * 1.001f, "and its RMS");
+        expect(truePeaks[magda::MASTER_TRACK_ID] >= meters[magda::MASTER_TRACK_ID] &&
+                   truePeaks[magda::MASTER_TRACK_ID] > 0.001f,
+               "the master reads true peak");
+        expectEquals(truePeaks[track], 0.0f, "a track does not pay for it");
 
         tracks.setTrackAudioInput(track, "Loopback 2");
         settle(host);
@@ -346,8 +355,8 @@ class EngineHostAudioInputTest final : public juce::UnitTest {
         std::map<magda::TrackId, float> meters;
         Host host;
         host.setHardwareInputProvider([] { return loopbackCatalog(); });
-        host.meterInto([&meters](magda::TrackId id, float left, float right) {
-            meters[id] = std::max({meters[id], left, right});
+        host.meterInto([&meters](magda::TrackId id, const magda::engine::LevelTap::Levels& levels) {
+            meters[id] = std::max(meters[id], levels.loudest());
         });
         host.start(devices);
         settle(host);

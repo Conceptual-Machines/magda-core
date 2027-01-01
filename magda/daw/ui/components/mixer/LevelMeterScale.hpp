@@ -3,6 +3,10 @@
 
 #pragma once
 
+#include <juce_core/juce_core.h>
+
+#include <cmath>
+
 #include "magda/sdk/meter/MeterModel.hpp"
 
 /// MAGDA's meter scale, the SDK default (docs/meter.md in magda-sdk).
@@ -24,6 +28,14 @@ inline float dbToMeterPos(float db) {
 
 inline float meterPosToDb(float pos) {
     return scale.positionToDb(pos);
+}
+
+/// A held peak for a readout: one decimal, or -inf.
+inline juce::String peakText(float gain) {
+    const auto db = gainToDb(gain);
+    if (db <= minDb)
+        return "-inf";
+    return {std::abs(db) < 0.05f ? 0.0f : db, 1};
 }
 
 inline double dbFillProportion(double db) {

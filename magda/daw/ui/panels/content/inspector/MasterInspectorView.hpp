@@ -93,6 +93,9 @@ class MasterInspectorView : public juce::Component, private juce::Timer {
     juce::Label volumeCaption_;
     std::unique_ptr<magda::DraggableValueLabel> volume_;
     magda::LevelMeter meter_;
+    float truePeak_ = 0.0f;  // held until reset or the next take
+    std::uint32_t take_ = magda::LevelMeter::currentTake();
+    std::uint64_t masterCursor_ = 0;
     juce::Label peakLabel_;
 
     CollapsibleSectionHeader routingHeader_{"Routing", "master.routing"};

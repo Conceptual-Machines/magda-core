@@ -28,6 +28,7 @@
 #include "../../audio/DeviceParameterDisplayTextProvider.hpp"
 #include "../../audio/DeviceParameterList.hpp"
 #include "../../audio/MidiBridge.hpp"
+#include "../../audio/TrackMeters.hpp"
 #include "../../audio/io/CallbackLoad.hpp"
 #include "../../audio/io/XrunLog.hpp"
 #include "../../audio/midi/RecordingPreview.hpp"
@@ -619,7 +620,7 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
         if (outputMeter_ != nullptr) {
             auto* tap = session_->meterTap(engine::outputMeterKey());
             const auto levels = tap != nullptr ? tap->read() : engine::LevelTap::Levels{};
-            outputMeter_(tap != nullptr, levels.peak[0], levels.peak[1]);
+            outputMeter_(tap != nullptr, levels);
         }
     }
 
@@ -637,9 +638,12 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
         // the loudest input since.
         if (inputTap != nullptr) {
             const auto input = inputTap->read();
-            if (monitorsInput)
-                for (std::size_t channel = 0; channel < levels.peak.size(); ++channel)
+            if (monitorsInput) {
+                for (std::size_t channel = 0; channel < levels.peak.size(); ++channel) {
                     levels.peak[channel] = std::max(levels.peak[channel], input.peak[channel]);
+                    levels.rms[channel] = std::max(levels.rms[channel], input.rms[channel]);
+                }
+            }
         }
 
         // A meter reading nothing and a meter nothing reads look identical from
@@ -648,7 +652,7 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
             EngineTrace::print("meter: track " + juce::String(trackId) + " peak " +
                                juce::String(levels.loudest(), 4));
 
-        meters_(trackId, levels.peak[0], levels.peak[1]);
+        meters_(trackId, levels);
     }
 
     /// What every device slot's tap has held since the last tick (#2570).
@@ -671,8 +675,7 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
                 return;
 
             const auto levels = tap.read();
-            deviceMeters_->setDevicePeak(slot->second,
-                                         {.peakL = levels.peak[0], .peakR = levels.peak[1]});
+            deviceMeters_->setDevicePeak(slot->second, meterDataOf(levels));
         });
     }
 
@@ -691,7 +694,7 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
                 return;
 
             const auto levels = tap.read();
-            deviceMeters_->setRackPeak(rackId, {.peakL = levels.peak[0], .peakR = levels.peak[1]});
+            deviceMeters_->setRackPeak(rackId, meterDataOf(levels));
         });
     }
 

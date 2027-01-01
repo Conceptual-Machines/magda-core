@@ -293,15 +293,21 @@ std::unique_ptr<engine::EngineDevice> EngineRuntimeFactory::handOver(
     return std::make_unique<TracingDevice>(std::move(device), *trace_);
 }
 
-/// A track's output level, its live input's (#2553), a device slot's (#2570)
-/// and a rack's (#2649).
+/// A track's output level, its live input's (#2553), a device slot's (#2570),
+/// a rack's (#2649) and the output select's (#3081). True peak on what leaves the
+/// app only, the master and the output, since it costs an oversampler (#3906).
 std::unique_ptr<engine::LevelTap> EngineRuntimeFactory::createMeter(const engine::OpKey& key) {
     switch (key.role) {
         case engine::OpRole::TrackMeter:
         case engine::OpRole::LiveInputMeter:
         case engine::OpRole::DeviceMeter:
         case engine::OpRole::RackMeter:
-            return std::make_unique<engine::LevelTap>();
+        case engine::OpRole::OutputMeter: {
+            auto tap = std::make_unique<engine::LevelTap>();
+            if (key == engine::trackMeterKey(MASTER_TRACK_ID) || key == engine::outputMeterKey())
+                tap->measureTruePeak();
+            return tap;
+        }
         default:
             return nullptr;
     }

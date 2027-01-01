@@ -21,6 +21,7 @@
 #include "../state/ModeContent.hpp"
 #include "../state/TimelineController.hpp"
 #include "ExpandedFaceplateHost.hpp"
+#include "audio/TrackMeters.hpp"
 #include "audio/io/HardwareChannels.hpp"
 #include "core/AutomationManager.hpp"
 #include "core/GestureRouter.hpp"
@@ -157,6 +158,8 @@ class MainView : public juce::Component,
     void mouseDoubleClick(const juce::MouseEvent& event) override;
 
   private:
+    std::uint64_t masterCursor_ = 0;  // into TrackMeters::master
+
     // Timeline state management (single source of truth)
     // IMPORTANT: Must be declared before all components that register as listeners,
     // so it is destroyed AFTER them (C++ reverse destruction order).
@@ -524,7 +527,7 @@ class MainView::MasterHeaderPanel : public juce::Component,
     }
 
     // Meter level updates (for audio engine integration)
-    void setPeakLevels(float leftPeak, float rightPeak);
+    void setPeakLevels(const MeterData& levels);
     /** @brief Compact shows the peak meter alone. */
     void setCompact(bool compact);
 

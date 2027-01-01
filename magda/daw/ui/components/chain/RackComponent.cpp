@@ -414,7 +414,7 @@ void RackComponent::timerCallback() {
     // The engine's own meters (#2570).
     magda::DeviceMeters::Levels levels;
     if (audioEngine->deviceMeters().rackPeak(rackId_, levels))
-        levelMeter_.setLevels(levels.peakL, levels.peakR);
+        levelMeter_.setLevels(levels);
 }
 
 void RackComponent::syncExtensionViews() {

@@ -13,6 +13,7 @@
 #include "LevelMeterClock.hpp"
 #include "LevelMeterScale.hpp"
 #include "core/StringTable.hpp"
+#include "magda/sdk/meter/MeterPainter.hpp"
 
 namespace magda {
 
@@ -96,9 +97,10 @@ void InputLevelBars::paint(juce::Graphics& g, juce::Rectangle<int> area, int bar
         g.fillRect(bar);
 
         const auto db = level_meter_scale::gainToDb(level);
-        g.setColour(ActiveTheme::getColour(db >= 0.0f     ? ActiveTheme::LEVEL_METER_RED
-                                           : db >= -12.0f ? ActiveTheme::LEVEL_METER_YELLOW
-                                                          : ActiveTheme::LEVEL_METER_GREEN));
+        g.setColour(ActiveTheme::getColour(db >= sdk::kMeterOverDb ? ActiveTheme::LEVEL_METER_RED
+                                           : db >= sdk::kMeterWarningDb
+                                               ? ActiveTheme::LEVEL_METER_YELLOW
+                                               : ActiveTheme::LEVEL_METER_GREEN));
         g.fillRect(bar.withWidth(bar.getWidth() * level_meter_scale::dbToMeterPos(db)));
     }
 }
