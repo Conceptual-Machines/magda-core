@@ -462,10 +462,13 @@ void addSfzRegion(Builder& builder, const juce::File& sfz, const Opcodes& contro
     if (const auto end = number("loop_end") ? number("loop_end") : number("loopend"))
         region.loopEnd = static_cast<juce::int64>(*end) + 1;
 
-    zones.roundRobin = number("seq_length").value_or(1.0) > 1.0;
+    if (number("seq_length").value_or(1.0) > 1.0) {
+        region.turn = std::max(1, static_cast<int>(number("seq_position").value_or(1.0)));
+        builder.ordered = true;
+    }
     if (number("lorand").value_or(0.0) > 0.0 || number("hirand").value_or(1.0) < 1.0) {
-        zones.roundRobin = true;
-        builder.drop("random round robin (plays in turn)");
+        region.random = number("lorand").value_or(0.0);
+        builder.random = true;
     }
 
     const auto param = [&builder, &number](const char* name, int index, double scale = 1.0) {
@@ -641,9 +644,12 @@ void addDecentSample(Builder& builder, const juce::File& folder,
         region.loopEnd = static_cast<juce::int64>(*end);
 
     const auto sequence = get("seqMode").value_or("always");
-    zones.roundRobin = sequence != "always";
-    if (sequence == "random" || sequence == "true_random")
-        builder.drop("random round robin (plays in turn)");
+    if (sequence != "always") {
+        region.turn = static_cast<int>(number("seqPosition").value_or(0.0));
+        zones.roundRobin = region.turn <= 0;
+        const bool random = sequence == "random" || sequence == "true_random";
+        (random ? builder.random : builder.ordered) = true;
+    }
 
     const auto param = [&builder, &number](const char* name, int index) {
         if (const auto value = number(name))

@@ -861,6 +861,9 @@ void DeviceCustomUIManager::updateSamplerUI(const magda::DeviceInfo& device) {
                                                     i)]
                     .currentValue;
         samplerUI_->updateFilter(filter);
+        samplerUI_->updateVariations(
+            device.parameters[daw::audio::MagdaSamplerPlugin::kVariationOrder].currentValue,
+            device.parameters[daw::audio::MagdaSamplerPlugin::kVariationCut].currentValue);
     }
 }
 
@@ -977,6 +980,7 @@ void pushSamplerParameters(SamplerUI& ui, const daw::audio::MagdaSamplerPlugin& 
     for (int i = 0; i < SamplerUI::kFilterSlotCount; ++i)
         filter[static_cast<size_t>(i)] = slot(Sampler::kFilterType + i);
     ui.updateFilter(filter);
+    ui.updateVariations(slot(Sampler::kVariationOrder), slot(Sampler::kVariationCut));
 }
 
 }  // namespace

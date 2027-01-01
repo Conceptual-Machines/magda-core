@@ -10,6 +10,7 @@
 #include <map>
 #include <optional>
 
+#include "core/VariationPicker.hpp"
 #include "plugins/MagdaSamplerPlugin.hpp"
 #include "sampling/SamplerImport.hpp"
 
@@ -45,6 +46,10 @@ struct Region {
     std::optional<juce::int64> loopStart, loopEnd;
     /// The file's names for the choke groups the region silences and is silenced by (#3534).
     juce::StringArray chokeGroups, chokedBy;
+    /// Its place in a round robin the file numbers, from 1, and the start of its range of random
+    /// numbers (#3916). Regions alike in both play together.
+    int turn = 0;
+    std::optional<double> random;
     /// The file's name for the articulation the region belongs to (#3892).
     juce::String articulation;
 };
@@ -105,12 +110,14 @@ class Builder {
         out.zones.push_back(std::move(zone));
         labels_.push_back(region.articulation);
         chokes_.push_back({region.chokeGroups, region.chokedBy});
+        turns_.emplace_back(region.turn, region.random);
     }
 
     Instrument finish(const juce::String& emptyError) {
         assignChokeGroups();
         nameArticulations();
         mergeOtherParameters();
+        numberTurns();
         if (!conflicts_.isEmpty())
             out.dropped.add(conflicts_.joinIntoString(", ") + " varying by " + usedZone);
         for (const auto& last : lastDropped_)
@@ -130,6 +137,8 @@ class Builder {
     /// the file loads.
     int switchLow = -1, switchHigh = -1;
     bool playsAtLoad = true;
+    /// Whether some of the variations read take turns in order, and some at random.
+    bool ordered = false, random = false;
     /// Whose device-wide values are kept when the zones disagree, for the report.
     juce::String usedZone = "region (the first region's are used)";
 
@@ -192,6 +201,32 @@ class Builder {
         }
     }
 
+    /// The file's own numbers, or each (turn, random) pair's rank where random ranges part them.
+    void numberTurns() {
+        std::map<std::pair<int, double>, int> ranks;
+        bool ranked = false;
+        for (const auto& [turn, start] : turns_)
+            if (turn > 0 || start) {
+                ranks[{turn, start.value_or(0.0)}] = 0;
+                ranked = ranked || start.has_value();
+            }
+        int next = 0;
+        for (auto& [_, rank] : ranks)
+            rank = ++next;
+        for (size_t i = 0; i < out.zones.size(); ++i)
+            if (const auto& [turn, start] = turns_[i]; turn > 0 || start)
+                out.zones[i].variation =
+                    std::clamp(ranked ? ranks.at({turn, start.value_or(0.0)}) : turn, 1,
+                               magda::VariationPicker::kMaxVariations);
+        daw::audio::numberVariations(out.zones);
+
+        if (random && ordered)
+            drop("random variations beside round robin (all play in turn)");
+        else if (random)
+            out.parameters[Sampler::kVariationOrder] =
+                static_cast<float>(magda::VariationOrder::Random);
+    }
+
     const SampleFacts* factsFor(const juce::File& file) {
         const auto& key = file.getFullPathName();
         if (const auto it = facts_.find(key); it != facts_.end())
@@ -239,6 +274,7 @@ class Builder {
 
     juce::AudioFormatManager formats_;
     std::vector<std::pair<juce::StringArray, juce::StringArray>> chokes_;
+    std::vector<std::pair<int, std::optional<double>>> turns_;
     std::map<juce::String, std::optional<SampleFacts>> facts_;
     std::vector<juce::String> labels_;
     std::map<int, float> otherParameters_;

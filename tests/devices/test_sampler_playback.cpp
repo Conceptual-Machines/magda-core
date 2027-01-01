@@ -53,6 +53,7 @@ struct ZoneSynth {
         for (size_t i = 0; i < zones.size(); ++i)
             zones[i].index = static_cast<int>(i);
         map.zones = std::move(zones);
+        map.turns.assign(map.zones.size(), 0);
         synth.setCurrentPlaybackSampleRate(rate);
         synth.addSound(new SamplerSound());
         for (int i = 0; i < voices; ++i) {
@@ -174,11 +175,11 @@ TEST_CASE("Overlapping zones sound together, each on its own voice", "[devices][
     CHECK(synth.play(60, 1.0f, 8).getSample(0, 0) == 1.0f + 1001.0f);
 }
 
-TEST_CASE("Round-robin zones take turns, as a rack's chains do", "[devices][sampler][3098]") {
+TEST_CASE("Zones with variations take turns, one note each", "[devices][sampler][3098]") {
     auto first = rampZone(1024, 44100.0, 0.0f);
-    first.settings.zones.roundRobin = true;
+    first.settings.variation = 1;
     auto second = rampZone(1024, 44100.0, 1000.0f);
-    second.settings.zones.roundRobin = true;
+    second.settings.variation = 2;
     ZoneSynth synth({first, second}, 44100.0, 4);
     // Each hit has ended before the next.
     for (int i = 0; i < 4; ++i)

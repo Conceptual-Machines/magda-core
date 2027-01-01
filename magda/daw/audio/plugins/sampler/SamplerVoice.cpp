@@ -21,6 +21,7 @@ SamplerPlayback::SamplerPlayback() {
 void SamplerPlayback::publish(SamplerZoneMap map) {
     map.generation = nextGeneration_++;
     map.findSwitches();
+    map.turns.assign(map.zones.size(), 0);
     auto next = std::make_shared<const SamplerZoneMap>(std::move(map));
     latest_.store(next.get(), std::memory_order_release);
     if (current_ != nullptr)
@@ -209,10 +210,10 @@ void SamplerVoice::startNote(int midiNoteNumber, float velocity, juce::Synthesis
                       filterSettings.mode, filterSettings.poleIndex);
 }
 
-void SamplerVoice::choke() {
+void SamplerVoice::choke(double seconds) {
     if (!isVoiceActive() || chokeStep > 0.0f)
         return;
-    chokeStep = 1.0f / static_cast<float>(std::max(1.0, kChokeSeconds * getSampleRate()));
+    chokeStep = 1.0f / static_cast<float>(std::max(1.0, seconds * getSampleRate()));
 }
 
 void SamplerVoice::stopNote(float /*velocity*/, bool allowTailOff) {
@@ -382,6 +383,8 @@ void SamplerVoice::readFrames(const SampleAudio& audio, const double* positions,
 void SamplerSynth::apply(const SamplerVoiceSettings& settings) {
     voiceMode = juce::jlimit(0, 2, settings.voiceMode);
     glideSeconds = settings.glideSeconds;
+    variationOrder_ = settings.variationOrder;
+    cutRepeats_ = settings.cutRepeats;
     for (int i = 0; i < getNumVoices(); ++i)
         if (auto* voice = dynamic_cast<SamplerVoice*>(getVoice(i)))
             voice->apply(settings);
@@ -420,6 +423,10 @@ SamplerSynth::SamplerSynth() {
 }
 
 void SamplerSynth::setZoneMap(const SamplerZoneMap* map) {
+    // An edit keeps the turns taken. SamplerPlayback holds the old map until this block is done.
+    if (map != zoneMap_ && map != nullptr && zoneMap_ != nullptr)
+        std::copy_n(zoneMap_->turns.begin(), std::min(zoneMap_->turns.size(), map->turns.size()),
+                    map->turns.begin());
     zoneMap_ = map;
     if (map != nullptr && !map->isSwitch(switchKey_))
         switchKey_ = map->firstSwitch;
@@ -441,23 +448,30 @@ void SamplerSynth::pickZones(int note, float velocity) {
     if (zoneMap_ == nullptr || note < 0 || note > 127)
         return;
 
-    // As a rack routes its chains: every zone that answers plays, except that those set to
-    // round robin take one note-on each between them, faded zones at a scaled velocity.
+    // Every zone that answers plays, faded zones at a scaled velocity, except that the numbered
+    // ones play one variation between them (#3916).
     const int midiVelocity = juce::jlimit(1, 127, juce::roundToInt(velocity * 127.0f));
+    const auto& zones = zoneMap_->zones;
+    auto& turns = zoneMap_->turns;
+    const auto turnOf = [&turns](size_t i) { return i < turns.size() ? turns[i] : 0u; };
 
-    int turns = 0;
-    for (const auto& zone : zoneMap_->zones)
-        if (gainOf(zone, note, midiVelocity) > 0.0f && zone.settings.zones.roundRobin)
-            ++turns;
-    int turn = turns > 0 ? static_cast<int>(nextTurn_++ % static_cast<std::uint32_t>(turns)) : -1;
+    variations_.begin();
+    for (size_t i = 0; i < zones.size(); ++i)
+        if (const int variation = zones[i].settings.variation;
+            variation > 0 && gainOf(zones[i], note, midiVelocity) > 0.0f)
+            variations_.offer(variation, turnOf(i));
+    const int playing = variations_.pick(variationOrder_);
 
-    for (const auto& zone : zoneMap_->zones) {
-        const float gain = gainOf(zone, note, midiVelocity);
-        if (gain <= 0.0f || picked_.size() == picked_.capacity())
+    for (size_t i = 0; i < zones.size() && picked_.size() < picked_.capacity(); ++i) {
+        const int variation = zones[i].settings.variation;
+        if (variation > 0 && variation != playing)
             continue;
-        if (zone.settings.zones.roundRobin && turn-- != 0)
+        const float gain = gainOf(zones[i], note, midiVelocity);
+        if (gain <= 0.0f)
             continue;
-        picked_.push_back({&zone, velocity * gain});
+        if (variation > 0 && i < turns.size())
+            turns[i] = variations_.stamp();
+        picked_.push_back({&zones[i], velocity * gain});
     }
 }
 
@@ -482,8 +496,12 @@ void SamplerSynth::noteOn(int midiChannel, int midiNoteNumber, float velocity) {
         for (int i = 0; i < getNumVoices(); ++i) {
             auto* voice = getVoice(i);
             if (voice->getCurrentlyPlayingNote() == midiNoteNumber &&
-                voice->isPlayingChannel(midiChannel))
+                voice->isPlayingChannel(midiChannel)) {
                 stopVoice(voice, 1.0f, true);
+                if (auto* cut = dynamic_cast<SamplerVoice*>(voice);
+                    cutRepeats_ && !picked_.empty() && cut != nullptr)
+                    cut->choke(SamplerVoice::kCutSeconds);
+            }
         }
         // A zone's choke groups silence what is playing in them (#3534).
         std::uint32_t choking = 0;

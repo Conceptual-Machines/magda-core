@@ -19,7 +19,7 @@ namespace magda::daw::ui {
  * @brief A sampler zone in the faceplate's zone list (#3098), as a rack lists its chains.
  *
  * Mix shows the zone's gain and remove; Key and Velocity its range as a bar dragged at either
- * end, its fades at the shoulders, and in Velocity its round-robin switch.
+ * end, its fades at the shoulders, and in Velocity its variation number (#3916).
  */
 class SamplerZoneRow : public juce::Component, public juce::TooltipClient {
   public:
@@ -51,6 +51,8 @@ class SamplerZoneRow : public juce::Component, public juce::TooltipClient {
 
   private:
     void styleControls();
+    /// The variation number lit when the zone has one.
+    void styleVariation();
     void edit(const Zone& zone);
 
     Zone zone_;
@@ -62,7 +64,7 @@ class SamplerZoneRow : public juce::Component, public juce::TooltipClient {
 
     magda::DraggableValueLabel gainLabel_{magda::DraggableValueLabel::Format::Decibels};
     magda::SvgButton removeButton_{"Close", BinaryData::close_svg, BinaryData::close_svgSize};
-    juce::TextButton roundRobinButton_{"RR"};
+    magda::DraggableValueLabel variationLabel_{magda::DraggableValueLabel::Format::Integer};
     ZoneBar zoneBar_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SamplerZoneRow)

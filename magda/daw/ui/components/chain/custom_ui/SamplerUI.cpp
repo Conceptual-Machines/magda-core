@@ -477,6 +477,28 @@ SamplerUI::SamplerUI() {
     };
     addChildComponent(voiceModeChoice_);
 
+    // --- Variation order and cut (params 31 and 32), switches as the voice mode is ---
+    const auto setupSwitch = [this](LinkableTextSlider& slider, magda::SegmentedChoice& choice,
+                                    int param, const juce::StringArray& options) {
+        slider.setRange(0.0, options.size() - 1.0, 1.0);
+        slider.setValue(0.0, juce::dontSendNotification);
+        slider.setParamIndex(param);
+        slider.onValueChanged = [this, &choice, param](double value) {
+            choice.setSelectedIndex(juce::roundToInt(value));
+            if (onParameterChanged)
+                onParameterChanged(param, static_cast<float>(value));
+        };
+        addChildComponent(slider);
+        choice.setOptions(options);
+        choice.setSelectedIndex(0);
+        choice.onChange = [&slider](int index) {
+            slider.setValue(index, juce::sendNotificationSync);
+        };
+        addChildComponent(choice);
+    };
+    setupSwitch(orderSlider_, orderChoice_, 31, {"Forward", "Backward", "Random"});
+    setupSwitch(cutSlider_, cutChoice_, 32, {"Off", "On"});
+
     // --- The slice in frames: boxes drive the marker sliders, which stay as the link carriers.
     static constexpr const char* kFrameCaptions[] = {"START", "END", "LOOP IN", "LOOP OUT"};
     LinkableTextSlider* const markerSliders[] = {&startSlider_, &endSlider_, &loopStartSlider_,
@@ -520,6 +542,8 @@ SamplerUI::SamplerUI() {
     setupLabel(velAmountLabel_, "Velocity");
     setupLabel(glideLabel_, "Glide");
     setupLabel(voiceModeLabel_, "Voice Mode");
+    setupLabel(orderLabel_, "Variation Order");
+    setupLabel(cutLabel_, "Cut Repeats");
     setupLabel(pitchEnvAmountLabel_, "Env");
     setupLabel(filterModeLabel_, "Mode");
     setupLabel(filterPolesLabel_, "Poles");
@@ -624,6 +648,13 @@ void SamplerUI::setHelpTexts() {
         {"Poly: plays several notes at the same time",
          "Mono: plays one note at a time. Each note restarts the envelopes",
          "Legato: plays one note at a time. Notes that overlap do not restart the envelopes"});
+    orderChoice_.setHelp("Variation order: which variation the next note plays",
+                         {"Forward: plays the variations from the lowest number up",
+                          "Backward: plays the variations from the highest number down",
+                          "Random: plays any variation but the last one"});
+    cutChoice_.setHelp("Cut repeats: a repeated note stops the one before it",
+                       {"Off: the note before rings through its release",
+                        "On: the note before fades out in 3 ms. Other notes keep ringing"});
     viewChoice_.setHelp({}, {"Show the pitch and its envelope", "Show the filter and its envelope",
                              "Show the level and its envelope"});
 
@@ -641,7 +672,7 @@ juce::String SamplerUI::getTooltip() {
     if (panelTabs_[0].contains(mouse))
         return "Zones: show the samples and the keys that play them";
     if (panelTabs_[1].contains(mouse))
-        return "Voice: show the voice mode and the glide";
+        return "Voice: show the voice mode, the glide and the variation order";
     if (rootNoteLabel_.isVisible() &&
         rootNoteLabel_.getBounds().getUnion(rootChip_).contains(mouse))
         return rootNoteSlider_.getTooltip();
@@ -867,13 +898,29 @@ void SamplerUI::lookAndFeelChanged() {
                              ActiveTheme::getColour(ActiveTheme::DEVICE_VALUE_TEXT));
     filterTypeBox_.setColour(juce::ComboBox::arrowColourId,
                              ActiveTheme::getColour(ActiveTheme::DEVICE_DIM));
-    for (auto* label : {&rootNoteLabel_,        &startLabel_,          &endLabel_,
-                        &loopStartLabel_,       &loopEndLabel_,        &attackLabel_,
-                        &decayLabel_,           &sustainLabel_,        &releaseLabel_,
-                        &pitchLabel_,           &fineLabel_,           &levelLabel_,
-                        &velAmountLabel_,       &glideLabel_,          &pitchEnvAmountLabel_,
-                        &filterModeLabel_,      &filterPolesLabel_,    &filterCutoffLabel_,
-                        &filterResonanceLabel_, &filterKeyTrackLabel_, &filterVelocityLabel_,
+    for (auto* label : {&rootNoteLabel_,
+                        &startLabel_,
+                        &endLabel_,
+                        &loopStartLabel_,
+                        &loopEndLabel_,
+                        &attackLabel_,
+                        &decayLabel_,
+                        &sustainLabel_,
+                        &releaseLabel_,
+                        &pitchLabel_,
+                        &fineLabel_,
+                        &levelLabel_,
+                        &velAmountLabel_,
+                        &glideLabel_,
+                        &pitchEnvAmountLabel_,
+                        &orderLabel_,
+                        &cutLabel_,
+                        &filterModeLabel_,
+                        &filterPolesLabel_,
+                        &filterCutoffLabel_,
+                        &filterResonanceLabel_,
+                        &filterKeyTrackLabel_,
+                        &filterVelocityLabel_,
                         &filterEnvAmountLabel_})
         label->setColour(juce::Label::textColourId,
                          ActiveTheme::getColour(ActiveTheme::DEVICE_DIM));
@@ -928,6 +975,14 @@ void SamplerUI::updateParameters(float attack, float decay, float sustain, float
     }
     syncFrameBoxes();
     repaint();
+}
+
+void SamplerUI::updateVariations(float order, float cut) {
+    for (auto [slider, choice, value] : {std::tuple{&orderSlider_, &orderChoice_, order},
+                                         std::tuple{&cutSlider_, &cutChoice_, cut}}) {
+        slider->setValue(std::round(value), juce::dontSendNotification);
+        choice->setSelectedIndex(juce::roundToInt(value));
+    }
 }
 
 std::array<LinkableTextSlider*, SamplerUI::kFilterSlotCount> SamplerUI::filterSliders() {
@@ -1160,6 +1215,7 @@ std::vector<LinkableTextSlider*> SamplerUI::getLinkableSliders() {
         &pitchSustainSlider_, &pitchReleaseSlider_, &pitchEnvAmountSlider_};
     for (auto* slider : filterSliders())
         sliders.push_back(slider);
+    sliders.insert(sliders.end(), {&orderSlider_, &cutSlider_});
     return sliders;
 }
 
@@ -1364,17 +1420,21 @@ void SamplerUI::resized() {
     layoutSample(sample);
     layoutShape(area);
 
-    // The VOICE tab's two tiles, in the panel the zone list leaves.
+    // The VOICE tab's tiles, in the panel the zone list leaves.
     const bool voice = voiceShown_ && !voiceArea.isEmpty();
     for (auto* control : std::initializer_list<juce::Component*>{
-             &voiceModeChoice_, &voiceModeLabel_, &glideSlider_, &glideLabel_})
+             &voiceModeChoice_, &voiceModeLabel_, &glideSlider_, &glideLabel_, &orderChoice_,
+             &orderLabel_, &cutChoice_, &cutLabel_})
         control->setVisible(voice);
     if (voice) {
-        const int voiceTileH = std::min(kMaxTileH, (voiceArea.getHeight() - kTileGap) / 2);
+        const int voiceTileH = std::min(kMaxTileH, (voiceArea.getHeight() - 2 * kTileGap) / 3);
         placeTile(voiceArea.removeFromTop(voiceTileH), voiceModeLabel_, voiceModeChoice_);
         voiceArea.removeFromTop(kTileGap);
-        placeTile(voiceArea.removeFromTop(voiceTileH).withWidth(kTileW * 2 + kTileGap), glideLabel_,
-                  glideSlider_);
+        placeTile(voiceArea.removeFromTop(voiceTileH), orderLabel_, orderChoice_);
+        voiceArea.removeFromTop(kTileGap);
+        auto last = voiceArea.removeFromTop(voiceTileH);
+        placeTile(last.removeFromLeft((last.getWidth() - kTileGap) / 2), glideLabel_, glideSlider_);
+        placeTile(last.withTrimmedLeft(kTileGap), cutLabel_, cutChoice_);
     }
 }
 

@@ -79,6 +79,8 @@ class MagdaSamplerPlugin : public MagdaDevice {
         kFilterEnvSustain,
         kFilterEnvRelease,
         kFilterEnvAmount,
+        kVariationOrder,
+        kVariationCut,
         kNumParams,
     };
 
@@ -215,6 +217,8 @@ class MagdaSamplerPlugin : public MagdaDevice {
 
     SamplerEngine engine_;
     double sampleRate = 44100.0;
+    /// Whether the transport ran in the last block. Audio thread.
+    bool wasPlaying_ = false;
 
     // Normalised slot values. The audio thread reads them every block while the
     // message thread writes them, so they are atomics rather than plain floats.

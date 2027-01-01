@@ -344,6 +344,27 @@ sdk::ParameterDescriptor slotInfo(int index) {
             info.defaultValue = 0.0f;
             break;
 
+        // magda::VariationOrder's values.
+        case MagdaSamplerPlugin::kVariationOrder:
+            info.stableId = "variationOrder";
+            info.name = "Variation Order";
+            info.scale = ParameterScale::Discrete;
+            info.choices = sdk::choicesFromLabels({"Forward", "Backward", "Random"});
+            info.minValue = 0.0f;
+            info.maxValue = 2.0f;
+            info.defaultValue = 0.0f;
+            break;
+
+        case MagdaSamplerPlugin::kVariationCut:
+            info.stableId = "variationCut";
+            info.name = "Cut Repeats";
+            info.scale = ParameterScale::Discrete;
+            info.choices = sdk::choicesFromLabels({"Off", "On"});
+            info.minValue = 0.0f;
+            info.maxValue = 1.0f;
+            info.defaultValue = 0.0f;
+            break;
+
         default:
             break;
     }
@@ -439,6 +460,7 @@ void MagdaSamplerPlugin::setDisplayValue(int index, float value) {
 void MagdaSamplerPlugin::prepare(const DevicePrepareContext& context) {
     sampleRate = context.sampleRate;
     engine_.prepare(sampleRate);
+    wasPlaying_ = false;
 }
 
 void MagdaSamplerPlugin::release() {
@@ -446,6 +468,7 @@ void MagdaSamplerPlugin::release() {
 }
 
 void MagdaSamplerPlugin::reset() {
+    wasPlaying_ = false;
     engine_.stopAll();
 }
 
@@ -482,6 +505,9 @@ SamplerVoiceSettings MagdaSamplerPlugin::voiceSettings() const {
     settings.velocityAmount = displayValue(kVelAmount);
     settings.voiceMode = static_cast<int>(std::lround(displayValue(kVoiceMode)));
     settings.glideSeconds = displayValue(kGlide) / 1000.0;
+    settings.variationOrder =
+        static_cast<magda::VariationOrder>(std::lround(displayValue(kVariationOrder)));
+    settings.cutRepeats = displayValue(kVariationCut) >= 0.5f;
     return settings;
 }
 
@@ -493,6 +519,9 @@ void MagdaSamplerPlugin::process(DeviceProcessContext& context) {
             ? std::optional<DeviceMidiInput>(std::in_place, *context.midiIn, sampleRate)
             : std::nullopt;
 
+    if (context.isPlaying && !wasPlaying_)
+        engine_.restartVariations();
+    wasPlaying_ = context.isPlaying;
     engine_.process(audio, in ? &*in : nullptr, numSamples, [this] { return voiceSettings(); });
     audio.applyGain(0, numSamples, juce::Decibels::decibelsToGain(displayValue(kLevel)));
 }
@@ -529,7 +558,9 @@ void MagdaSamplerPlugin::restoreZones(const sdk::StateNode& state) {
 }
 
 void MagdaSamplerPlugin::restoreRootZone(const sdk::StateNode& state) {
-    auto authored = SamplerEngine::zoneFromState(state);
+    std::vector root{SamplerEngine::zoneFromState(state)};
+    numberVariations(root);
+    const auto& authored = root.front();
     const auto savedPath = authored.source;
 
     // The document is the whole authored state, so no source MEANS no sample:

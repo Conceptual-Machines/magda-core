@@ -3,6 +3,7 @@
 
 #include "custom_ui/SamplerZoneRow.hpp"
 
+#include "core/VariationPicker.hpp"
 #include "layout/DeviceShellPainter.hpp"
 #include "layout/NodeHeaderStyles.hpp"
 #include "ui/themes/ActiveTheme.hpp"
@@ -40,14 +41,23 @@ SamplerZoneRow::SamplerZoneRow() {
     };
     addAndMakeVisible(removeButton_);
 
-    roundRobinButton_.setClickingTogglesState(true);
-    roundRobinButton_.setTooltip("Round robin: take turns with the other RR zones, one note each");
-    roundRobinButton_.onClick = [this]() {
-        auto zone = zone_;
-        zone.zones.roundRobin = roundRobinButton_.getToggleState();
-        edit(zone);
+    variationLabel_.setRange(0.0, magda::VariationPicker::kMaxVariations, 0.0);
+    variationLabel_.setMinimumText(juce::String::fromUTF8("\xe2\x80\x93"));
+    variationLabel_.setSnapToInteger(true);
+    variationLabel_.onDragStart = [this]() { dragging_ = true; };
+    variationLabel_.onDragEnd = [this](double) {
+        dragging_ = false;
+        edit(zone_);
     };
-    addChildComponent(roundRobinButton_);
+    variationLabel_.onValueChange = [this]() {
+        zone_.variation = juce::roundToInt(variationLabel_.getValue());
+        styleVariation();
+        if (!dragging_)
+            edit(zone_);
+    };
+    variationLabel_.setTooltip("Variation: a note plays one variation, then the next note the "
+                               "next. Zones with no number always play");
+    addChildComponent(variationLabel_);
 
     zoneBar_.setShoulderFades(true);
     zoneBar_.onCommit = [this](const magda::ChainZones& zones) {
@@ -64,7 +74,6 @@ SamplerZoneRow::SamplerZoneRow() {
 
 SamplerZoneRow::~SamplerZoneRow() {
     removeMouseListener(this);
-    roundRobinButton_.setLookAndFeel(nullptr);
 }
 
 void SamplerZoneRow::styleControls() {
@@ -76,9 +85,15 @@ void SamplerZoneRow::styleControls() {
                                       juce::Colour(0xFFB3B3B3), ActiveTheme::DEVICE_BLUE,
                                       kButtonHeight);
     removeButton_.setIconPadding((kButtonHeight - 10.0f) / 2.0f);
-    roundRobinButton_.setLookAndFeel(&node_header::GlyphToggleLookAndFeel::getInstance());
-    roundRobinButton_.setColour(juce::TextButton::textColourOnId,
-                                ActiveTheme::getColour(ActiveTheme::DEVICE_BLUE));
+    variationLabel_.setDrawBackground(false);
+    variationLabel_.setShowFillIndicator(false);
+    variationLabel_.setFontSize(11.0f);
+    styleVariation();
+}
+
+void SamplerZoneRow::styleVariation() {
+    variationLabel_.setTextColour(ActiveTheme::getColour(
+        zone_.variation > 0 ? ActiveTheme::DEVICE_BLUE : ActiveTheme::DEVICE_DIM2));
 }
 
 void SamplerZoneRow::lookAndFeelChanged() {
@@ -99,7 +114,7 @@ void SamplerZoneRow::setView(View view) {
     removeButton_.setVisible(mix);
     zoneBar_.setVisible(!mix);
     zoneBar_.setAxis(view == View::Key ? ZoneBar::Axis::Key : ZoneBar::Axis::Velocity);
-    roundRobinButton_.setVisible(view == View::Velocity);
+    variationLabel_.setVisible(view == View::Velocity);
     resized();
     repaint();
 }
@@ -108,9 +123,11 @@ void SamplerZoneRow::setZone(const Zone& zone, int index, bool selected) {
     zone_ = zone;
     index_ = index;
     selected_ = selected;
-    if (!dragging_)
+    if (!dragging_) {
         gainLabel_.setValue(zone.gainDb, juce::dontSendNotification);
-    roundRobinButton_.setToggleState(zone.zones.roundRobin, juce::dontSendNotification);
+        variationLabel_.setValue(zone.variation, juce::dontSendNotification);
+    }
+    styleVariation();
     zoneBar_.setZones(zone.zones);
     repaint();
 }
@@ -165,7 +182,7 @@ void SamplerZoneRow::resized() {
     }
 
     if (view_ == View::Velocity) {
-        roundRobinButton_.setBounds(area.removeFromRight(28).withSizeKeepingCentre(28, 20));
+        variationLabel_.setBounds(area.removeFromRight(28).withSizeKeepingCentre(28, 20));
         area.removeFromRight(4);
     }
     zoneBar_.setBounds(area);

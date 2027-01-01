@@ -74,9 +74,9 @@ class SamplerZoneEditor : public juce::Component, public juce::TooltipClient {
     juce::Rectangle<int> grid_, keyboard_;
     std::vector<juce::Rectangle<int>> tiles_;
 
-    // Root, key range, velocity range, tune and gain.
-    enum Field { kRoot, kLowKey, kHighKey, kLowVelocity, kHighVelocity, kTune, kGain };
-    static constexpr int kFieldCount = 7;
+    // Root, key range, velocity range, tune, gain and variation.
+    enum Field { kRoot, kLowKey, kHighKey, kLowVelocity, kHighVelocity, kTune, kGain, kVariation };
+    static constexpr int kFieldCount = 8;
     std::array<TextSlider, kFieldCount> fields_;
     std::array<juce::Label, kFieldCount> labels_;
     juce::Label fileLabel_;

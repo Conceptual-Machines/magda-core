@@ -133,6 +133,8 @@ SamplerZoneSettings SamplerEngine::zoneFromState(const sdk::StateNode& node) {
         zone.zones.*field.member = node.getInt(field.key, field.fallback);
     zone.zones.roundRobin = node.getBool(stateKey(IDs::roundRobin), false);
     zone.zones = zone.zones.clamped();
+    zone.variation = juce::jlimit(0, magda::VariationPicker::kMaxVariations,
+                                  node.getInt(stateKey(IDs::variation), 0));
     zone.tuneCents = static_cast<float>(node.getDouble(stateKey(IDs::tune), 0.0));
     zone.gainDb = static_cast<float>(node.getDouble(stateKey(IDs::gain), 0.0));
     zone.region.start = node.getDouble(stateKey(IDs::start), 0.0);
@@ -155,6 +157,7 @@ std::vector<SamplerZoneSettings> SamplerEngine::listedZones(const sdk::StateNode
     for (const auto& child : state.children())
         if (child.type() == stateKey(SamplerStateIDs::zone))
             listed.push_back(zoneFromState(child));
+    numberVariations(listed);
     return listed;
 }
 
