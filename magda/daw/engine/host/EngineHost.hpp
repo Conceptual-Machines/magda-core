@@ -282,7 +282,8 @@ class EngineHost {
     // All three run on the message thread and return once the plugin has been
     // read or written, because a save writes the file immediately after.
 
-    /** @brief Read every external plugin this renders back into the model. */
+    /** @brief Read every external plugin this renders, and what playing moved in MAGDA's own
+     *         devices, back into the model. */
     void captureExternalPluginStates();
 
     /**

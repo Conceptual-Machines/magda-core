@@ -45,6 +45,8 @@ struct Region {
     std::optional<juce::int64> loopStart, loopEnd;
     /// The file's names for the choke groups the region silences and is silenced by (#3534).
     juce::StringArray chokeGroups, chokedBy;
+    /// The file's name for the articulation the region belongs to (#3892).
+    juce::String articulation;
 };
 
 inline float decibels(double linear) {
@@ -65,9 +67,11 @@ class Builder {
     void parameter(int index, double value, const juce::String& name) {
         const auto info = Sampler::slotDescriptor(index);
         const auto clamped = juce::jlimit(info.minValue, info.maxValue, static_cast<float>(value));
-        const auto [it, added] = out.parameters.emplace(index, clamped);
+        auto& values = playsAtLoad ? out.parameters : otherParameters_;
+        const auto [it, added] = values.emplace(index, clamped);
         if (!added && std::abs(it->second - clamped) > 1.0e-4f)
             conflicts_.addIfNotAlreadyThere(name);
+        parameterNames_.emplace(index, name);
     }
 
     void add(const Region& region) {
@@ -96,12 +100,17 @@ class Builder {
             facts->loop.value_or(std::pair<juce::int64, juce::int64>{0, facts->length});
         zone.region.loopStart = seconds(region.loopStart.value_or(fileLoop.first));
         zone.region.loopEnd = seconds(region.loopEnd.value_or(fileLoop.second));
+        zone.switchLow = switchLow;
+        zone.switchHigh = switchHigh;
         out.zones.push_back(std::move(zone));
+        labels_.push_back(region.articulation);
         chokes_.push_back({region.chokeGroups, region.chokedBy});
     }
 
     Instrument finish(const juce::String& emptyError) {
         assignChokeGroups();
+        nameArticulations();
+        mergeOtherParameters();
         if (!conflicts_.isEmpty())
             out.dropped.add(conflicts_.joinIntoString(", ") + " varying by " + usedZone);
         for (const auto& last : lastDropped_)
@@ -115,8 +124,12 @@ class Builder {
     }
 
     Instrument out;
-    /// The keyswitch an SFZ with no sw_default starts on: its first.
-    std::optional<double> keyswitch;
+    /// The keyswitch the file starts on: an SFZ's sw_default, else its first.
+    std::optional<int> keyswitch;
+    /// The key switches of the region being read, -1 when it has none, and whether it plays as
+    /// the file loads.
+    int switchLow = -1, switchHigh = -1;
+    bool playsAtLoad = true;
     /// Whose device-wide values are kept when the zones disagree, for the report.
     juce::String usedZone = "region (the first region's are used)";
 
@@ -126,6 +139,59 @@ class Builder {
     }
 
   private:
+    /// An articulation for each run of keys that switch to the same zones.
+    void nameArticulations() {
+        std::vector<size_t> before;
+        for (int key = 0; key < 128; ++key) {
+            std::vector<size_t> selected;
+            for (size_t i = 0; i < out.zones.size(); ++i)
+                if (out.zones[i].isSwitched() && out.zones[i].playsOnSwitch(key))
+                    selected.push_back(i);
+            if (!selected.empty() && selected != before)
+                out.articulations.push_back({articulationName(selected, key), key});
+            before = std::move(selected);
+        }
+        if (out.articulations.empty())
+            return;
+        const int start = keyswitch.value_or(-1);
+        const bool plays = std::ranges::any_of(out.zones, [start](const Zone& zone) {
+            return zone.isSwitched() && zone.playsOnSwitch(start);
+        });
+        out.articulationKey = plays ? start : out.articulations.front().key;
+    }
+
+    /// The label of the zone with the fewest switches, else the key's name; never one in use.
+    juce::String articulationName(const std::vector<size_t>& selected, int key) const {
+        const auto keyName = juce::MidiMessage::getMidiNoteName(key, true, true, 3);
+        juce::String name;
+        int fewest = 128;
+        for (const auto i : selected)
+            if (const int span = out.zones[i].switchHigh - out.zones[i].switchLow;
+                labels_[i].isNotEmpty() && span < fewest) {
+                name = labels_[i];
+                fewest = span;
+            }
+        if (name.isEmpty())
+            return keyName;
+        const bool used =
+            std::ranges::contains(out.articulations, name, &daw::audio::SamplerArticulation::name);
+        return used ? name + " (" + keyName + ")" : name;
+    }
+
+    /// The other articulations' device-wide values only count as differing from those kept.
+    void mergeOtherParameters() {
+        if (out.parameters.empty())
+            out.parameters = otherParameters_;
+        for (const auto& [index, value] : otherParameters_) {
+            const auto kept = out.parameters.find(index);
+            const float plays = kept != out.parameters.end()
+                                    ? kept->second
+                                    : Sampler::slotDescriptor(index).defaultValue;
+            if (std::abs(plays - value) > 1.0e-4f)
+                conflicts_.addIfNotAlreadyThere(parameterNames_.at(index));
+        }
+    }
+
     const SampleFacts* factsFor(const juce::File& file) {
         const auto& key = file.getFullPathName();
         if (const auto it = facts_.find(key); it != facts_.end())
@@ -174,6 +240,9 @@ class Builder {
     juce::AudioFormatManager formats_;
     std::vector<std::pair<juce::StringArray, juce::StringArray>> chokes_;
     std::map<juce::String, std::optional<SampleFacts>> facts_;
+    std::vector<juce::String> labels_;
+    std::map<int, float> otherParameters_;
+    std::map<int, juce::String> parameterNames_;
     int missing_ = 0;
     juce::StringArray conflicts_;
     juce::StringArray lastDropped_;

@@ -239,6 +239,7 @@ set(TEST_SOURCES
     devices/test_sampler_playback.cpp
     devices/test_sampler_zones.cpp
     devices/test_sampler_import.cpp
+    devices/test_sampler_articulations.cpp
     devices/test_soundfont_import.cpp
     devices/test_sampler_parts.cpp
     ui/test_velocity_lane_utils.cpp

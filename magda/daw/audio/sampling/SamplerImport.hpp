@@ -17,13 +17,16 @@ namespace magda::sampler_import {
  *
  * Zones come from regions (SFZ) or samples (DecentSampler), each with what its headers or
  * groups set. The sampler's envelopes and filter are one per device, so @ref parameters
- * holds the first region's, and a value that differs between regions is listed in @ref
- * dropped.
+ * holds those of the first region that plays as the file loads, and a value that differs between
+ * regions is listed in @ref dropped.
  */
 struct Instrument {
     std::vector<daw::audio::SamplerZoneSettings> zones;
     /// MagdaSamplerPlugin::ParamIndex to its value in display units, inside its range.
     std::map<int, float> parameters;
+    /// What the file's key switches select, in key order (#3892), and the key it starts on or -1.
+    std::vector<daw::audio::SamplerArticulation> articulations;
+    int articulationKey = -1;
     /// What the file asked for that the sampler cannot play, one entry per kind.
     juce::StringArray dropped;
     /// Why nothing could be imported; empty on success.

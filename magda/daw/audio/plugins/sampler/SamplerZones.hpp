@@ -5,6 +5,7 @@
 
 #include <juce_audio_formats/juce_audio_formats.h>
 
+#include <bitset>
 #include <cmath>
 #include <cstdint>
 #include <functional>
@@ -38,6 +39,15 @@ struct SamplerStateIDs {
     static const juce::Identifier instrument;
     static const juce::Identifier chokeGroups;
     static const juce::Identifier chokedBy;
+    /// A zone's key switches (#3892); absent on one that plays whatever was switched to.
+    static const juce::Identifier switchLow;
+    static const juce::Identifier switchHigh;
+    /// An `articulation` child of the root, with its name and key.
+    static const juce::Identifier articulation;
+    static const juce::Identifier name;
+    static const juce::Identifier key;
+    /// The key switch in use, on the root.
+    static const juce::Identifier articulationKey;
 };
 
 /// How many choke groups one sampler's zones tell apart, one bit each (#3534).
@@ -87,8 +97,27 @@ struct SamplerZoneSettings {
     /// per group (#3534).
     std::uint32_t chokeGroups = 0;
     std::uint32_t chokedBy = 0;
+    /// The zone plays while the last key switch pressed is in this range; -1 is always (#3892).
+    int switchLow = -1;
+    int switchHigh = -1;
+
+    bool isSwitched() const {
+        return switchLow >= 0;
+    }
+    bool playsOnSwitch(int key) const {
+        return !isSwitched() || (key >= switchLow && key <= switchHigh);
+    }
 
     bool operator==(const SamplerZoneSettings&) const = default;
+};
+
+/** @brief A way of playing the instrument that a key switch selects (#3892). */
+struct SamplerArticulation {
+    juce::String name;
+    /// The lowest key that selects it, also its number as a NamedDeviceState.
+    int key = 0;
+
+    bool operator==(const SamplerArticulation&) const = default;
 };
 
 /// A zone's key and velocity fields on its state node, under the names rack chain zones save as.
@@ -132,6 +161,15 @@ struct SamplerZoneMap {
     std::vector<SamplerZone> zones;
     /// Set by SamplerPlayback::publish(); voices name the map they read by it.
     std::uint64_t generation = 0;
+    /// The keys some zone switches on, and the lowest, which an unset sampler starts on. Set by
+    /// SamplerPlayback::publish().
+    std::bitset<128> switchKeys;
+    int firstSwitch = -1;
+
+    void findSwitches();
+    bool isSwitch(int key) const {
+        return key >= 0 && key < 128 && switchKeys[static_cast<std::size_t>(key)];
+    }
 };
 
 /// A note name or number in @p fileName (`C3`, `A#2`, `Db4`, `60`), with C3 as 60 as the

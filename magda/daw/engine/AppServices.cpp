@@ -8,8 +8,10 @@
 #include <cstdlib>
 
 #include "../audio/DeviceParameterDisplayTextProvider.hpp"
+#include "../audio/sampling/SamplerArticulations.hpp"
 #include "../core/ChainWalk.hpp"
 #include "../core/Config.hpp"
+#include "../core/SamplerDevices.hpp"
 #include "../core/TrackManager.hpp"
 #include "../core/ViewModeController.hpp"
 #include "../core/controllers/BindingRegistry.hpp"
@@ -24,12 +26,14 @@ namespace magda::app_services {
 
 namespace {
 
-/// Every hosted plugin's address; a device with pads is read with them, so they are not entered.
+/// The address of every device whose state is read from its instance; a device with pads is read
+/// with them, so they are not entered.
 std::vector<ChainNodePath> hostedPluginPaths() {
     std::vector<ChainNodePath> paths;
     TrackManager::getInstance().forEachTrackIncludingMaster([&paths](const TrackInfo& track) {
         const auto visit = [&paths](const DeviceInfo& device, const ChainNodePath& path) {
-            if (device.format != PluginFormat::Internal || device.pads)
+            if (device.format != PluginFormat::Internal || device.pads ||
+                sampler_devices::isSampler(device.pluginId))
                 paths.push_back(path);
         };
         chain_walk::forEachDevice(track.chain.fxChainElements, ChainNodePath::trackLevel(track.id),
@@ -148,6 +152,8 @@ void bringUp() {
 
     juce::Logger::writeToLog("[Init] Loading controller profiles...");
     ControllerProfileRegistry::getInstance().load();
+
+    sampler_articulations::publish();
 
     hookProjectState();
 }

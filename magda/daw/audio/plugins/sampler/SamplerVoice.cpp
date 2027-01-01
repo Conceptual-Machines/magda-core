@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "core/StateSelectMessage.hpp"
+
 namespace magda::daw::audio {
 
 //==============================================================================
@@ -18,6 +20,7 @@ SamplerPlayback::SamplerPlayback() {
 
 void SamplerPlayback::publish(SamplerZoneMap map) {
     map.generation = nextGeneration_++;
+    map.findSwitches();
     auto next = std::make_shared<const SamplerZoneMap>(std::move(map));
     latest_.store(next.get(), std::memory_order_release);
     if (current_ != nullptr)
@@ -395,6 +398,12 @@ void SamplerSynth::handleMidiEvent(const juce::MidiMessage& message) {
     // Called in buffer order, which is the order beginBlock() was given.
     currentFraction_ = nextEvent_ < fractions_.size() ? fractions_[nextEvent_] : 0.0f;
     ++nextEvent_;
+    // The host passes on only the selects addressed to this device.
+    if (const auto select =
+            magda::StateSelectMessage::parse(message.getRawData(), message.getRawDataSize())) {
+        selectSwitch(select->state);
+        return;
+    }
     juce::Synthesiser::handleMidiEvent(message);
 }
 
@@ -410,6 +419,23 @@ SamplerSynth::SamplerSynth() {
     picked_.reserve(128);
 }
 
+void SamplerSynth::setZoneMap(const SamplerZoneMap* map) {
+    zoneMap_ = map;
+    if (map != nullptr && !map->isSwitch(switchKey_))
+        switchKey_ = map->firstSwitch;
+}
+
+void SamplerSynth::selectSwitch(int key) {
+    if (zoneMap_ != nullptr && zoneMap_->isSwitch(key))
+        switchKey_ = key;
+}
+
+float SamplerSynth::gainOf(const SamplerZone& zone, int note, int midiVelocity) const {
+    if (!zone.hasAudio() || !zone.settings.playsOnSwitch(switchKey_))
+        return 0.0f;
+    return zone.settings.zones.gainFor(note, midiVelocity);
+}
+
 void SamplerSynth::pickZones(int note, float velocity) {
     picked_.clear();
     if (zoneMap_ == nullptr || note < 0 || note > 127)
@@ -418,18 +444,15 @@ void SamplerSynth::pickZones(int note, float velocity) {
     // As a rack routes its chains: every zone that answers plays, except that those set to
     // round robin take one note-on each between them, faded zones at a scaled velocity.
     const int midiVelocity = juce::jlimit(1, 127, juce::roundToInt(velocity * 127.0f));
-    const auto gainOf = [note, midiVelocity](const SamplerZone& zone) {
-        return zone.hasAudio() ? zone.settings.zones.gainFor(note, midiVelocity) : 0.0f;
-    };
 
     int turns = 0;
     for (const auto& zone : zoneMap_->zones)
-        if (gainOf(zone) > 0.0f && zone.settings.zones.roundRobin)
+        if (gainOf(zone, note, midiVelocity) > 0.0f && zone.settings.zones.roundRobin)
             ++turns;
     int turn = turns > 0 ? static_cast<int>(nextTurn_++ % static_cast<std::uint32_t>(turns)) : -1;
 
     for (const auto& zone : zoneMap_->zones) {
-        const float gain = gainOf(zone);
+        const float gain = gainOf(zone, note, midiVelocity);
         if (gain <= 0.0f || picked_.size() == picked_.capacity())
             continue;
         if (zone.settings.zones.roundRobin && turn-- != 0)
@@ -448,6 +471,7 @@ void SamplerSynth::startZone(SamplerVoice* voice, const SamplerZone* zone, int m
 }
 
 void SamplerSynth::noteOn(int midiChannel, int midiNoteNumber, float velocity) {
+    selectSwitch(midiNoteNumber);
     if (voiceMode == Poly) {
         pickZones(midiNoteNumber, velocity);
         const juce::ScopedLock sl(lock);
@@ -479,6 +503,15 @@ void SamplerSynth::noteOn(int midiChannel, int midiNoteNumber, float velocity) {
         return;
     }
 
+    // A key that only switches is no note to slide to, nor to fall back on.
+    if (zoneMap_ != nullptr && zoneMap_->isSwitch(midiNoteNumber)) {
+        const int midiVelocity = juce::jlimit(1, 127, juce::roundToInt(velocity * 127.0f));
+        if (std::ranges::none_of(zoneMap_->zones, [&](const SamplerZone& zone) {
+                return gainOf(zone, midiNoteNumber, midiVelocity) > 0.0f;
+            }))
+            return;
+    }
+
     lastVelocity = velocity;
     heldNotes.erase(std::remove(heldNotes.begin(), heldNotes.end(), midiNoteNumber),
                     heldNotes.end());
@@ -507,8 +540,9 @@ void SamplerSynth::noteOff(int midiChannel, int midiNoteNumber, float velocity, 
         return;
     }
 
-    heldNotes.erase(std::remove(heldNotes.begin(), heldNotes.end(), midiNoteNumber),
-                    heldNotes.end());
+    const bool wasHeld = std::erase(heldNotes, midiNoteNumber) > 0;
+    if (!wasHeld && zoneMap_ != nullptr && zoneMap_->isSwitch(midiNoteNumber))
+        return;
 
     auto* v = monoVoice();
     if (v == nullptr)

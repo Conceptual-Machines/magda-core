@@ -284,9 +284,42 @@ std::optional<std::array<int, 3>> sfzFilter(const juce::String& type) {
     return std::nullopt;
 }
 
-/// Whether a region plays as the instrument loads: each CC at its set_cc value (else 0), MIDI
-/// program 0 and the default keyswitch. Layers a player would switch to are left out, as
-/// stacking them all would play every articulation at once.
+/// The region's key switches onto @p builder; false when no key selects it.
+bool readSwitches(Builder& builder, const Opcodes& control, const Opcodes& op) {
+    const auto number = [&control](const char* name) {
+        const auto it = control.find(name);
+        return it != control.end() ? it->second.getIntValue() : 0;
+    };
+    // note_offset leaves the key switches alone; they have their own.
+    const int shift = number("sw_note_offset") + 12 * number("sw_octave_offset");
+    const auto key = [&](const char* name) -> std::optional<int> {
+        for (const auto* scope : {&op, &control})
+            if (const auto it = scope->find(name); it != scope->end())
+                if (const auto note = sfzNote(it->second))
+                    return juce::jlimit(0, 127, *note + shift);
+        return std::nullopt;
+    };
+    const auto last = key("sw_last");
+    const auto low = key("sw_lolast") ? key("sw_lolast") : last;
+    const auto high = key("sw_hilast") ? key("sw_hilast") : last;
+    builder.switchLow = builder.switchHigh = -1;
+    builder.playsAtLoad = true;
+    if (!low && !high)
+        return true;
+    builder.switchLow = low.value_or(0);
+    builder.switchHigh = high.value_or(127);
+    if (builder.switchLow > builder.switchHigh)
+        return false;
+    if (!builder.keyswitch)
+        builder.keyswitch = key("sw_default").value_or(low ? *low : *high);
+    builder.playsAtLoad =
+        *builder.keyswitch >= builder.switchLow && *builder.keyswitch <= builder.switchHigh;
+    builder.usedZone = "region (the default articulation's are used)";
+    return true;
+}
+
+/// Whether a region plays with each CC at its set_cc value (else 0) and MIDI program 0. Layers
+/// those would switch to are left out, as stacking them all would play every one at once.
 bool activeAtLoad(Builder& builder, const Opcodes& control, const Opcodes& op) {
     const auto setting = [&control, &op](const juce::String& name) -> std::optional<double> {
         for (const auto* scope : {&op, &control})
@@ -318,15 +351,6 @@ bool activeAtLoad(Builder& builder, const Opcodes& control, const Opcodes& op) {
         builder.drop("layers played while a key is held");
         return false;
     }
-    const auto low = setting("sw_lolast") ? setting("sw_lolast") : setting("sw_last");
-    const auto high = setting("sw_hilast") ? setting("sw_hilast") : setting("sw_last");
-    if (low || high) {
-        builder.drop("keyswitched articulations (the default plays)");
-        if (!builder.keyswitch)
-            builder.keyswitch = setting("sw_default").value_or(low ? *low : *high);
-        if (*builder.keyswitch < low.value_or(0.0) || *builder.keyswitch > high.value_or(127.0))
-            return false;
-    }
     return true;
 }
 
@@ -353,7 +377,7 @@ void addSfzRegion(Builder& builder, const juce::File& sfz, const Opcodes& contro
             !name.startsWith("label_cc") && !name.startsWith("locc") && !name.startsWith("hicc") &&
             !name.startsWith("sw_") && !name.startsWith("set_"))
             builder.drop(reportedAs(name));
-    if (!activeAtLoad(builder, control, op))
+    if (!activeAtLoad(builder, control, op) || !readSwitches(builder, control, op))
         return;
 
     if (const auto trigger = get("trigger").value_or("attack"); trigger != "attack") {
@@ -379,6 +403,7 @@ void addSfzRegion(Builder& builder, const juce::File& sfz, const Opcodes& contro
     Region region;
     region.file = sfz.getParentDirectory().getChildFile(path);
     region.root = 60;
+    region.articulation = get("sw_label").value_or("");
     auto& zones = region.zones;
     if (const auto key = note("key")) {
         zones.keyLow = zones.keyHigh = *key;

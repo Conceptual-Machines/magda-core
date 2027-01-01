@@ -323,10 +323,9 @@ TEST_CASE("SFZ layers a player switches to are left out, the defaults kept",
     for (const auto& zone : instrument.zones)
         played.add(juce::File(zone.source).getFileNameWithoutExtension());
     played.sort(false);
-    CHECK(played.joinIntoString(",") == "cc-high,prog0,sw-a");
+    CHECK(played.joinIntoString(",") == "cc-high,prog0,sw-a,sw-b");
     CHECK(instrument.dropped.contains("layers switched by MIDI CC (the defaults play)"));
     CHECK(instrument.dropped.contains("layers on other MIDI programs"));
-    CHECK(instrument.dropped.contains("keyswitched articulations (the default plays)"));
     CHECK(instrument.dropped.contains("layers played while a key is held"));
 }
 

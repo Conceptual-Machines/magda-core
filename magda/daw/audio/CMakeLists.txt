@@ -526,6 +526,8 @@ target_sources(magda_daw PRIVATE
     midi/MidiDeviceMatch.cpp
     faust/FaustModelEdits.cpp
     faust/FaustModelEdits.hpp
+    sampling/SamplerArticulations.cpp
+    sampling/SamplerArticulations.hpp
     sampling/SamplerImport.cpp
     sampling/SamplerImport.hpp
     sampling/SamplerImportBuilder.hpp

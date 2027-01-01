@@ -148,7 +148,18 @@ Settings inherit through `<control>`, `<global>`, `<master>`, `<group>`, and `<r
 
 The amplitude, pitch, and filter envelopes, and the filter type, cutoff, resonance, key tracking, and velocity tracking, are device-wide on the Sampler, so they come from the first region. Regions that set them differently are listed in the toast.
 
-Layers switched by MIDI CC, MIDI program, or keyswitch keep only what plays at load time: each CC at its `set_cc` value, program 0, and the default keyswitch. Other features the Sampler can't play are listed in the toast rather than imported, among them LFOs, CC modulation, choke groups, velocity curves, release triggers, and random round robin (which plays in turn).
+Layers switched by MIDI CC or MIDI program keep only what plays at load time: each CC at its `set_cc` value, and program 0. Other features the Sampler can't play are listed in the toast rather than imported, among them LFOs, CC modulation, choke groups, velocity curves, release triggers, and random round robin (which plays in turn).
+
+#### Articulations
+
+An SFZ with key switches (`sw_last`, or `sw_lolast` and `sw_hilast`) keeps all its articulations, and starts on its `sw_default`, or on the first one when it sets none. There are two ways to switch:
+
+- **Keys** - play the SFZ's own key switches. The articulation stays after you let go of the key, until the next switch. Notes already sounding keep the articulation they started with.
+- **The Articulation lane** - in the track inspector's **Articulations** section, set **Source** to the Sampler. The [Articulation lane](../panels/piano-roll.md#articulations) then lists the articulations by name, with no keys to type in.
+
+The names come from the file's `sw_label`. An articulation without one is named after its key. The articulation in use is saved with the project. Layers that play only while a key is held (`sw_down`, `sw_up`, `sw_previous`) are not imported.
+
+Each articulation's samples come in as zones of their own, so the zone list shows the zones of all of them. A zone you add yourself plays in every articulation. The envelopes and filter are taken from the articulation the file starts on.
 
 ### DecentSampler
 

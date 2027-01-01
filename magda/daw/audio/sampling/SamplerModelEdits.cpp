@@ -71,6 +71,8 @@ Zone readZone(const device_state::Node& node) {
     constexpr auto kChokeMask = (1u << daw::audio::kSamplerChokeGroups) - 1u;
     zone.chokeGroups = static_cast<std::uint32_t>(number(IDs::chokeGroups, 0.0)) & kChokeMask;
     zone.chokedBy = static_cast<std::uint32_t>(number(IDs::chokedBy, 0.0)) & kChokeMask;
+    zone.switchLow = static_cast<int>(number(IDs::switchLow, -1));
+    zone.switchHigh = static_cast<int>(number(IDs::switchHigh, -1));
     return zone;
 }
 
@@ -99,6 +101,13 @@ void writeZone(device_state::Node& node, const Zone& zone, bool isRoot) {
         else
             props.set(id, static_cast<int>(mask));
     }
+    for (const auto& [id, key] :
+         {std::pair{IDs::switchLow, zone.switchLow}, std::pair{IDs::switchHigh, zone.switchHigh}}) {
+        if (zone.isSwitched())
+            props.set(id, key);
+        else
+            props.remove(id);
+    }
     props.set(IDs::loopEnabled, zone.region.loop);
     if (isRoot)
         return;
@@ -110,6 +119,43 @@ void writeZone(device_state::Node& node, const Zone& zone, bool isRoot) {
 
 bool isZoneNode(const device_state::Node& node) {
     return node.type == IDs::zone.toString();
+}
+
+bool isArticulationNode(const device_state::Node& node) {
+    return node.type == IDs::articulation.toString();
+}
+
+void clearArticulations(device_state::Doc& doc) {
+    std::erase_if(doc.root.children, isArticulationNode);
+    doc.root.props.remove(IDs::articulationKey);
+}
+
+void writeArticulations(device_state::Doc& doc, const sampler_import::Instrument& instrument) {
+    clearArticulations(doc);
+    if (instrument.articulations.empty())
+        return;
+    for (const auto& articulation : instrument.articulations) {
+        device_state::Node node;
+        node.type = IDs::articulation.toString();
+        node.props.set(IDs::name, articulation.name);
+        node.props.set(IDs::key, articulation.key);
+        doc.root.children.push_back(std::move(node));
+    }
+    doc.root.props.set(IDs::articulationKey, instrument.articulationKey);
+}
+
+/// Forget the articulations none of @p zones plays any more.
+void pruneArticulations(device_state::Doc& doc, const std::vector<Zone>& zones) {
+    const auto plays = [&zones](int key) {
+        return std::ranges::any_of(zones, [key](const Zone& zone) {
+            return zone.isSwitched() && zone.playsOnSwitch(key);
+        });
+    };
+    std::erase_if(doc.root.children, [&plays](const device_state::Node& node) {
+        return isArticulationNode(node) && !plays(static_cast<int>(node.props[IDs::key]));
+    });
+    if (std::ranges::none_of(doc.root.children, isArticulationNode))
+        doc.root.props.remove(IDs::articulationKey);
 }
 
 /// What a newly chosen @p file plays: all of it, rooted where its metadata says.
@@ -168,7 +214,9 @@ bool loadSample(const ChainNodePath& devicePath, const juce::File& file) {
             const bool keepRoot =
                 props[IDs::source].toString().isNotEmpty() && props.contains(IDs::rootNote);
             std::erase_if(doc.root.children, isZoneNode);
-            props.remove(IDs::instrument);
+            clearArticulations(doc);
+            for (const auto& id : {IDs::instrument, IDs::switchLow, IDs::switchHigh})
+                props.remove(id);
             props.set(IDs::source, path);
             if (!keepRoot)
                 props.set(IDs::rootNote, choice.rootNote);
@@ -210,16 +258,21 @@ std::vector<Zone> zones(const ChainNodePath& devicePath) {
     return {zone};
 }
 
-bool setZones(const ChainNodePath& devicePath, const std::vector<Zone>& zones) {
+namespace {
+
+/// setZones(), with @p also written into the same document.
+bool writeZones(const ChainNodePath& devicePath, const std::vector<Zone>& zones,
+                const std::function<void(device_state::Doc&)>& also) {
     // An empty zone stays a list entry: the one-zone sampler without a source is no zone at all.
     const bool list = zones.size() > 1 || std::ranges::any_of(zones, [](const Zone& zone) {
                           return zone.source.isEmpty();
                       });
-    if (!authorState(devicePath, [&zones, list](device_state::Doc& doc) {
+    if (!authorState(devicePath, [&zones, list, &also](device_state::Doc& doc) {
             std::erase_if(doc.root.children, isZoneNode);
             if (list) {
                 for (const auto& id : {IDs::source, IDs::rootNote, IDs::loopEnabled, IDs::tune,
-                                       IDs::gain, IDs::roundRobin, IDs::chokeGroups, IDs::chokedBy})
+                                       IDs::gain, IDs::roundRobin, IDs::chokeGroups, IDs::chokedBy,
+                                       IDs::switchLow, IDs::switchHigh})
                     doc.root.props.remove(id);
                 for (const auto& field : daw::audio::kSamplerZoneFields)
                     doc.root.props.remove(field.key);
@@ -234,6 +287,7 @@ bool setZones(const ChainNodePath& devicePath, const std::vector<Zone>& zones) {
             } else {
                 writeZone(doc.root, zones.front(), true);
             }
+            also(doc);
         }))
         return false;
 
@@ -246,6 +300,13 @@ bool setZones(const ChainNodePath& devicePath, const std::vector<Zone>& zones) {
             setParameter(devicePath, kMarkers[i], static_cast<float>(markers[i]));
     }
     return true;
+}
+
+}  // namespace
+
+bool setZones(const ChainNodePath& devicePath, const std::vector<Zone>& zones) {
+    return writeZones(devicePath, zones,
+                      [&zones](device_state::Doc& doc) { pruneArticulations(doc, zones); });
 }
 
 bool loadSamples(const ChainNodePath& devicePath, const juce::Array<juce::File>& files) {
@@ -294,9 +355,9 @@ sampler_import::Instrument importInstrument(const ChainNodePath& devicePath, con
     if (instrument.error.isNotEmpty())
         return instrument;
     const auto& path = file.getFullPathName();
-    if (!setZones(devicePath, instrument.zones) ||
-        !authorState(devicePath, [&path](device_state::Doc& doc) {
+    if (!writeZones(devicePath, instrument.zones, [&path, &instrument](device_state::Doc& doc) {
             doc.root.props.set(IDs::instrument, path);
+            writeArticulations(doc, instrument);
         })) {
         instrument.error = "The sampler could not be written";
         return instrument;
