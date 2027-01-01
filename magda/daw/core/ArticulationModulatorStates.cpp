@@ -15,14 +15,15 @@
 
 namespace magda::articulation_modulator {
 
-namespace {
+const ModInfo* firstIn(const ModArray& mods) {
+    const auto found = std::ranges::find_if(
+        mods, [](const ModInfo& mod) { return mod.enabled && isArticulations(mod); });
+    return found != mods.end() ? &*found : nullptr;
+}
 
-using Named = std::vector<NamedDeviceState>;
-
-/// A state number names the same state of every modulator on @p device; the first one's name wins.
-Named namedStatesOf(const DeviceInfo& device) {
-    Named named;
-    for (const auto& mod : device.mods) {
+std::vector<NamedDeviceState> namedStatesOf(const ModArray& mods) {
+    std::vector<NamedDeviceState> named;
+    for (const auto& mod : mods) {
         if (!mod.enabled || !isArticulations(mod))
             continue;
         const auto states = statesOf(mod);
@@ -37,11 +38,15 @@ Named namedStatesOf(const DeviceInfo& device) {
     return named;
 }
 
+namespace {
+
 /** @brief Answers for the modulators, and tells the lane when what they offer changes. */
 class Publisher : private TrackManagerListener {
   public:
     Publisher() {
-        NamedDeviceStates::getInstance().add("articulations-modulator", namedStatesOf);
+        NamedDeviceStates::getInstance().add(
+            "articulations-modulator",
+            [](const DeviceInfo& device) { return namedStatesOf(device.mods); });
         TrackManager::getInstance().addListener(this);
     }
     ~Publisher() override {
@@ -49,20 +54,29 @@ class Publisher : private TrackManagerListener {
     }
 
   private:
-    using Offered = std::map<DeviceId, Named>;
+    /// By whether a rack or a device offers them, and its id; the track's own are a rack's of none.
+    using Offered = std::map<std::pair<bool, int>, std::vector<NamedDeviceState>>;
 
     void check(TrackId trackId) {
         const auto* track = TrackManager::getInstance().getTrack(trackId);
         if (track == nullptr)
             return;
         Offered offered;
-        chain_walk::forEachDevice(track->chain.fxChainElements, ChainNodePath::trackLevel(trackId),
-                                  chain_walk::Pads::Enter,
-                                  [&](const DeviceInfo& device, const ChainNodePath&) {
-                                      if (auto named = namedStatesOf(device); !named.empty())
-                                          offered[device.id] = std::move(named);
-                                      return true;
-                                  });
+        const auto offer = [&offered](bool isDevice, int id, const ModArray& mods) {
+            if (auto named = namedStatesOf(mods); !named.empty())
+                offered[{isDevice, id}] = std::move(named);
+        };
+        offer(false, INVALID_RACK_ID, track->mods);
+        chain_walk::forEachNode(
+            track->chain.fxChainElements, ChainNodePath::trackLevel(trackId),
+            chain_walk::Pads::Enter,
+            [&](const DeviceInfo& device, const ChainNodePath&) {
+                offer(true, device.id, device.mods);
+            },
+            [&](const RackInfo& rack, const ChainNodePath&) {
+                offer(false, rack.id, rack.mods);
+                return chain_walk::Descend::Into;
+            });
         auto& told = told_[trackId];
         if (told == offered)
             return;

@@ -162,6 +162,11 @@ struct TrackInfo {
     ArticulationSet articulationSet;
     /// A device in the FX chain whose named states they choose from instead.
     DeviceId articulationDevice = INVALID_DEVICE_ID;
+    /// A rack in the FX chain whose variations they choose from instead (#3921).
+    RackId articulationRack = INVALID_RACK_ID;
+    /// The states of an Articulations modulator instead: that rack's, or the track's without one
+    /// (#3922). A device's are among its named states.
+    bool articulationModulators = false;
 
     /// The chain preset last loaded or saved here; the chain header's preset box shows it.
     juce::String chainPresetName;
@@ -223,6 +228,8 @@ struct TrackInfo {
             macros = other.macros;
             articulationSet = other.articulationSet;
             articulationDevice = other.articulationDevice;
+            articulationRack = other.articulationRack;
+            articulationModulators = other.articulationModulators;
             chainPresetName = other.chainPresetName;
             globalModsPanelOpen = other.globalModsPanelOpen;
             globalMacrosPanelOpen = other.globalMacrosPanelOpen;

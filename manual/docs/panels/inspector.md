@@ -18,7 +18,7 @@ Displayed when a track is selected. From the top:
 - **Sends** — The track's sends with their levels; the **+** in the section header adds a send
 - **Mods** and **Macros** — The track's own [modulators](../modulation/modulators.md) and [macros](../modulation/macros.md), see [Mods and Macros](#mods-and-macros)
 - **Clips** — How many clips the track holds
-- **Articulations** — For tracks that take MIDI: the track's [articulations](piano-roll.md#articulations) and what selects each one. **Source** chooses the track's own set or the states of one of its devices, and **Edit Articulations...** changes the set
+- **Articulations** — For tracks that take MIDI: the track's [articulations](piano-roll.md#articulations) and what selects each one. **Source** chooses the track's own set, the states of one of its devices, the [variations](../fx-chain.md#variations) of one of its racks, or the states of an [Articulations modulator](../modulation/modulators.md#articulations), and **Edit Articulations...** changes the set
 
 Which of these a track shows depends on its type: a group or aux has no record or input routing, for example. With several tracks selected, the inspector names how many, and mute, solo, record arm, enable, and colour apply to all of them.
 

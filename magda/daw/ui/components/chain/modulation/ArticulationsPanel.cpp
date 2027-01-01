@@ -3,10 +3,13 @@
 
 #include "ArticulationsPanel.hpp"
 
+#include <algorithm>
+#include <map>
 #include <memory>
 #include <optional>
 #include <utility>
 
+#include "core/ClipArticulations.hpp"
 #include "core/TrackCommands.hpp"
 #include "core/TrackManager.hpp"
 #include "core/UndoManager.hpp"
@@ -231,7 +234,23 @@ void ArticulationsPanel::rename(int state, const juce::String& name) {
             am::setStates(mod, states);
         };
     };
+    // The clips that call the state by its old name follow.
+    const auto choices = [this] {
+        const auto* track = magda::TrackManager::getInstance().getTrack(ownerPath.trackId);
+        return track != nullptr ? magda::articulations::choicesFor(*track)
+                                : std::vector<magda::articulations::Choice>{};
+    };
+    const auto trackId = ownerPath.trackId;
+    const auto before = choices();
+    const magda::CompoundOperationScope scope("Rename State");
     edit("Rename State", to(name), to(states_.names[static_cast<std::size_t>(state)]));
+    const auto after = choices();
+    std::map<juce::String, juce::String> renames;
+    for (std::size_t i = 0; i < std::min(before.size(), after.size()); ++i)
+        if (before[i].name != after[i].name)
+            renames[before[i].name] = after[i].name;
+    for (auto& rename : magda::articulations::clipRenames(trackId, renames))
+        magda::UndoManager::getInstance().executeCommand(std::move(rename));
 }
 
 void ArticulationsPanel::addState() {

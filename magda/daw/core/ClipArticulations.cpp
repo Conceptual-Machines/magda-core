@@ -9,12 +9,14 @@
 #include <optional>
 #include <utility>
 
+#include "ArticulationModulatorStates.hpp"
 #include "ChainWalk.hpp"
 #include "ClipManager.hpp"
 #include "ClipOperations.hpp"
 #include "ExtensionLaneEdits.hpp"
 #include "MidiNoteCommands.hpp"
 #include "NamedDeviceStates.hpp"
+#include "RackVariations.hpp"
 #include "StateSelectMessage.hpp"
 #include "TrackManager.hpp"
 #include "TrackPropertyCommands.hpp"
@@ -27,27 +29,57 @@ namespace {
 /// Beats this close are one instant: a lane change here applies to the note.
 constexpr double kSameBeat = 1.0e-6;
 
+/// What @p track's lane is set to use, there or not.
+StateSource chosenSource(const TrackInfo& track) {
+    return {.device = track.articulationDevice,
+            .rack = track.articulationRack,
+            .modulators = track.articulationModulators};
+}
+
+/// What @p source can be told to go to.
+std::vector<NamedDeviceState> statesOf(const TrackInfo& track, const StateSource& source) {
+    if (source.modulators && source.rack == INVALID_RACK_ID)
+        return articulation_modulator::namedStatesOf(track.mods);
+    std::vector<NamedDeviceState> states;
+    chain_walk::forEachNode(
+        track.chain.fxChainElements, ChainNodePath::trackLevel(track.id), chain_walk::Pads::Enter,
+        [&](const DeviceInfo& device, const ChainNodePath&) {
+            if (device.id == source.device)
+                states = NamedDeviceStates::getInstance().statesOf(device);
+        },
+        [&](const RackInfo& rack, const ChainNodePath&) {
+            if (rack.id == source.rack && source.modulators)
+                states = articulation_modulator::namedStatesOf(rack.mods);
+            else if (rack.id == source.rack)
+                for (const auto& [variation, name] : namedVariationsOf(rack))
+                    states.push_back({name, variation - 1});
+            return chain_walk::Descend::Into;
+        });
+    return states;
+}
+
+/// What StateSelectMessage::device holds for @p source, whose states are on @p track.
+DeviceId addressOf(const TrackInfo& track, const StateSource& source) {
+    if (source.rack == INVALID_RACK_ID)
+        return source.modulators ? StateSelectMessage::trackModulators(track.id) : source.device;
+    return source.modulators ? StateSelectMessage::rackModulators(source.rack)
+                             : StateSelectMessage::rackTarget(source.rack);
+}
+
 /// The message that selects @p name on @p track, at beat zero.
 std::optional<GeneratedMidiEvent> messageFor(const TrackInfo& track, const juce::String& name) {
     GeneratedMidiEvent event;
-    if (const auto device = sourceDevice(track); device != INVALID_DEVICE_ID) {
-        std::optional<int> number;
-        chain_walk::forEachDevice(
-            track.chain.fxChainElements, ChainNodePath::trackLevel(track.id),
-            chain_walk::Pads::Enter, [&](const DeviceInfo& candidate, const ChainNodePath&) {
-                if (candidate.id != device)
-                    return true;
-                const auto states = NamedDeviceStates::getInstance().statesOf(candidate);
-                const auto it = std::ranges::find(states, name, &NamedDeviceState::name);
-                if (it != states.end())
-                    number = it->number;
-                return false;
-            });
-        if (!number || !StateSelectMessage::canAddress(device, *number))
+    if (const auto source = sourceOf(track)) {
+        const auto states = statesOf(track, *source);
+        const auto state = std::ranges::find(states, name, &NamedDeviceState::name);
+        const int id = source->rack != INVALID_RACK_ID ? source->rack
+                       : source->modulators            ? track.id
+                                                       : source->device;
+        if (state == states.end() || !StateSelectMessage::canAddress(id, state->number))
             return std::nullopt;
         event.status = GeneratedMidiEvent::kStateSelect;
-        event.data1 = static_cast<std::uint8_t>(*number);
-        event.stateDevice = device;
+        event.data1 = static_cast<std::uint8_t>(state->number);
+        event.stateDevice = addressOf(track, *source);
         return event;
     }
 
@@ -165,20 +197,22 @@ std::vector<ExtensionLaneEvent> tidied(std::vector<ExtensionLaneEvent> events) {
 /** @brief Sets a track's articulation set and the device its lane uses instead. */
 class SetTrackArticulationsCommand : public UndoableCommand {
   public:
-    SetTrackArticulationsCommand(const TrackInfo& track, ArticulationSet set, DeviceId device,
+    SetTrackArticulationsCommand(const TrackInfo& track, ArticulationSet set, StateSource source,
                                  juce::String description)
         : trackId_(track.id),
           oldSet_(track.articulationSet),
           newSet_(std::move(set)),
-          oldDevice_(track.articulationDevice),
-          newDevice_(device),
+          oldSource_(chosenSource(track)),
+          newSource_(std::move(source)),
           description_(std::move(description)) {}
 
     void execute() override {
-        TrackManager::getInstance().setTrackArticulations(trackId_, newSet_, newDevice_);
+        TrackManager::getInstance().setTrackArticulations(trackId_, newSet_, newSource_.device,
+                                                          newSource_.rack, newSource_.modulators);
     }
     void undo() override {
-        TrackManager::getInstance().setTrackArticulations(trackId_, oldSet_, oldDevice_);
+        TrackManager::getInstance().setTrackArticulations(trackId_, oldSet_, oldSource_.device,
+                                                          oldSource_.rack, oldSource_.modulators);
     }
     juce::String getDescription() const override {
         return description_;
@@ -188,8 +222,8 @@ class SetTrackArticulationsCommand : public UndoableCommand {
     TrackId trackId_;
     ArticulationSet oldSet_;
     ArticulationSet newSet_;
-    DeviceId oldDevice_;
-    DeviceId newDevice_;
+    StateSource oldSource_;
+    StateSource newSource_;
     juce::String description_;
 };
 
@@ -211,37 +245,86 @@ bool renameIn(MidiEventState& state, const std::map<juce::String, juce::String>&
     return changed;
 }
 
+/** @brief Tells the lane and playback when the variations a track's racks offer change. */
+class RackFollower : private TrackManagerListener {
+  public:
+    RackFollower() {
+        TrackManager::getInstance().addListener(this);
+    }
+    ~RackFollower() override {
+        TrackManager::getInstance().removeListener(this);
+    }
+
+  private:
+    using Offered = std::map<RackId, std::vector<NamedVariation>>;
+
+    void check(TrackId trackId) {
+        const auto* track = TrackManager::getInstance().getTrack(trackId);
+        if (track == nullptr)
+            return;
+        Offered offered;
+        chain_walk::forEachRack(track->chain.fxChainElements, ChainNodePath::trackLevel(trackId),
+                                chain_walk::Pads::Enter,
+                                [&](const RackInfo& rack, const ChainNodePath&) {
+                                    if (rack.playsVariations())
+                                        offered[rack.id] = namedVariationsOf(rack);
+                                });
+        auto& told = told_[trackId];
+        if (told == offered)
+            return;
+        told = std::move(offered);
+        NamedDeviceStates::getInstance().changed();
+    }
+
+    void tracksChanged() override {}
+    void trackDevicesChanged(TrackId trackId) override {
+        check(trackId);
+    }
+    void trackPropertyChanged(int trackId) override {
+        check(trackId);
+    }
+
+    std::map<TrackId, Offered> told_;
+};
+
 }  // namespace
 
-std::vector<StateDevice> stateDevices(const TrackInfo& track) {
-    std::vector<StateDevice> devices;
-    chain_walk::forEachDevice(track.chain.fxChainElements, ChainNodePath::trackLevel(track.id),
-                              chain_walk::Pads::Enter,
-                              [&](const DeviceInfo& device, const ChainNodePath&) {
-                                  if (!NamedDeviceStates::getInstance().statesOf(device).empty())
-                                      devices.push_back({device.id, device.name});
-                              });
-    return devices;
+std::vector<StateSource> stateSources(const TrackInfo& track) {
+    std::vector<StateSource> sources;
+    if (const auto* mod = articulation_modulator::firstIn(track.mods))
+        sources.push_back({.modulators = true, .name = mod->name});
+    chain_walk::forEachNode(
+        track.chain.fxChainElements, ChainNodePath::trackLevel(track.id), chain_walk::Pads::Enter,
+        [&](const DeviceInfo& device, const ChainNodePath&) {
+            if (!NamedDeviceStates::getInstance().statesOf(device).empty())
+                sources.push_back({.device = device.id, .name = device.name});
+        },
+        [&](const RackInfo& rack, const ChainNodePath&) {
+            if (rack.playsVariations())
+                sources.push_back({.rack = rack.id, .name = rack.name});
+            if (const auto* mod = articulation_modulator::firstIn(rack.mods))
+                sources.push_back(
+                    {.rack = rack.id, .modulators = true, .name = rack.name + ": " + mod->name});
+            return chain_walk::Descend::Into;
+        });
+    return sources;
 }
 
-DeviceId sourceDevice(const TrackInfo& track) {
-    if (track.articulationDevice == INVALID_DEVICE_ID)
-        return INVALID_DEVICE_ID;
-    const auto devices = stateDevices(track);
-    const bool there = std::ranges::contains(devices, track.articulationDevice, &StateDevice::id);
-    return there ? track.articulationDevice : INVALID_DEVICE_ID;
+std::optional<StateSource> sourceOf(const TrackInfo& track) {
+    const auto wanted = chosenSource(track);
+    if (wanted.sameAs({}))
+        return std::nullopt;
+    for (const auto& source : stateSources(track))
+        if (source.sameAs(wanted))
+            return source;
+    return std::nullopt;
 }
 
 std::vector<Choice> choicesFor(const TrackInfo& track) {
     std::vector<Choice> choices;
-    if (const auto device = sourceDevice(track); device != INVALID_DEVICE_ID) {
-        chain_walk::forEachDevice(
-            track.chain.fxChainElements, ChainNodePath::trackLevel(track.id),
-            chain_walk::Pads::Enter, [&](const DeviceInfo& candidate, const ChainNodePath&) {
-                if (candidate.id == device)
-                    for (const auto& state : NamedDeviceStates::getInstance().statesOf(candidate))
-                        choices.push_back({state.name, {}});
-            });
+    if (const auto source = sourceOf(track)) {
+        for (const auto& state : statesOf(track, *source))
+            choices.push_back({state.name, {}});
         return choices;
     }
     for (const auto& articulation : track.articulationSet.articulations)
@@ -428,9 +511,17 @@ bool setTrackSet(TrackId trackId, const ArticulationSet& set,
     CompoundOperationScope scope("Edit Articulations");
     auto& undo = UndoManager::getInstance();
     undo.executeCommand(std::make_unique<SetTrackArticulationsCommand>(
-        *track, set, track->articulationDevice, "Edit Articulations"));
+        *track, set, chosenSource(*track), "Edit Articulations"));
+    for (auto& rename : clipRenames(trackId, renames))
+        undo.executeCommand(std::move(rename));
+    return true;
+}
+
+std::vector<std::unique_ptr<UndoableCommand>> clipRenames(
+    TrackId trackId, const std::map<juce::String, juce::String>& renames) {
+    std::vector<std::unique_ptr<UndoableCommand>> commands;
     if (renames.empty())
-        return true;
+        return commands;
     auto& clips = ClipManager::getInstance();
     for (const auto clipId : clips.getClipsOnTrack(trackId)) {
         const auto* clip = clips.getClip(clipId);
@@ -439,18 +530,22 @@ bool setTrackSet(TrackId trackId, const ArticulationSet& set,
         auto before = clip->midiEventState();
         auto after = before;
         if (renameIn(after, renames))
-            undo.executeCommand(std::make_unique<SetMidiEventStateCommand>(
+            commands.push_back(std::make_unique<SetMidiEventStateCommand>(
                 clipId, std::move(before), std::move(after), "Rename Articulation"));
     }
-    return true;
+    return commands;
 }
 
-bool setTrackSource(TrackId trackId, DeviceId device) {
+bool setTrackSource(TrackId trackId, const StateSource& source) {
     const auto* track = TrackManager::getInstance().getTrack(trackId);
     if (track == nullptr)
         return false;
     return UndoManager::getInstance().executeCommand(std::make_unique<SetTrackArticulationsCommand>(
-        *track, track->articulationSet, device, "Set Articulation Source"));
+        *track, track->articulationSet, source, "Set Articulation Source"));
+}
+
+void followRacks() {
+    static RackFollower follower;
 }
 
 }  // namespace magda::articulations

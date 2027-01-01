@@ -17,6 +17,7 @@
 #include "../project/serialization/ProjectSerializer.hpp"
 #include "AutomationManager.hpp"
 #include "ChainWalk.hpp"
+#include "ClipArticulations.hpp"
 #include "ClipManager.hpp"
 #include "Config.hpp"
 #include "RackDevices.hpp"
@@ -2614,6 +2615,31 @@ void recordChainNoteDelayDrag(const std::vector<std::pair<ChainNodePath, ChainNo
     undo.endCompoundOperation();
 }
 
+namespace {
+
+/// Renames the chain, and with it the articulation the track's clips may call by its name.
+std::vector<std::unique_ptr<UndoableCommand>> renameChain(const ChainNodePath& chainPath,
+                                                          const juce::String& name) {
+    auto& tracks = TrackManager::getInstance();
+    const auto* track = tracks.getTrack(chainPath.trackId);
+    if (track == nullptr)
+        return {};
+    const auto before = articulations::choicesFor(*track);
+    tracks.setChainName(chainPath, name);
+    const auto after = articulations::choicesFor(*track);
+
+    std::map<juce::String, juce::String> renames;
+    for (std::size_t i = 0; i < std::min(before.size(), after.size()); ++i)
+        if (before[i].name != after[i].name)
+            renames[before[i].name] = after[i].name;
+    auto commands = articulations::clipRenames(chainPath.trackId, renames);
+    for (const auto& command : commands)
+        command->execute();
+    return commands;
+}
+
+}  // namespace
+
 SetChainPropertiesByPathCommand::SetChainPropertiesByPathCommand(ChainNodePath chainPath,
                                                                  ChainPropertyPatch patch)
     : chainPath_(std::move(chainPath)), patch_(std::move(patch)) {}
@@ -2628,7 +2654,7 @@ void SetChainPropertiesByPathCommand::execute() {
         captured_ = true;
     }
     if (patch_.name)
-        tracks.setChainName(chainPath_, *patch_.name);
+        clipRenames_ = renameChain(chainPath_, *patch_.name);
     if (patch_.outputIndex)
         tracks.setChainOutput(chainPath_, *patch_.outputIndex);
     if (patch_.muted)
@@ -2659,6 +2685,9 @@ void SetChainPropertiesByPathCommand::undo() {
     if (!executed_ || !captured_)
         return;
     auto& tracks = TrackManager::getInstance();
+    for (const auto& rename : clipRenames_)
+        rename->undo();
+    clipRenames_.clear();
     tracks.setChainName(chainPath_, previous_.name);
     tracks.setChainOutput(chainPath_, previous_.outputIndex);
     tracks.setChainMuted(chainPath_, previous_.muted);

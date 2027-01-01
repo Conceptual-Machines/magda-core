@@ -11,6 +11,7 @@
 #include "../audio/sampling/SamplerArticulations.hpp"
 #include "../core/ArticulationModulatorStates.hpp"
 #include "../core/ChainWalk.hpp"
+#include "../core/ClipArticulations.hpp"
 #include "../core/Config.hpp"
 #include "../core/SamplerDevices.hpp"
 #include "../core/TrackManager.hpp"
@@ -156,6 +157,7 @@ void bringUp() {
 
     sampler_articulations::publish();
     articulation_modulator::publishStates();
+    articulations::followRacks();
 
     hookProjectState();
 }

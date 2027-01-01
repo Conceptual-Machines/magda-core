@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "core/StateSelectMessage.hpp"
+
 namespace magda::engine {
 
 namespace {
@@ -30,7 +32,7 @@ std::uint64_t numbered(const HitRouter::Chains& chains) {
 void HitRouter::prepare(double sampleRate) {
     sampleRate_ = sampleRate;
     fadeSamples_ = std::max(1, static_cast<int>(std::lround(kFadeSeconds * sampleRate)));
-    picker_.restart();
+    restart();
     count_ = 0;
     stamps_.fill(0);
     forgetNotes();
@@ -58,6 +60,11 @@ void HitRouter::process(const Chains& chains, const juce::MidiBuffer& in, juce::
 
         // A system exclusive passes as bytes: making a message of it allocates.
         if (metadata.numBytes > 3) {
+            if (const auto select = StateSelectMessage::parse(metadata.data, metadata.numBytes);
+                select && select->device == StateSelectMessage::rackTarget(chains.rack)) {
+                selected_ = select->state + 1;
+                continue;
+            }
             for (auto* out : outs)
                 out->addEvent(metadata.data, metadata.numBytes, at);
             continue;
@@ -65,8 +72,11 @@ void HitRouter::process(const Chains& chains, const juce::MidiBuffer& in, juce::
 
         const auto message = metadata.getMessage();
         // The keys that pick a variation sound in no chain.
-        if (message.isNoteOn() ? keys_.press(message.getNoteNumber(), variations_)
-                               : message.isNoteOff() && keys_.release(message.getNoteNumber()))
+        if (message.isNoteOn() && keys_.press(message.getNoteNumber(), variations_)) {
+            selected_ = 0;
+            continue;
+        }
+        if (message.isNoteOff() && keys_.release(message.getNoteNumber()))
             continue;
         if (message.isAllNotesOff() || message.isAllSoundOff())
             keys_.releaseAll();
@@ -149,7 +159,8 @@ std::uint64_t HitRouter::pick(const Chains& chains, int note, int velocity) {
         }
     }
 
-    const int turn = chains.rules.firstKey >= 0 ? keyed(lowest) : picker_.pick(chains.rules.order);
+    const int picked = pickedVariation();
+    const int turn = picked > 0 ? takePicked(picked, lowest) : picker_.pick(chains.rules.order);
     for (std::size_t port = 0; port < count_; ++port) {
         const int variation = chains.routes[port].variation;
         const auto bit = bitOf(static_cast<int>(port));
@@ -163,8 +174,8 @@ std::uint64_t HitRouter::pick(const Chains& chains, int note, int velocity) {
     return taking;
 }
 
-int HitRouter::keyed(int lowest) {
-    if (const int picked = keys_.picked(variations_); picker_.take(picked))
+int HitRouter::takePicked(int picked, int lowest) {
+    if (picker_.take(picked))
         return picked;
     picker_.take(lowest);
     return lowest;

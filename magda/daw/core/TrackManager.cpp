@@ -1127,6 +1127,7 @@ TrackId TrackManager::duplicateTrack(TrackId trackId, bool includeDevices,
     remap.racks = std::move(ids.racks);
     remap.chains = std::move(ids.chains);
     remapDuplicateId(remap.devices, newTrack.articulationDevice);
+    remapDuplicateId(remap.racks, newTrack.articulationRack);
     remapDuplicatedLinks(newTrack.macros, newTrack.mods, ChainNodePath::trackLevel(newTrack.id),
                          remap);
     remapDuplicatedElements(newTrack.chain.fxChainElements, ChainNodePath::trackLevel(newTrack.id),
@@ -1736,12 +1737,16 @@ void TrackManager::setTrackMixerFaderTopInset(TrackId trackId, int inset) {
 }
 
 void TrackManager::setTrackArticulations(TrackId trackId, const ArticulationSet& set,
-                                         DeviceId device) {
+                                         DeviceId device, RackId rack, bool modulators) {
     auto* track = getTrack(trackId);
-    if (track == nullptr || (track->articulationSet == set && track->articulationDevice == device))
+    if (track == nullptr ||
+        (track->articulationSet == set && track->articulationDevice == device &&
+         track->articulationRack == rack && track->articulationModulators == modulators))
         return;
     track->articulationSet = set;
     track->articulationDevice = device;
+    track->articulationRack = rack;
+    track->articulationModulators = modulators;
     notifyTrackPropertyChanged(trackId);
     MidiEventGenerators::getInstance().changed();
 }

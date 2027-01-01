@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <map>
 #include <utility>
 
 namespace magda {
@@ -29,6 +30,22 @@ int variationCountOf(const RackInfo& rack) {
     for (const auto& chain : rack.chains)
         count = std::max(count, chain.variation);
     return count;
+}
+
+std::vector<NamedVariation> namedVariationsOf(const RackInfo& rack) {
+    std::map<int, juce::String> firstChains;
+    for (const auto& chain : rack.chains)
+        if (chain.outputIndex == 0 && chain.variation > 0)
+            firstChains.try_emplace(chain.variation, chain.name);
+
+    std::vector<NamedVariation> named;
+    for (const auto& [variation, chainName] : firstChains) {
+        auto name = chainName;
+        while (name.isEmpty() || std::ranges::contains(named, name, &NamedVariation::name))
+            name = (name + " " + juce::String(variation)).trim();
+        named.push_back({variation, name});
+    }
+    return named;
 }
 
 void numberRoundRobin(RackInfo& rack) {

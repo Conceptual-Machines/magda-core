@@ -268,12 +268,43 @@ TEST_CASE("A link whose value is not known yet leaves its parameter alone",
     CHECK(session.device(7).level == approx(0.35f));
 }
 
-TEST_CASE("The Articulation lane's state reaches the device's modulator",
+TEST_CASE("The Articulation lane's state reaches the modulators it names, wherever they are",
           "[engine][mod][articulations][3922]") {
-    Session session(deviceTrack(articulationsMod(kTopLevel, {0.2f, 0.7f})));
-    session.render();
-    const auto bytes = StateSelectMessage{7, 1}.bytes();
-    session.factory.midi.pending.addEvent(bytes.data(), StateSelectMessage::kSize, 0);
-    session.render();
+    const auto mod = articulationsMod(kTopLevel, {0.2f, 0.7f});
+    const auto inRack = ControlTarget::pluginParam(
+        ChainNodePath::trackLevel(1).withRack(2).withChain(3).withDevice(7), 0);
+
+    auto track = makeTrack(1);
+    DeviceId address = INVALID_DEVICE_ID;
+    SECTION("a device's") {
+        track = deviceTrack(mod);
+        address = 7;
+    }
+    SECTION("a rack's") {
+        ChainInfo chain;
+        chain.id = 3;
+        chain.elements.push_back(makeDeviceElement(makeInstrument(7)));
+        RackInfo rack;
+        rack.id = 2;
+        rack.mods = {articulationsMod(inRack, {0.2f, 0.7f})};
+        rack.chains.push_back(std::move(chain));
+        track.chain.fxChainElements.push_back(makeRackElement(std::move(rack)));
+        address = StateSelectMessage::rackModulators(2);
+    }
+    SECTION("the track's") {
+        track.chain.fxChainElements.push_back(makeDeviceElement(makeInstrument(7)));
+        track.mods = {mod};
+        address = StateSelectMessage::trackModulators(1);
+    }
+
+    Session session(std::move(track));
+    const auto select = [&session](DeviceId to, int state) {
+        const auto bytes = StateSelectMessage{to, state}.bytes();
+        session.factory.midi.pending.addEvent(bytes.data(), StateSelectMessage::kSize, 0);
+        session.render();
+    };
+    select(address + 1, 1);
+    CHECK(session.device(7).level == approx(0.2f));
+    select(address, 1);
     CHECK(session.device(7).level == approx(0.7f));
 }

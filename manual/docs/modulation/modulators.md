@@ -136,7 +136,7 @@ The switch keys are silent: they are taken out at the start of the track, so no 
 
 Before a key is pressed, the first state is picked. Automation of a linked parameter wins over the key's value, and other modulators add to it.
 
-With an Articulations modulator on a device, its states can be picked by name from the [Articulation lane](../panels/piano-roll.md): choose the device as the track's articulation source.
+The states can also be picked by name from the [Articulation lane](../panels/piano-roll.md#articulations): point the lane at the device that has the modulator, or at the modulator itself when it is on a rack or on the track. Renaming a state then renames it in the track's clips.
 
 !!! note
     Turning a knob in a plug-in's own window does not set the key's value. Use the parameter's slot in the device, or the link's slider.

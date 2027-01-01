@@ -1,16 +1,19 @@
 // SPDX-FileCopyrightText: Conceptual Machines
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <array>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include "../MidiClipTestAccess.hpp"
+#include "magda/daw/core/ArticulationModulator.hpp"
 #include "magda/daw/core/ArticulationSet.hpp"
 #include "magda/daw/core/ClipArticulations.hpp"
 #include "magda/daw/core/ClipManager.hpp"
 #include "magda/daw/core/MidiEventGenerators.hpp"
 #include "magda/daw/core/NamedDeviceStates.hpp"
 #include "magda/daw/core/StateSelectMessage.hpp"
+#include "magda/daw/core/TrackCommands.hpp"
 #include "magda/daw/core/TrackManager.hpp"
 #include "magda/daw/core/UndoManager.hpp"
 #include "magda/daw/project/serialization/ProjectSerializer.hpp"
@@ -389,11 +392,11 @@ TEST_CASE("The lane selects the states of the device it is pointed at", "[articu
                                                    held(6.0, "Legato")};
 
     // The set is the source until the track is told otherwise.
-    REQUIRE(articulations::stateDevices(f.live()).size() == 1);
+    REQUIRE(articulations::stateSources(f.live()).size() == 1);
     CHECK(articulations::choicesFor(f.live()).size() == 4);
     CHECK(articulations::playbackEvents(clip, f.live()).size() == 1);
 
-    REQUIRE(articulations::setTrackSource(f.track, device));
+    REQUIRE(articulations::setTrackSource(f.track, {.device = device}));
     REQUIRE(articulations::choicesFor(f.live()).size() == 2);
     CHECK(articulations::choicesFor(f.live())[1].name == "Lead");
     const auto events = articulations::playbackEvents(clip, f.live());
@@ -405,14 +408,14 @@ TEST_CASE("The lane selects the states of the device it is pointed at", "[articu
 
     // Without its publisher the lane is back on the set.
     NamedDeviceStates::getInstance().remove("test");
-    CHECK(articulations::sourceDevice(f.live()) == INVALID_DEVICE_ID);
+    CHECK_FALSE(articulations::sourceOf(f.live()).has_value());
     CHECK(articulations::choicesFor(f.live()).size() == 4);
 }
 
 TEST_CASE("A project keeps a track's articulations", "[articulations][project][3885]") {
     const Fixture f;
     const auto device = f.addStateDevice();
-    REQUIRE(articulations::setTrackSource(f.track, device));
+    REQUIRE(articulations::setTrackSource(f.track, {.device = device}));
 
     const auto json = ProjectSerializer::serializeProject(ProjectInfo{});
     TrackManager::getInstance().clearAllTracks();
@@ -427,14 +430,178 @@ TEST_CASE("A project keeps a track's articulations", "[articulations][project][3
 TEST_CASE("A duplicated track points at its own copy of the device", "[articulations][3885]") {
     const Fixture f;
     const auto device = f.addStateDevice();
-    REQUIRE(articulations::setTrackSource(f.track, device));
+    REQUIRE(articulations::setTrackSource(f.track, {.device = device}));
 
     const auto copyId = TrackManager::getInstance().duplicateTrack(f.track);
     const auto* copy = TrackManager::getInstance().getTrack(copyId);
     REQUIRE(copy != nullptr);
     CHECK(copy->articulationSet == strings());
     CHECK(copy->articulationDevice != device);
-    CHECK(articulations::sourceDevice(*copy) == copy->articulationDevice);
+    CHECK(articulations::sourceOf(*copy)->device == copy->articulationDevice);
+}
+
+TEST_CASE("The lane picks the states of a rack's or the track's Articulations modulator",
+          "[articulations][3922]") {
+    const Fixture f;
+    auto& tracks = TrackManager::getInstance();
+    const auto rackId = tracks.addRackToTrack(f.track, "Strings");
+    const auto add = [&](const ChainNodePath& path, const char* first) {
+        tracks.addMod(path, 0, ModType::Extension, LFOWaveform::Sine,
+                      articulation_modulator::kTypeId);
+        tracks.setModExtensionState(path, 0,
+                                    articulation_modulator::States{24, {first, "Short"}}.toVar());
+    };
+    add(ChainNodePath::trackLevel(f.track), "Soft");
+    add(ChainNodePath::rack(f.track, rackId), "Dark");
+
+    const auto sources = articulations::stateSources(f.live());
+    REQUIRE(sources.size() == 2);
+    CHECK(sources[1].name == "Strings: Articulations 1");
+    const std::array expected{
+        std::pair{juce::String("Soft"), StateSelectMessage::trackModulators(f.track)},
+        std::pair{juce::String("Dark"), StateSelectMessage::rackModulators(rackId)}};
+
+    for (std::size_t i = 0; i < sources.size(); ++i) {
+        REQUIRE(articulations::setTrackSource(f.track, sources[i]));
+        const auto choices = articulations::choicesFor(f.live());
+        REQUIRE(choices.size() == 2);
+        CHECK(choices.front().name == expected[i].first);
+
+        auto clip = midiClip(static_cast<ClipId>(i) + 1, 0.0, 4.0);
+        clip.extensionLanes[articulations::kLaneId] = {held(0.0, "Short")};
+        const auto events =
+            articulations::playbackEvents(*ClipManager::getInstance().getClip(f.place(clip)));
+        REQUIRE(events.size() == 1);
+        CHECK(events.front().data1 == 1);
+        CHECK(events.front().stateDevice == expected[i].second);
+    }
+
+    const auto* copy = tracks.getTrack(tracks.duplicateTrack(f.track));
+    REQUIRE(copy != nullptr);
+    CHECK(articulations::sourceOf(*copy)->modulators);
+    CHECK(copy->articulationRack != rackId);
+
+    TrackInfo loaded;
+    REQUIRE(ProjectSerializer::deserializeTrackInfo(ProjectSerializer::serializeTrackInfo(f.live()),
+                                                    loaded));
+    CHECK(loaded.articulationModulators);
+}
+
+TEST_CASE("The lane picks the variations of the rack it is pointed at", "[articulations][3921]") {
+    const Fixture f;
+    auto& tracks = TrackManager::getInstance();
+    const auto rackId = tracks.addRackToTrack(f.track, "Strings");
+    const auto rackPath = ChainNodePath::rack(f.track, rackId);
+    tracks.addChainToRack(rackPath, "");
+    while (tracks.getRackByPath(rackPath)->chains.size() < 4)
+        tracks.addChainToRack(rackPath, "");
+    const auto chain = [&](std::size_t index) {
+        return rackPath.withChain(tracks.getRackByPath(rackPath)->chains[index].id);
+    };
+    const std::array<std::pair<const char*, int>, 4> chains{
+        {{"Spiccato", 3}, {"Legato", 1}, {"Room", 0}, {"Legato", 2}}};
+    const auto nameChain = [&](std::size_t index, const juce::String& name) {
+        ChainPropertyPatch patch;
+        patch.name = name;
+        UndoManager::getInstance().executeCommand(
+            std::make_unique<SetChainPropertiesByPathCommand>(chain(index), patch));
+    };
+    CHECK(articulations::stateSources(f.live()).empty());
+    for (std::size_t i = 0; i < chains.size(); ++i) {
+        nameChain(i, chains[i].first);
+        tracks.setChainVariation(chain(i), chains[i].second);
+    }
+
+    const auto names = [&] {
+        std::vector<juce::String> all;
+        for (const auto& choice : articulations::choicesFor(f.live()))
+            all.push_back(choice.name);
+        return all;
+    };
+    using Names = std::vector<juce::String>;
+    const auto sources = articulations::stateSources(f.live());
+    REQUIRE(sources.size() == 1);
+    CHECK(sources.front().rack == rackId);
+    REQUIRE(articulations::setTrackSource(f.track, sources.front()));
+    CHECK(names() == Names{"Legato", "Legato 2", "Spiccato"});
+
+    auto clip = midiClip(1, 0.0, 8.0);
+    clip.extensionLanes[articulations::kLaneId] = {held(0.0, "Spiccato"), held(4.0, "Legato 2")};
+    const auto id = f.place(clip);
+    const auto played = [&] {
+        std::vector<int> states;
+        for (const auto& event :
+             articulations::playbackEvents(*ClipManager::getInstance().getClip(id))) {
+            CHECK(event.stateDevice == StateSelectMessage::rackTarget(rackId));
+            states.push_back(event.data1);
+        }
+        return states;
+    };
+    CHECK(played() == std::vector{2, 1});
+
+    SECTION("a renamed chain renames it in the clips, in one step") {
+        nameChain(0, "Staccato");
+        CHECK(laneOf(id) == Lane{{0.0, "Staccato"}, {4.0, "Legato 2"}});
+        CHECK(played() == std::vector{2, 1});
+        UndoManager::getInstance().undo();
+        CHECK(names() == Names{"Legato", "Legato 2", "Spiccato"});
+        CHECK(laneOf(id) == Lane{{0.0, "Spiccato"}, {4.0, "Legato 2"}});
+        UndoManager::getInstance().redo();
+        CHECK(laneOf(id) == Lane{{0.0, "Staccato"}, {4.0, "Legato 2"}});
+    }
+    SECTION("a copy of the track points at its own rack") {
+        const auto* copy = tracks.getTrack(tracks.duplicateTrack(f.track));
+        REQUIRE(copy != nullptr);
+        CHECK(copy->articulationRack != rackId);
+        CHECK(articulations::sourceOf(*copy)->rack == copy->articulationRack);
+    }
+    SECTION("a project keeps it") {
+        const auto json = ProjectSerializer::serializeProject(ProjectInfo{});
+        tracks.clearAllTracks();
+        ProjectInfo info;
+        REQUIRE(ProjectSerializer::deserializeProject(json, info));
+        CHECK(articulations::sourceOf(f.live())->rack == rackId);
+    }
+    SECTION("without variations the lane is back on the set") {
+        for (std::size_t i = 0; i < chains.size(); ++i)
+            tracks.setChainVariation(chain(i), 0);
+        CHECK_FALSE(articulations::sourceOf(f.live()).has_value());
+        CHECK(articulations::choicesFor(f.live()).size() == 4);
+    }
+}
+
+TEST_CASE("Playback hears of a change to a rack's variations", "[articulations][3921]") {
+    const juce::ScopedJuceInitialiser_GUI gui;  // change messages need the message manager
+    const Fixture f;
+    articulations::followRacks();
+    struct Counter : juce::ChangeListener {
+        int changes = 0;
+        void changeListenerCallback(juce::ChangeBroadcaster*) override {
+            ++changes;
+        }
+    } counter;
+    auto& states = NamedDeviceStates::getInstance();
+    states.addChangeListener(&counter);
+    const auto changes = [&] {
+        states.dispatchPendingMessages();
+        return std::exchange(counter.changes, 0);
+    };
+    auto& tracks = TrackManager::getInstance();
+    const auto rackPath = ChainNodePath::rack(f.track, tracks.addRackToTrack(f.track, "Strings"));
+    if (tracks.getRackByPath(rackPath)->chains.empty())
+        tracks.addChainToRack(rackPath, "Chain 1");
+    const auto chain = rackPath.withChain(tracks.getRackByPath(rackPath)->chains.front().id);
+    changes();
+
+    tracks.setChainVolume(chain, -3.0f);
+    CHECK(changes() == 0);
+    tracks.setChainVariation(chain, 2);
+    CHECK(changes() == 1);
+    tracks.setChainName(chain, "Pizzicato");
+    CHECK(changes() == 1);
+    tracks.setChainVolume(chain, 0.0f);
+    CHECK(changes() == 0);
+    states.removeChangeListener(&counter);
 }
 
 TEST_CASE("A state select message carries any device id", "[articulations][3885]") {

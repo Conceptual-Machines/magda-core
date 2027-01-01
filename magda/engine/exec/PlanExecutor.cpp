@@ -19,6 +19,19 @@
 namespace magda::engine {
 namespace {
 
+/// How a StateSelectMessage names the owner of the modulator @p key.
+DeviceId stateAddressOf(const ParamKey& key) {
+    switch (key.scope) {
+        case ParamKey::Scope::Device:
+            return key.device.deviceId;
+        case ParamKey::Scope::Rack:
+            return StateSelectMessage::rackModulators(key.rackId);
+        case ParamKey::Scope::Track:
+            return StateSelectMessage::trackModulators(key.trackId);
+    }
+    return INVALID_DEVICE_ID;
+}
+
 /**
  * @brief Every MIDI op behind each device, by key.
  *
@@ -1829,10 +1842,9 @@ void PlanExecutor::feedNoteTriggers(std::size_t op, const juce::MidiBuffer& midi
             const auto message = metadata.getMessage();
             const auto at = metadata.samplePosition;
 
-            // The articulation lane's choice, for the modulators on the device it names (#3885).
+            // The articulation lane's choice, for the modulators it names (#3885).
             if (const auto select = StateSelectMessage::parse(metadata.data, metadata.numBytes)) {
-                if (modifier.key.scope == ParamKey::Scope::Device &&
-                    modifier.key.device.deviceId == select->device)
+                if (select->device == stateAddressOf(modifier.key))
                     mods.queueNote(index, table, block, at, ModNote::State, select->state);
                 continue;
             }
@@ -2421,6 +2433,7 @@ void PlanExecutor::renderHits(std::size_t i, const OpValue& value, const BlockIn
     HitRouter::Chains chains{.zones = op.zoneRoutes,
                              .routes = op.hitRoutes,
                              .rules = op.hitRules,
+                             .rack = op.key.rackId,
                              .playable = value.playableChains};
     if (const auto selector = chainSelectorFor(i, value); selector >= 0.0f)
         for (std::size_t port = 0; port < op.zoneRoutes.size(); ++port)
