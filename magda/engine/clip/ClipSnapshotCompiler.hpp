@@ -73,6 +73,10 @@ struct ClipLane {
     /// Events extensions add to MIDI clips, by clip (#3640). Compiled with the clip's own.
     std::map<ClipId, std::vector<GeneratedMidiEvent>> generatedMidi;
 
+    /// The channels of the track's multichannel rack in chain order, empty without one (#3938).
+    /// The clips' notes name the one they play on, or 0 without one (playedRackChannels()).
+    std::vector<int> rackChannels;
+
     /// The track's TrackInfo::playbackMode. In Session mode the arrangement
     /// clips above are silenced at render time (#2485); the compiler copies
     /// it onto TrackClipPlayback unchanged.

@@ -4,6 +4,7 @@
 #include "NoteInspector.hpp"
 
 #include <algorithm>
+#include <set>
 
 #include "../../state/TimelineController.hpp"
 #include "../../themes/ActiveTheme.hpp"
@@ -13,6 +14,7 @@
 #include "core/ClipManager.hpp"
 #include "core/MidiNoteCommands.hpp"
 #include "core/NamedDeviceStates.hpp"
+#include "core/RackChannels.hpp"
 #include "core/UndoManager.hpp"
 
 namespace magda::daw::ui {
@@ -210,10 +212,18 @@ NoteInspector::NoteInspector() {
         "The articulation of the selected notes, or the one the Articulation lane holds.");
     articulation_.onChange = [this] { articulationChosen(); };
     addChildComponent(articulation_);
+
+    clip_style::caption(channelLabel_, "Channel");
+    addChildComponent(channelLabel_);
+    clip_style::combo(channel_);
+    channel_.setTooltip("The channel of the track's multichannel rack the selected notes play on.");
+    channel_.onChange = [this] { channelChosen(); };
+    addChildComponent(channel_);
 }
 
 NoteInspector::~NoteInspector() {
     articulation_.setLookAndFeel(nullptr);
+    channel_.setLookAndFeel(nullptr);
     magda::TrackManager::getInstance().removeListener(this);
     magda::NamedDeviceStates::getInstance().removeChangeListener(this);
     magda::ClipManager::getInstance().removeListener(this);
@@ -258,7 +268,9 @@ void NoteInspector::resized() {
     row(noteVelocityLabel_, *noteVelocityValue_);
     row(noteStartLabel_, *noteStartValue_);
     row(noteLengthLabel_, *noteLengthValue_);
-    row(articulationLabel_, articulation_);
+    if (articulation_.isVisible())
+        row(articulationLabel_, articulation_);
+    row(channelLabel_, channel_);
 }
 
 void NoteInspector::setSelectedNotes(const magda::NoteSelection& selection) {
@@ -272,6 +284,7 @@ void NoteInspector::updateFromSelectedNotes() {
     showNoteControls(hasSelection);
 
     refreshArticulation();
+    refreshChannel();
     if (!hasSelection)
         return;
 
@@ -456,12 +469,53 @@ void NoteInspector::refreshDisplayValues() {
     computeMultiRange();
     refreshMultiRangeDisplay();
     refreshArticulation();
+    refreshChannel();
 }
 
 void NoteInspector::trackPropertyChanged(int trackId) {
     const auto* clip = magda::ClipManager::getInstance().getClip(noteSelection_.clipId);
     if (clip != nullptr && clip->trackId == trackId)
         refreshArticulation();
+}
+
+void NoteInspector::trackDevicesChanged(magda::TrackId trackId) {
+    const auto* clip = magda::ClipManager::getInstance().getClip(noteSelection_.clipId);
+    if (clip != nullptr && clip->trackId == trackId)
+        refreshChannel();
+}
+
+void NoteInspector::refreshChannel() {
+    const auto* clip = magda::ClipManager::getInstance().getClip(noteSelection_.clipId);
+    const auto* track =
+        clip != nullptr ? magda::TrackManager::getInstance().getTrack(clip->trackId) : nullptr;
+    const auto* rack = track != nullptr ? magda::multichannelRackOf(*track) : nullptr;
+    const bool shown = noteSelection_.isValid() && rack != nullptr;
+    channelLabel_.setVisible(shown);
+    channel_.setVisible(shown);
+    channel_.clear(juce::dontSendNotification);
+    resized();
+    if (!shown)
+        return;
+
+    channel_.setEnabled(!track->frozen);
+    for (const auto& chain : rack->chains)
+        channel_.addItem(magda::channelName(chain), chain.channel);
+    std::set<int> used;
+    for (const size_t index : noteSelection_.noteIndices)
+        if (index < clip->midiNotes.size()) {
+            const int channel = clip->midiNotes[index].rackChannel;
+            used.insert(channel == 0 ? magda::playedChannel(*rack, 0) : channel);
+        }
+    const bool one = used.size() == 1;
+    channel_.setTextWhenNothingSelected(one ? "No channel" : "Mixed");
+    if (one && magda::findChannel(*rack, *used.begin()) != nullptr)
+        channel_.setSelectedId(*used.begin(), juce::dontSendNotification);
+}
+
+void NoteInspector::channelChosen() {
+    if (const int channel = channel_.getSelectedId(); channel > 0)
+        magda::setMidiNotesRackChannelWithUndo(noteSelection_.clipId, noteSelection_.noteIndices,
+                                               channel);
 }
 
 void NoteInspector::changeListenerCallback(juce::ChangeBroadcaster*) {
@@ -478,6 +532,7 @@ void NoteInspector::refreshArticulation() {
     articulationLabel_.setVisible(shown);
     articulation_.setVisible(shown);
     articulation_.clear(juce::dontSendNotification);
+    resized();
     if (!shown)
         return;
 

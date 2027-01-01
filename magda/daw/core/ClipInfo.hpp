@@ -104,6 +104,9 @@ struct MidiNote {
     bool keyswitch = false;
     /// Kept in the clip and drawn, but neither played nor exported (#3771).
     bool muted = false;
+    /// The channel of the track's multichannel rack this note plays, 0 for none: then the first.
+    /// Not a MIDI channel, which per-note expression uses (#3938).
+    int rackChannel = 0;
     EventId id = INVALID_EVENT_ID;
 
     /// Extension data by drawer lane id (#3639). Replaced, never changed in place: copies share it.

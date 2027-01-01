@@ -17,6 +17,8 @@
 #include <utility>
 #include <vector>
 
+#include "core/NoteTagMessage.hpp"
+
 /**
  * @file LiveMidiQueue.hpp
  * @brief How a live note crosses into the audio callback (#2579).
@@ -31,21 +33,21 @@ namespace magda::daw::engine_host {
 
 class LiveMidiQueue {
   public:
-    /// One short message, already resolved to the source it belongs to and the
-    /// buffer that source was holding when it was resolved.
+    /// One short message, or the tag ahead of an auditioned note, already resolved to the source it
+    /// belongs to and the buffer that source was holding when it was resolved.
     struct Event {
         int source = 0;
         int slot = -1;
-        juce::uint8 bytes[3]{};
+        juce::uint8 bytes[NoteTagMessage::kSize]{};
         int size = 0;
     };
 
     /**
      * @brief Queue @p message under @p source. Any thread but the audio one.
      *
-     * SysEx and anything longer than three bytes is dropped and counted: a
-     * live note fits, and carrying a variable-length message would mean
-     * allocating for it.
+     * Anything longer than three bytes but a NoteTagMessage is dropped and
+     * counted: a live note fits, and carrying a variable-length message would
+     * mean allocating for it.
      *
      * @p slot travels with it because a queued event outlives the model: by
      * the time the callback reads this, @p source may be a track nobody has

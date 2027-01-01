@@ -1050,6 +1050,13 @@ ordinary notes on the MIDI wire while retaining their authored role.
 A note with `"muted": true` stays in the clip but is not played or exported.
 Absent on create, a note is unmuted; absent on update, it keeps its mute.
 
+`rackChannel` names the chain of the track's multichannel rack that plays the
+note, by the chain's `channel` in `devices.list`. 0, a number no chain has, and
+absent on create mean the first chain; absent on update, the note keeps its
+channel. A track without a multichannel rack plays every note and keeps the
+numbers. `racks.update` with `"multichannel": true` turns a rack at the top of
+a track into one; a track has at most one.
+
 A `note` event may carry the note's MPE lanes: `pitchExpression` as
 `{beat, semitones, tension}` points, and `timbreExpression` and
 `pressureExpression` as `{beat, value, tension}` points. `beat` is relative to

@@ -14,11 +14,13 @@
 #include "RackComponent.hpp"
 #include "core/ParameterInfo.hpp"
 #include "core/ParameterUtils.hpp"
+#include "core/RackChannels.hpp"
 #include "core/SelectionManager.hpp"
 #include "core/TrackCommands.hpp"
 #include "core/UndoManager.hpp"
 #include "layout/DeviceShellPainter.hpp"
 #include "layout/NodeHeaderStyles.hpp"
+#include "project/ProjectManager.hpp"
 #include "ui/components/common/MasterSpeakerButton.hpp"
 #include "ui/components/mixer/LevelMeterScale.hpp"
 #include "ui/themes/ActiveTheme.hpp"
@@ -293,17 +295,21 @@ void ChainRowComponent::paint(juce::Graphics& g) {
     }
 
     const auto name = columnsFor(getLocalBounds()).name;
-    g.setColour(device_shell::chainColour(colourIndex_));
-    g.fillEllipse(name.withWidth(8).withSizeKeepingCentre(8, 8).toFloat());
+    const auto dot = name.withWidth(8).withSizeKeepingCentre(8, 8).toFloat();
+    g.setColour(channel_ > 0 ? channelColour_ : device_shell::chainColour(colourIndex_));
+    g.fillEllipse(dot);
+    if (live_)
+        g.drawEllipse(dot.expanded(2.5f), 1.0f);
     if (nameLabel_.getText().isEmpty() && !nameLabel_.isBeingEdited()) {
         // A band name is the band's real name until the user gives it another.
-        const bool bandName = placeholderName_ != "Chain";
+        const auto placeholder =
+            channel_ > 0 ? "Channel " + juce::String(channel_) : placeholderName_;
+        const bool bandName = placeholder != "Chain";
         g.setColour(ActiveTheme::getColour(bandName ? ActiveTheme::DEVICE_VALUE_TEXT
                                                     : ActiveTheme::DEVICE_DIM2));
         const auto font = FontManager::getInstance().getUIFont(12.0f);
         g.setFont(bandName ? font : font.italicised());
-        g.drawText(placeholderName_, nameLabel_.getBounds(), juce::Justification::centredLeft,
-                   false);
+        g.drawText(placeholder, nameLabel_.getBounds(), juce::Justification::centredLeft, false);
     }
 
     if (view_ == View::Mix) {
@@ -338,6 +344,10 @@ void ChainRowComponent::mouseUp(const juce::MouseEvent& event) {
         commitVariation(variation);
         return;
     }
+    if (channel_ > 0 && dotArea().contains(event.getPosition())) {
+        showColourMenu();
+        return;
+    }
     applySelectionForClick(event.mods);
 }
 
@@ -348,8 +358,14 @@ void ChainRowComponent::mouseWheelMove(const juce::MouseEvent& event,
 }
 
 juce::String ChainRowComponent::getTooltip() {
-    return view_ == View::Variation ? cells_.tooltipAt(getMouseXYRelative(), "chain")
-                                    : juce::String();
+    if (view_ == View::Variation)
+        return cells_.tooltipAt(getMouseXYRelative(), "chain");
+    if (channel_ == 0)
+        return {};
+    if (dotArea().contains(getMouseXYRelative()))
+        return "Channel colour";
+    return "Channel " + juce::String(channel_) +
+           (live_ ? ". Live notes play and record here." : juce::String());
 }
 
 void ChainRowComponent::mouseDoubleClick(const juce::MouseEvent& event) {
@@ -379,6 +395,8 @@ void ChainRowComponent::applySelectionForClick(const juce::ModifierKeys& mods) {
         sel.toggleChainNodeSelection(nodePath_);
     else
         sel.selectChainNode(nodePath_);
+    if (channel_ > 0 && !mods.isShiftDown() && !mods.isCommandDown())
+        magda::TrackManager::getInstance().setRackLiveChannel(nodePath_.parent(), channel_);
 }
 
 void ChainRowComponent::rangeSelectFromAnchor() {
@@ -522,8 +540,13 @@ void ChainRowComponent::updateFromChain(const magda::ChainInfo& chain) {
     variation_ = chain.variation;
     noteDelay_ = chain.noteDelay;
     showNoteDelay();
-    if (const auto* rack = magda::TrackManager::getInstance().getRackByPath(nodePath_.parent()))
+    if (const auto* rack = magda::TrackManager::getInstance().getRackByPath(nodePath_.parent())) {
         zoneBar_.setMarker(modulatedSelector_.value_or(rack->chainSelector));
+        channel_ = rack->multichannel ? chain.channel : 0;
+        channelColour_ = juce::Colour(magda::channelColour(chain));
+        live_ = channel_ > 0 && !rack->liveByMidiChannel &&
+                magda::playedChannel(*rack, rack->liveChannel) == channel_;
+    }
 
     setAlpha(chain.bypassed ? kDisabledAlpha : 1.0f);
     repaint();
@@ -643,6 +666,44 @@ magda::ChainNoteDelay ChainRowComponent::delayFromLabel() const {
     else
         delay.ms = magda::ChainNoteDelay::snapMs(delayLabel_.getValue());
     return delay;
+}
+
+juce::Rectangle<int> ChainRowComponent::dotArea() const {
+    return columnsFor(getLocalBounds()).name.withWidth(16);
+}
+
+void ChainRowComponent::showColourMenu() {
+    const auto makeChip = [](juce::Colour colour) {
+        juce::Image chip(juce::Image::ARGB, 14, 14, true);
+        juce::Graphics g(chip);
+        g.setColour(colour);
+        g.fillRoundedRectangle(0.0f, 0.0f, 14.0f, 14.0f, 2.0f);
+        auto drawable = std::make_unique<juce::DrawableImage>();
+        drawable->setImage(chip);
+        return drawable;
+    };
+    const auto choose = [targets = editTargets()](std::uint32_t colour) {
+        return [targets, colour] {
+            magda::CompoundOperationScope scope("Set Chain Colour");
+            magda::ChainPropertyPatch patch;
+            patch.colour = colour;
+            for (const auto& path : targets)
+                magda::UndoManager::getInstance().executeCommand(
+                    std::make_unique<magda::SetChainPropertiesByPathCommand>(path, patch));
+        };
+    };
+
+    juce::PopupMenu menu;
+    menu.addItem("By Number", choose(0));
+    menu.addSeparator();
+    for (const auto& entry :
+         magda::ProjectManager::getInstance().getCurrentProjectInfo().defaults.colourPalette) {
+        juce::PopupMenu::Item item(entry.name);
+        item.image = makeChip(juce::Colour(entry.colour));
+        item.action = choose(entry.colour);
+        menu.addItem(std::move(item));
+    }
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this));
 }
 
 void ChainRowComponent::onMuteClicked() {

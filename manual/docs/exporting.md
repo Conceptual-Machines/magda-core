@@ -54,7 +54,7 @@ A progress window, *Exporting Audio…*, follows the render and has a **Cancel**
 
 | Option | Choices |
 |---|---|
-| **MIDI Format** | **Type 1 (Multi-Track)**, the default: a track per MAGDA track that has MIDI clips, named after it, after a first track holding the tempo and time signature. **Type 0 (Single Track)**: everything in one track |
+| **MIDI Format** | **Type 1 (Multi-Track)**, the default: a track per MAGDA track that has MIDI clips, named after it, after a first track holding the tempo and time signature. A track with a [multichannel rack](fx-chain.md#multichannel-racks) writes one track per channel that has notes, named after the channel, each with the clips' CC and pitch bend. **Type 0 (Single Track)**: everything in one track |
 | **Export Range** | **Entire Song**, **Time Selection** or **Loop Region**, available as for audio. **Entire Song** runs from the start of the arrangement to the end of its last MIDI clip |
 
 The file holds the clips' notes, CC and pitch bend, all on MIDI channel 1. The range starts at the beginning of the file, and notes that cross its end are cut there. The tempo is written once, the project tempo, with the project's time signature. Session view clips and automation lanes aren't exported.

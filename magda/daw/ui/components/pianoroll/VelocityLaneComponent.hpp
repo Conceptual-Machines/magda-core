@@ -64,6 +64,11 @@ class VelocityLaneComponent : public juce::Component, public juce::TooltipClient
         noteFilter_ = noteNumber;
         repaint();
     }
+    /// Shows and edits only the notes @p isShown accepts; the piano roll's active channel (#3938).
+    void setShownNotes(std::function<bool(const MidiNote&)> isShown) {
+        isShown_ = std::move(isShown);
+        repaint();
+    }
 
     // Callback for velocity changes
     std::function<void(ClipId, size_t noteIndex, int newVelocity)> onVelocityChanged;
@@ -83,8 +88,9 @@ class VelocityLaneComponent : public juce::Component, public juce::TooltipClient
     std::vector<ClipId> clipIds_;
     bool scaleAware_ = false;
     std::optional<int> noteFilter_;
+    std::function<bool(const MidiNote&)> isShown_;
     bool passesFilter(const MidiNote& note) const {
-        return !noteFilter_ || note.noteNumber == *noteFilter_;
+        return (!noteFilter_ || note.noteNumber == *noteFilter_) && (!isShown_ || isShown_(note));
     }
     double pixelsPerBeat_ = 50.0;
     int scrollOffsetX_ = 0;

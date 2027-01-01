@@ -9,6 +9,7 @@
 #include <atomic>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <span>
 #include <vector>
@@ -97,6 +98,9 @@ struct MidiTakeRecorderSettings {
     /// The slot whose run this take follows, instead of the transport (#2464).
     /// Absent for an arrangement take.
     std::optional<SlotRunTarget> slot;
+
+    /// The channels of the track's multichannel rack that live notes play (#3938), or null.
+    std::shared_ptr<const LiveRackChannels> rackChannels;
 };
 
 /** @brief The record thread's end of a MIDI take: the events, in arrival order. */

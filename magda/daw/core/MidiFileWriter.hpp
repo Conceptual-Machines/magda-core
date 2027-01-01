@@ -10,6 +10,10 @@
 
 #include "ClipInfo.hpp"
 
+namespace magda {
+struct TrackInfo;
+}
+
 namespace magda::daw {
 
 /**
@@ -24,6 +28,32 @@ struct ChordMarker {
     double lengthBeats = 4.0;
     juce::String chordName;
 };
+
+/** @brief One clip of an export, as it plays: its events run from its start. */
+struct MidiExportClip {
+    double startBeats = 0.0;
+    std::vector<MidiNote> notes;
+    std::vector<MidiCCData> cc;
+    std::vector<MidiPitchBendData> pitchBend;
+    std::vector<MidiProgramChangeData> programChanges;
+    std::vector<MidiChannelPressureData> pressure;
+    std::vector<MidiPolyAftertouchData> aftertouch;
+};
+
+/** @brief One track of an exported .mid file. */
+struct MidiExportTrack {
+    juce::String name;
+    std::vector<MidiExportClip> clips;
+};
+
+/**
+ * @brief @p track as a file with several tracks writes it: with a multichannel rack on @p source,
+ *        one track for each channel that has notes, named after the channel (#3938).
+ *
+ * Each of them carries the clips' CC, pitch bend, pressure and program changes, which reach every
+ * channel of the rack.
+ */
+std::vector<MidiExportTrack> exportTracksPerChannel(MidiExportTrack track, const TrackInfo& source);
 
 struct MidiFileWriter {
     /// Resolution of every .mid file MAGDA writes.

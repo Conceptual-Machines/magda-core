@@ -10,7 +10,8 @@ namespace magda::daw::engine_host {
 void LiveMidiQueue::push(int source, int slot, const juce::MidiMessage& message) {
     const auto size = message.getRawDataSize();
 
-    if (size <= 0 || size > 3 || message.isSysEx()) {
+    const auto isShort = size > 0 && size <= 3 && !message.isSysEx();
+    if (!isShort && !NoteTagMessage::parse(message.getRawData(), size)) {
         oversized_.fetch_add(1, std::memory_order_relaxed);
         return;
     }

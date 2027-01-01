@@ -3,8 +3,23 @@
 
 #include "remote_api.hpp"
 
-// A chain's zones and note delay, to and from the Remote API's JSON.
+// Racks and chains as the Remote API's JSON, with a chain's zones and note delay both ways.
 namespace magda::remote {
+
+namespace {
+
+juce::var nullableId(const std::optional<int>& id) {
+    return id ? juce::var(*id) : juce::var();
+}
+
+juce::Array<juce::var> idArray(const std::vector<int>& ids) {
+    juce::Array<juce::var> result;
+    for (const auto id : ids)
+        result.add(id);
+    return result;
+}
+
+}  // namespace
 
 juce::var toJson(const ChainZones& zones) {
     auto* object = new juce::DynamicObject();
@@ -62,6 +77,51 @@ ChainNoteDelay noteDelayFromJson(const juce::var& json, ChainNoteDelay delay) {
     if (json.hasProperty("noteValue"))
         delay.noteValue = ChainNoteDelay::clampedNoteValue(static_cast<int>(json["noteValue"]));
     return delay;
+}
+
+juce::var toJson(const ChainDto& dto) {
+    auto* object = new juce::DynamicObject();
+    object->setProperty("id", dto.id);
+    object->setProperty("rackId", dto.rackId);
+    object->setProperty("nodePath", toJson(dto.nodePath));
+    object->setProperty("name", dto.name);
+    object->setProperty("outputIndex", dto.outputIndex);
+    object->setProperty("muted", dto.muted);
+    object->setProperty("solo", dto.solo);
+    object->setProperty("bypassed", dto.bypassed);
+    object->setProperty("volumeDb", dto.volumeDb);
+    object->setProperty("pan", dto.pan);
+    object->setProperty("zones", toJson(dto.zones));
+    object->setProperty("noteDelay", toJson(dto.noteDelay));
+    object->setProperty("variation", dto.variation);
+    object->setProperty("channel", dto.channel);
+    object->setProperty("colourArgb", static_cast<juce::int64>(dto.colourArgb));
+    object->setProperty("deviceIds", idArray(dto.deviceIds));
+    object->setProperty("nestedRackIds", idArray(dto.nestedRackIds));
+    return object;
+}
+
+juce::var toJson(const RackDto& dto) {
+    auto* object = new juce::DynamicObject();
+    object->setProperty("id", dto.id);
+    object->setProperty("trackId", dto.trackId);
+    object->setProperty("parentRackId", nullableId(dto.parentRackId));
+    object->setProperty("parentChainId", nullableId(dto.parentChainId));
+    object->setProperty("nodePath", toJson(dto.nodePath));
+    object->setProperty("name", dto.name);
+    object->setProperty("bypassed", dto.bypassed);
+    object->setProperty("volumeDb", dto.volumeDb);
+    object->setProperty("pan", dto.pan);
+    object->setProperty("chainSelector", dto.chainSelector);
+    object->setProperty("variationOrder", dto.variationOrder);
+    object->setProperty("cutRepeats", dto.cutRepeats);
+    object->setProperty("variationKeys", dto.variationKeys);
+    object->setProperty("variationKey", dto.variationKey);
+    object->setProperty("multichannel", dto.multichannel);
+    object->setProperty("liveChannel", dto.liveChannel);
+    object->setProperty("liveByMidiChannel", dto.liveByMidiChannel);
+    object->setProperty("chainIds", idArray(dto.chainIds));
+    return object;
 }
 
 }  // namespace magda::remote

@@ -94,6 +94,9 @@ struct OpValue {
     /// rack's chain selector, negative where the chains' selector zones are not to be read.
     std::uint64_t playableChains = ~std::uint64_t{0};
     float chainSelector = -1.0f;
+    /// A multichannel rack's split (#3938): the channel live MIDI plays, 0 for the one its own
+    /// MIDI channel numbers.
+    int liveChannel = 0;
 
     /// A NoteDelay's delay: milliseconds, or beats when synced. Negative keeps the delay the
     /// line last ran at, which is what a table that does not apply should do.

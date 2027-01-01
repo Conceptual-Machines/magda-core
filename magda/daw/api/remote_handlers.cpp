@@ -33,6 +33,7 @@
 #include "../core/ParameterUtils.hpp"
 #include "../core/PluginParameterConfigStore.hpp"
 #include "../core/PresetManager.hpp"
+#include "../core/RackChannels.hpp"
 #include "../core/SourcePool.hpp"
 #include "../core/TempoMap.hpp"
 #include "../core/TimeStretchModes.hpp"
@@ -56,6 +57,7 @@
 #include "remote_jobs.hpp"
 #include "remote_midi_expression.hpp"
 #include "remote_project_commands.hpp"
+#include "remote_rack_patch.hpp"
 #include "remote_session_recordings.hpp"
 #include "selection_api.hpp"
 #include "session_api.hpp"
@@ -311,6 +313,8 @@ MidiEventDto midiEventInput(const juce::var& value, bool hasId) {
         event.keyswitch = readBool(value, "keyswitch");
         if (has(value, "muted"))
             event.muted = readBool(value, "muted");
+        if (has(value, "rackChannel"))
+            event.rackChannel = readInt(value, "rackChannel");
         event.pitchExpression = midiExpressionLaneFromJson(value["pitchExpression"], "semitones");
         event.timbreExpression = midiExpressionLaneFromJson(value["timbreExpression"], "value");
         event.pressureExpression = midiExpressionLaneFromJson(value["pressureExpression"], "value");
@@ -404,6 +408,7 @@ void appendMidiEvent(MidiEventState& state, const MidiEventDto& dto, EventId id)
         note.lengthBeats = dto.lengthBeats;
         note.keyswitch = dto.keyswitch;
         note.muted = dto.muted.value_or(false);
+        note.rackChannel = dto.rackChannel.value_or(0);
         assignNoteExpression(note, dto);
         state.notes.push_back(std::move(note));
     } else if (dto.type == "controlChange") {
@@ -448,6 +453,7 @@ void updateMidiEvent(MidiEventState& state, const MidiEventDto& dto) {
             note.lengthBeats = dto.lengthBeats;
             note.keyswitch = dto.keyswitch;
             note.muted = dto.muted.value_or(note.muted);
+            note.rackChannel = dto.rackChannel.value_or(note.rackChannel);
             assignNoteExpression(note, dto);
             return note;
         });
@@ -3990,37 +3996,25 @@ HandlerResult racksUpdate(MagdaApi& api, const juce::var& input, const RequestCo
         return HandlerResult::fail(ErrorCode::ValidationFailed, "rackPath must address a rack");
     if (!has(input, "bypassed") && !has(input, "volumeDb") && !has(input, "chainSelector") &&
         !has(input, "variationOrder") && !has(input, "cutRepeats") &&
-        !has(input, "variationKeys") && !has(input, "variationKey"))
+        !has(input, "variationKeys") && !has(input, "variationKey") &&
+        !has(input, "multichannel") && !has(input, "liveChannel") &&
+        !has(input, "liveByMidiChannel"))
         return HandlerResult::fail(ErrorCode::ValidationFailed,
                                    "rack update requires at least one property");
     const auto* rack = api.tracks().getRackByPath(*path);
     if (rack == nullptr)
         return HandlerResult::fail(ErrorCode::NotFound, "rack not found");
 
-    RackPropertyPatch patch;
-    if (has(input, "bypassed"))
-        patch.bypassed = readBool(input, "bypassed");
-    if (has(input, "volumeDb"))
-        patch.volumeDb = static_cast<float>(readDouble(input, "volumeDb"));
-    if (has(input, "chainSelector"))
-        patch.chainSelector = static_cast<float>(readDouble(input, "chainSelector"));
-    if (has(input, "variationOrder"))
-        patch.variationOrder = variationOrderFromName(input["variationOrder"].toString());
-    if (has(input, "cutRepeats"))
-        patch.cutRepeats = readBool(input, "cutRepeats");
-    if (has(input, "variationKeys"))
-        patch.variationKeys = readBool(input, "variationKeys");
-    if (has(input, "variationKey"))
-        patch.variationKey = readInt(input, "variationKey");
-    const bool unchanged =
-        (!patch.bypassed || *patch.bypassed == rack->bypassed) &&
-        (!patch.volumeDb || *patch.volumeDb == rack->volume) &&
-        (!patch.chainSelector || *patch.chainSelector == rack->chainSelector) &&
-        (!patch.variationOrder || *patch.variationOrder == rack->variationOrder) &&
-        (!patch.cutRepeats || *patch.cutRepeats == rack->cutRepeats) &&
-        (!patch.variationKeys || *patch.variationKeys == rack->variationKeys) &&
-        (!patch.variationKey || *patch.variationKey == rack->variationKey);
-    if (unchanged) {
+    const auto patch = rackPatchFromJson(input);
+    if (patch.multichannel.value_or(false)) {
+        const auto* track = api.tracks().getTrack(path->trackId);
+        if (track == nullptr || !canBeMultichannel(*track, rack->id))
+            return HandlerResult::fail(
+                ErrorCode::ValidationFailed,
+                "only one rack at the top of a track, with at most 64 chains and no bands, can be "
+                "multichannel");
+    }
+    if (changesNothing(patch, *rack)) {
         const auto projection = rackProjection(api, *path);
         return projection ? HandlerResult::unchanged(toJson(*projection))
                           : HandlerResult::fail(ErrorCode::InternalError, "rack projection failed");
@@ -4066,7 +4060,7 @@ HandlerResult chainsUpdate(MagdaApi& api, const juce::var& input, const RequestC
     if (!has(input, "name") && !has(input, "outputIndex") && !has(input, "muted") &&
         !has(input, "solo") && !has(input, "bypassed") && !has(input, "volumeDb") &&
         !has(input, "pan") && !has(input, "zones") && !has(input, "noteDelay") &&
-        !has(input, "variation"))
+        !has(input, "variation") && !has(input, "colourArgb"))
         return HandlerResult::fail(ErrorCode::ValidationFailed,
                                    "chain update requires at least one property");
     const auto* chain = api.tracks().getChainByPath(*path);
@@ -4094,6 +4088,8 @@ HandlerResult chainsUpdate(MagdaApi& api, const juce::var& input, const RequestC
         patch.noteDelay = noteDelayFromJson(input["noteDelay"], chain->noteDelay);
     if (has(input, "variation"))
         patch.variation = readInt(input, "variation");
+    if (has(input, "colourArgb"))
+        patch.colour = static_cast<std::uint32_t>(static_cast<juce::int64>(input["colourArgb"]));
 
     const bool unchanged = (!patch.name || *patch.name == chain->name) &&
                            (!patch.outputIndex || *patch.outputIndex == chain->outputIndex) &&
@@ -4104,7 +4100,8 @@ HandlerResult chainsUpdate(MagdaApi& api, const juce::var& input, const RequestC
                            (!patch.pan || *patch.pan == chain->pan) &&
                            (!patch.zones || *patch.zones == chain->zones) &&
                            (!patch.noteDelay || *patch.noteDelay == chain->noteDelay) &&
-                           (!patch.variation || *patch.variation == chain->variation);
+                           (!patch.variation || *patch.variation == chain->variation) &&
+                           (!patch.colour || *patch.colour == chain->colour);
     if (unchanged) {
         const auto projection = chainProjection(api, *path);
         return projection

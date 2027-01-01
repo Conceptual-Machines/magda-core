@@ -24,6 +24,7 @@
 #include "PadChannels.hpp"
 #include "PluginCapabilities.hpp"
 #include "PluginPreferences.hpp"
+#include "RackChannels.hpp"
 #include "RackDevices.hpp"
 #include "RackInfo.hpp"
 #include "RangesHelpers.hpp"
@@ -1774,7 +1775,8 @@ void TrackManager::setAudioEngine(AudioEngine* audioEngine) {
     }
 }
 
-void TrackManager::previewNote(TrackId trackId, int noteNumber, int velocity, bool isNoteOn) {
+void TrackManager::previewNote(TrackId trackId, int noteNumber, int velocity, bool isNoteOn,
+                               int rackChannel) {
     DBG("TrackManager::previewNote - Track=" << trackId << ", Note=" << noteNumber << ", Velocity="
                                              << velocity << ", On=" << (isNoteOn ? "YES" : "NO"));
 
@@ -1785,7 +1787,7 @@ void TrackManager::previewNote(TrackId trackId, int noteNumber, int velocity, bo
             DBG("TrackManager: Found track, forwarding to engine");
             // Convert TrackId to engine track ID string
             audioEngine_->previewNoteOnTrack(std::to_string(trackId), noteNumber, velocity,
-                                             isNoteOn);
+                                             isNoteOn, rackChannel);
         } else {
             DBG("TrackManager: WARNING - Track not found!");
         }
@@ -3091,13 +3093,14 @@ const RackInfo* TrackManager::getRackByPath(const ChainNodePath& rackPath) const
 
 ChainId TrackManager::addChainToRack(const ChainNodePath& rackPath, const juce::String& name) {
     if (auto* rack = getRackByPath(rackPath)) {
-        if (!ids_.chains.canTake(1) ||
+        if (!ids_.chains.canTake(1) || !hasRoomForChannel(*rack) ||
             !insertBandCrossover(*rack, static_cast<int>(rack->chains.size())))
             return INVALID_CHAIN_ID;
         ChainInfo chain;
         chain.id = ids_.chains.take();
         chain.name = name;
         rack->chains.push_back(chain);
+        numberChannels(*rack);
         notifyTrackDevicesChanged(rackPath.trackId);
         return chain.id;
     }
@@ -3165,13 +3168,14 @@ void TrackManager::removeChainByPath(const ChainNodePath& chainPath) {
 bool TrackManager::insertChainIntoRackByPath(const ChainNodePath& rackPath, ChainInfo chain,
                                              int index) {
     auto* rack = getRackByPath(rackPath);
-    if (rack == nullptr || chain.id == INVALID_CHAIN_ID)
+    if (rack == nullptr || chain.id == INVALID_CHAIN_ID || !hasRoomForChannel(*rack))
         return false;
 
     index = std::clamp(index, 0, static_cast<int>(rack->chains.size()));
     if (!insertBandCrossover(*rack, index))
         return false;
     rack->chains.insert(rack->chains.begin() + index, std::move(chain));
+    numberChannels(*rack);
     notifyTrackDevicesChanged(rackPath.trackId);
     return true;
 }
@@ -3385,6 +3389,48 @@ void TrackManager::setRackVariationKeys(const ChainNodePath& rackPath, bool on, 
     rack->variationKeys = on;
     rack->variationKey = clamped;
     notifyTrackDevicesChanged(rackPath.trackId);
+}
+
+bool TrackManager::setRackMultichannel(const ChainNodePath& rackPath, bool multichannel) {
+    auto* rack = getRackByPath(rackPath);
+    const auto* track = getTrack(rackPath.trackId);
+    if (rack == nullptr || track == nullptr ||
+        (multichannel && !canBeMultichannel(*track, rack->id)))
+        return false;
+    if (rack->multichannel == multichannel)
+        return true;
+    rack->multichannel = multichannel;
+    numberChannels(*rack);
+    if (multichannel && !rack->chains.empty())
+        rack->liveChannel = playedChannel(*rack, rack->liveChannel);
+    notifyTrackDevicesChanged(rackPath.trackId);
+    return true;
+}
+
+// A value of the plan, and changed with every click in the channel list, so no devices change.
+void TrackManager::setRackLiveChannel(const ChainNodePath& rackPath, int channel) {
+    auto* rack = getRackByPath(rackPath);
+    const int clamped = juce::jlimit(0, kMaxRackChannelNumber, channel);
+    if (rack == nullptr || rack->liveChannel == clamped)
+        return;
+    rack->liveChannel = clamped;
+    notifyTrackPropertyChanged(rackPath.trackId);
+}
+
+void TrackManager::setRackLiveByMidiChannel(const ChainNodePath& rackPath, bool byMidiChannel) {
+    auto* rack = getRackByPath(rackPath);
+    if (rack == nullptr || rack->liveByMidiChannel == byMidiChannel)
+        return;
+    rack->liveByMidiChannel = byMidiChannel;
+    notifyTrackPropertyChanged(rackPath.trackId);
+}
+
+void TrackManager::setChainColour(const ChainNodePath& chainPath, std::uint32_t colour) {
+    auto* chain = getChainByPath(chainPath);
+    if (chain == nullptr || chain->colour == colour)
+        return;
+    chain->colour = colour;
+    notifyTrackDevicesChanged(chainPath.trackId);
 }
 
 void TrackManager::setChainVariation(const ChainNodePath& chainPath, int variation) {

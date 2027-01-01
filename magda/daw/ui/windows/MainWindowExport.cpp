@@ -610,20 +610,7 @@ void MainWindow::performMidiExport(const ExportMidiDialog::Settings& settings,
 
     // Collect MIDI clips grouped by track — copy data to avoid dangling pointers
     // during async file chooser
-    struct ClipMidiData {
-        double startBeats;
-        std::vector<MidiNote> midiNotes;
-        std::vector<MidiCCData> midiCCData;
-        std::vector<MidiPitchBendData> midiPitchBendData;
-        std::vector<MidiProgramChangeData> midiProgramChangeData;
-        std::vector<MidiChannelPressureData> midiChannelPressureData;
-        std::vector<MidiPolyAftertouchData> midiPolyAftertouchData;
-    };
-    struct TrackMidiData {
-        juce::String trackName;
-        std::vector<ClipMidiData> clips;
-    };
-    std::map<TrackId, TrackMidiData> trackData;
+    std::map<TrackId, daw::MidiExportTrack> trackData;
 
     for (const auto& clip : clips) {
         if (!clip.isMidi())
@@ -643,9 +630,9 @@ void MainWindow::performMidiExport(const ExportMidiDialog::Settings& settings,
             continue;
 
         auto& td = trackData[clip.trackId];
-        if (td.trackName.isEmpty()) {
+        if (td.name.isEmpty()) {
             auto* track = trackManager.getTrack(clip.trackId);
-            td.trackName = track ? track->name : "Track";
+            td.name = track ? track->name : "Track";
         }
         // What the clip plays, from its start: its notes are content, read through its start and
         // loop.
@@ -666,6 +653,17 @@ void MainWindow::performMidiExport(const ExportMidiDialog::Settings& settings,
             tr("export.error.no_midi_notes")
                 .replace("{0}", magda::technicalText(magda::TechnicalTextToken::Midi)));
         return;
+    }
+
+    std::vector<daw::MidiExportTrack> exportTracks;
+    for (auto& [trackId, td] : trackData) {
+        const auto* track = trackManager.getTrack(trackId);
+        // Only a file with several tracks has one to give each rack channel (#3938).
+        if (settings.midiFormat == 0 || track == nullptr)
+            exportTracks.push_back(std::move(td));
+        else
+            for (auto& channel : daw::exportTracksPerChannel(std::move(td), *track))
+                exportTracks.push_back(std::move(channel));
     }
 
     // Build default output path
@@ -689,7 +687,7 @@ void MainWindow::performMidiExport(const ExportMidiDialog::Settings& settings,
     auto capturedRangeStartBeats = rangeStartBeats;
     auto capturedRangeEndBeats = rangeEndBeats;
 
-    auto write = [trackData = std::move(trackData), projectTempo, timeSigNum, timeSigDen,
+    auto write = [exportTracks = std::move(exportTracks), projectTempo, timeSigNum, timeSigDen,
                   midiFormat, capturedRangeStartBeats,
                   capturedRangeEndBeats](const juce::File& file) {
         juce::MidiFile midiFile;
@@ -704,13 +702,12 @@ void MainWindow::performMidiExport(const ExportMidiDialog::Settings& settings,
 
         const double rangeLengthBeats = capturedRangeEndBeats - capturedRangeStartBeats;
 
-        auto addClipDataToSequence = [&](juce::MidiMessageSequence& seq, const ClipMidiData& clip,
-                                         int channel, double& maxTick) {
+        auto addClipDataToSequence = [&](juce::MidiMessageSequence& seq,
+                                         const daw::MidiExportClip& clip, int channel,
+                                         double& maxTick) {
             const double lastTick = daw::MidiFileWriter::appendClipInRange(
-                seq, clip.midiNotes, clip.midiCCData, clip.midiPitchBendData,
-                clip.startBeats - capturedRangeStartBeats, rangeLengthBeats, channel,
-                clip.midiProgramChangeData, clip.midiChannelPressureData,
-                clip.midiPolyAftertouchData);
+                seq, clip.notes, clip.cc, clip.pitchBend, clip.startBeats - capturedRangeStartBeats,
+                rangeLengthBeats, channel, clip.programChanges, clip.pressure, clip.aftertouch);
             maxTick = std::max(maxTick, lastTick);
         };
 
@@ -721,7 +718,7 @@ void MainWindow::performMidiExport(const ExportMidiDialog::Settings& settings,
             seq.addEvent(timeSigMsg);
             double maxTick = 0.0;
 
-            for (const auto& [trackId, td] : trackData)
+            for (const auto& td : exportTracks)
                 for (const auto& clip : td.clips)
                     addClipDataToSequence(seq, clip, 1, maxTick);
 
@@ -733,7 +730,7 @@ void MainWindow::performMidiExport(const ExportMidiDialog::Settings& settings,
 
             DBG("Type 0: single track with " << seq.getNumEvents() << " events");
         } else {
-            // Type 1: track 0 = tempo, then one track per MAGDA track
+            // Type 1: track 0 = tempo, then one track per MAGDA track or rack channel
             juce::MidiMessageSequence tempoTrack;
             tempoTrack.addEvent(tempoMsg);
             tempoTrack.addEvent(timeSigMsg);
@@ -743,12 +740,12 @@ void MainWindow::performMidiExport(const ExportMidiDialog::Settings& settings,
             midiFile.addTrack(tempoTrack);
 
             int trackIdx = 0;
-            for (const auto& [trackId, td] : trackData) {
+            for (const auto& td : exportTracks) {
                 juce::MidiMessageSequence seq;
                 double maxTick = 0.0;
                 int channel = 1;
 
-                auto nameMsg = juce::MidiMessage::textMetaEvent(3, td.trackName);
+                auto nameMsg = juce::MidiMessage::textMetaEvent(3, td.name);
                 nameMsg.setTimeStamp(0.0);
                 seq.addEvent(nameMsg);
 
@@ -761,8 +758,8 @@ void MainWindow::performMidiExport(const ExportMidiDialog::Settings& settings,
                 seq.addEvent(eot);
                 midiFile.addTrack(seq);
 
-                DBG("Type 1 track " << trackIdx << " (" << td.trackName
-                                    << "): " << seq.getNumEvents() << " events");
+                DBG("Type 1 track " << trackIdx << " (" << td.name << "): " << seq.getNumEvents()
+                                    << " events");
                 trackIdx++;
             }
         }

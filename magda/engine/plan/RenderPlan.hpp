@@ -491,11 +491,13 @@ constexpr PortRef noInput() {
     return PortRef{};
 }
 
-/** @brief One chain of a rack with variations: which it is, and the one it plays in (#3915). */
+/** @brief One chain of a rack with variations or channels, and the one it plays (#3915). */
 struct HitRoute {
     ChainId chain = INVALID_CHAIN_ID;
     /// 0 plays on every hit.
     int variation = 0;
+    /// Its channel in a multichannel rack, where it plays only the notes naming it (#3938).
+    int channel = 0;
 
     bool operator==(const HitRoute&) const = default;
 };
@@ -507,6 +509,8 @@ struct HitRules {
     bool cutRepeats = false;
     /// The key that picks variation 1, the ones above it the rest; negative for none (#3918).
     int firstKey = -1;
+    /// Each note plays the one chain whose channel it names (#3938).
+    bool multichannel = false;
 
     bool operator==(const HitRules&) const = default;
 };

@@ -6,6 +6,7 @@
 
 #include "magda/agents/dsl_interpreter.hpp"
 #include "magda/daw/api/magda_api_live.hpp"
+#include "magda/daw/core/ClipManager.hpp"
 #include "magda/daw/core/TrackManager.hpp"
 
 using namespace magda;
@@ -122,5 +123,43 @@ TEST_CASE("DSL sets a rack's chain selector and a chain's zones", "[dsl][racks][
     CHECK(zones.selectorFadeLow == 63);  // clamped to the selector span
     CHECK_FALSE(zones.roundRobin);
     CHECK(rack.chains.front().variation == 1);
+    tracks.clearAllTracks();
+}
+
+TEST_CASE("DSL makes a rack multichannel and puts notes on its channels",
+          "[dsl][racks][channels][3938]") {
+    auto& tracks = TrackManager::getInstance();
+    auto& clips = ClipManager::getInstance();
+    clips.clearAllClips();
+    tracks.clearAllTracks();
+    const auto trackId = tracks.createTrack("Keys", TrackType::Media);
+
+    MagdaApiLive api;
+    dsl::Interpreter interpreter(api);
+    REQUIRE(interpreter.execute("track(id=1).rack.new(name=\"Hands\").rack.chain_new(name=\"B\")"
+                                ".rack.chain_set(colour=\"#336699\")"
+                                ".rack.set(multichannel=true, live_channel=2)"));
+    const auto& rack = getRack(tracks.getTrack(trackId)->chain.fxChainElements.front());
+    CHECK(rack.multichannel);
+    CHECK(rack.liveChannel == 2);
+    CHECK((rack.chains.back().colour & 0xffffffu) == 0x336699u);
+
+    REQUIRE(interpreter.execute("track(id=1).clip.new(bar=1, length_bars=1)"
+                                ".notes.add(pitch=C4, beat=0, length=1)"
+                                ".notes.add(pitch=E4, beat=0, length=1, channel=2)"));
+    const auto clipIds = clips.getClipsOnTrack(trackId);
+    REQUIRE(clipIds.size() == 1);
+    const auto& notes = clips.getClip(clipIds.front())->midiNotes;
+    REQUIRE(notes.size() == 2);
+    CHECK(notes[0].rackChannel == 0);
+    CHECK(notes[1].rackChannel == 2);
+
+    REQUIRE(interpreter.execute(
+        "track(id=1).notes.select(note.channel == 2).notes.set_channel(channel=1)"));
+    CHECK(notes[1].rackChannel == 1);
+    CHECK(dsl::Interpreter::buildStateSnapshot(api).contains("\"multichannel\""));
+    CHECK_FALSE(interpreter.execute("track(id=1).notes.set_channel()"));
+
+    clips.clearAllClips();
     tracks.clearAllTracks();
 }

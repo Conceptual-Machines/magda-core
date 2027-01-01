@@ -130,6 +130,9 @@ class ChainRowComponent : public juce::Component,
     std::function<void(magda::ChainId)> onDoubleClick;
 
   private:
+    /// The palette for the chain's colour in a multichannel rack.
+    void showColourMenu();
+    juce::Rectangle<int> dotArea() const;
     void onMuteClicked();
     void onSoloClicked();
     void onBypassClicked();
@@ -165,6 +168,11 @@ class ChainRowComponent : public juce::Component,
     bool hovered_ = false;
     juce::String placeholderName_ = "Chain";
     int colourIndex_ = 0;
+    /// Set in a multichannel rack (#3938): the chain's number, its colour and whether live notes
+    /// play it.
+    int channel_ = 0;
+    juce::Colour channelColour_;
+    bool live_ = false;
     magda::ChainNodePath nodePath_;  // For centralized selection
 
     // Gain and pan keep the label's drag and edit gestures, and link like device parameters

@@ -225,6 +225,10 @@ class TrackApi {
     virtual void setRackCutRepeats(const ChainNodePath& rackPath, bool cutRepeats) = 0;
     /// Whether keys pick the variation instead, from @p firstKey up (#3918).
     virtual void setRackVariationKeys(const ChainNodePath& rackPath, bool on, int firstKey) = 0;
+    /// Makes each chain a channel with its own notes (#3938). False where the rack cannot be one.
+    virtual bool setRackMultichannel(const ChainNodePath& rackPath, bool multichannel) = 0;
+    virtual void setRackLiveChannel(const ChainNodePath& rackPath, int channel) = 0;
+    virtual void setRackLiveByMidiChannel(const ChainNodePath& rackPath, bool byMidiChannel) = 0;
 
     virtual ChainId addChainToRack(const ChainNodePath& rackPath, const juce::String& name) = 0;
     virtual void removeChainByPath(const ChainNodePath& chainPath) = 0;
@@ -238,6 +242,8 @@ class TrackApi {
     virtual void setChainName(const ChainNodePath& chainPath, const juce::String& name) = 0;
     virtual void setChainZones(const ChainNodePath& chainPath, const ChainZones& zones) = 0;
     virtual void setChainVariation(const ChainNodePath& chainPath, int variation) = 0;
+    /// The chain's colour as ARGB, or 0 for one by its channel number.
+    virtual void setChainColour(const ChainNodePath& chainPath, std::uint32_t colour) = 0;
 
     virtual DeviceId addDeviceToChainByPath(const ChainNodePath& chainPath,
                                             const DeviceInfo& device) = 0;

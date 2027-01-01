@@ -1090,6 +1090,22 @@ void TrackApiLive::setChainVariation(const ChainNodePath& chainPath, int variati
     TrackManager::getInstance().setChainVariation(chainPath, variation);
 }
 
+void TrackApiLive::setChainColour(const ChainNodePath& chainPath, std::uint32_t colour) {
+    TrackManager::getInstance().setChainColour(chainPath, colour);
+}
+
+bool TrackApiLive::setRackMultichannel(const ChainNodePath& rackPath, bool multichannel) {
+    return TrackManager::getInstance().setRackMultichannel(rackPath, multichannel);
+}
+
+void TrackApiLive::setRackLiveChannel(const ChainNodePath& rackPath, int channel) {
+    TrackManager::getInstance().setRackLiveChannel(rackPath, channel);
+}
+
+void TrackApiLive::setRackLiveByMidiChannel(const ChainNodePath& rackPath, bool byMidiChannel) {
+    TrackManager::getInstance().setRackLiveByMidiChannel(rackPath, byMidiChannel);
+}
+
 void TrackApiLive::setRackVariationOrder(const ChainNodePath& rackPath, VariationOrder order) {
     TrackManager::getInstance().setRackVariationOrder(rackPath, order);
 }

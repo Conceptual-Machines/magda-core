@@ -78,6 +78,10 @@ class NoteComponent : public juce::Component, public juce::TooltipClient, privat
     void setStyle(Style style) {
         style_ = style;
     }
+    /// Marks a note whose rack channel no chain has any more (#3938).
+    void setHasNoChannel(bool hasNone) {
+        hasNoChannel_ = hasNone;
+    }
     bool isGhost() const {
         return ghost_;
     }
@@ -153,6 +157,7 @@ class NoteComponent : public juce::Component, public juce::TooltipClient, privat
     bool muted_ = false;
     juce::String articulation_;
     bool ghost_ = false;
+    bool hasNoChannel_ = false;
     Style style_ = Style::Plain;
 
     // Interaction state

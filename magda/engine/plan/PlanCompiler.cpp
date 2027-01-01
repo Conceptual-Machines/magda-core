@@ -18,6 +18,7 @@
 #include "core/ChainWalk.hpp"
 #include "core/DrumGridPads.hpp"
 #include "core/ModulatorType.hpp"
+#include "core/RackChannels.hpp"
 #include "core/RackInfo.hpp"
 #include "core/TrackChain.hpp"
 #include "core/TrackInfo.hpp"
@@ -1495,6 +1496,15 @@ std::vector<HitRoute> hitRoutesOf(const RackInfo& rack) {
     return routes;
 }
 
+/// The chains of a multichannel rack, each playing the notes that name its channel (#3938).
+std::vector<HitRoute> channelRoutesOf(const RackInfo& rack) {
+    std::vector<HitRoute> routes;
+    for (const auto& chain : rack.chains)
+        if (chain.outputIndex == 0)
+            routes.push_back({.chain = chain.id, .channel = chain.channel});
+    return routes;
+}
+
 // A multiband rack's chains read their own band of the input rather than all of it.
 OpId Compiler::emitBandSplit(const RackInfo& rack, const ChainSite& site, PortRef input) {
     if (!rack.isMultiband() || !input.valid())
@@ -1571,11 +1581,14 @@ ChainSignal Compiler::emitRack(const RackInfo& rack, const ChainSite& site, Chai
         if (chain.outputIndex == 0)
             splitChains.push_back(chain.id);
     OpId splitOp = INVALID_OP_ID;
-    const bool varied = rack.playsVariations();
-    const int firstChainPort = varied ? 1 : 0;
-    const bool zoned = varied || std::ranges::any_of(rack.chains, [](const ChainInfo& chain) {
-                           return chain.outputIndex == 0 && !chain.zones.notesOpen();
-                       });
+    const auto* track = findTrack(site.trackId);
+    const bool multichannel = track != nullptr && multichannelRackOf(*track) == &rack;
+    const bool varied = !multichannel && rack.playsVariations();
+    const int firstChainPort = varied || multichannel ? 1 : 0;
+    const bool zoned =
+        varied || multichannel || std::ranges::any_of(rack.chains, [](const ChainInfo& chain) {
+            return chain.outputIndex == 0 && !chain.zones.notesOpen();
+        });
     if (zoned && splitChains.size() > kMaxZoneRoutes) {
         diagnose("rack " + std::to_string(rack.id) + ": more than " +
                  std::to_string(kMaxZoneRoutes) + " chains, their zones are not applied");
@@ -1594,6 +1607,9 @@ ChainSignal Compiler::emitRack(const RackInfo& rack, const ChainSite& site, Chai
             split.hitRules = {.order = rack.variationOrder,
                               .cutRepeats = rack.cutRepeats,
                               .firstKey = rack.variationKeys ? rack.variationKey : -1};
+        } else if (multichannel) {
+            split.hitRoutes = channelRoutesOf(rack);
+            split.hitRules = {.multichannel = true};
         }
     }
 

@@ -6,6 +6,7 @@
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_dsp/juce_dsp.h>
 
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <span>
@@ -48,6 +49,32 @@ struct RecordedMidiEvent {
     std::uint8_t status = 0;
     std::uint8_t data1 = 0;
     std::uint8_t data2 = 0;
+
+    /// The rack channel the message played when it arrived, or 0 (#3938).
+    std::uint8_t rackChannel = 0;
+};
+
+/**
+ * @brief The rack channel that live notes play, by their MIDI channel (#3938).
+ *
+ * Written off the audio thread and read on it, so a note recorded after the channel was changed
+ * is on the one that sounded.
+ */
+class LiveRackChannels {
+  public:
+    /// The rack channel the notes of @p midiChannel (1-16) play, or 0 for none.
+    void set(int midiChannel, int rackChannel) {
+        channels_[static_cast<std::size_t>(midiChannel & 0x1f)].store(
+            static_cast<std::uint8_t>(rackChannel), std::memory_order_relaxed);
+    }
+
+    int of(int midiChannel) const {
+        return channels_[static_cast<std::size_t>(midiChannel & 0x1f)].load(
+            std::memory_order_relaxed);
+    }
+
+  private:
+    std::array<std::atomic<std::uint8_t>, 32> channels_{};
 };
 
 /**
@@ -132,9 +159,10 @@ class RecordStream final : public RecordDrain {
      * clock rather than each against its own.
      *
      * False when anything was dropped: no room, or a message longer than
-     * three bytes.
+     * three bytes. @p rackChannels stamps each message with the channel it plays.
      */
-    bool writeMidi(const juce::MidiBuffer& midi, std::int64_t blockStartSample);
+    bool writeMidi(const juce::MidiBuffer& midi, std::int64_t blockStartSample,
+                   const LiveRackChannels* rackChannels = nullptr);
 
     /**
      * @brief Move one chunk to the sink. On the record thread.

@@ -15,8 +15,8 @@
 #include <utility>
 
 #include "DeviceControl.hpp"
+#include "core/NoteTagMessage.hpp"
 #include "core/ParameterUtils.hpp"
-#include "core/StateSelectMessage.hpp"
 #include "plugin_manager/ExternalPluginState.hpp"
 
 namespace magda::daw::audio::engine_adapter {
@@ -800,7 +800,7 @@ void EngineExternalDevice::readMidiIn(const juce::MidiBuffer& in, bool allNotesO
     sendHeldReleases();
 
     for (const auto metadata : in)
-        if (!StateSelectMessage::parse(metadata.data, metadata.numBytes))
+        if (!isAppOnlyMessage(metadata.data, metadata.numBytes))
             midi_.addEvent(metadata.data, metadata.numBytes, metadata.samplePosition);
 }
 

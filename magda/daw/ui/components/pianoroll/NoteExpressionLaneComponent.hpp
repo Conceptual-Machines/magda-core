@@ -28,6 +28,9 @@ class NoteExpressionLaneComponent : public CurveEditorBase {
     void setClip(ClipId clipId);
     void setSelectedNoteIndices(const std::vector<size_t>& indices);
 
+    /// Draws only the notes @p isShown accepts.
+    void setShownNotes(std::function<bool(const MidiNote&)> isShown);
+
     void setPixelsPerBeat(double ppb);
     void setScrollOffset(int offsetX);
     void setLeftPadding(int padding);
@@ -78,6 +81,7 @@ class NoteExpressionLaneComponent : public CurveEditorBase {
     NoteExpression dimension_;
     ClipId clipId_ = INVALID_CLIP_ID;
     std::optional<size_t> noteIndex_;
+    std::function<bool(const MidiNote&)> isShown_;
 
     double pixelsPerBeat_ = 50.0;
     int scrollOffsetX_ = 0;

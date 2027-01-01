@@ -185,6 +185,21 @@ The piano roll's [Articulation lane](panels/piano-roll.md#articulations) can cho
 
 Projects that used the **VEL** tab's **RR** switch open with those chains numbered in the same order.
 
+### Multichannel Racks
+
+In a multichannel rack each chain is a **channel** that plays only its own notes. One clip on the track can then play several instruments, each with its own part, even where their keys overlap.
+
+To turn it on, click the **Multichannel** button (the lanes icon) in the rack's sidebar, or right-click the rack and choose **Multichannel**. A track can have one multichannel rack. It sits at the top of the track's chain, not inside another rack, and it can't be a multiband rack. It takes up to 64 chains.
+
+- **Notes** - every note stores its channel. Notes without one play the first chain. See [Rack Channels](panels/piano-roll.md#rack-channels) for editing them
+- **Live channel** - what you play live, and record, goes to one channel. Click a chain to choose it; its dot has a ring. Right-click the rack and choose **MIDI Channel Picks the Chain** to have each MIDI input channel play the rack channel with the same number instead
+- **Name and colour** - a chain without a name is called **Channel 1**, **Channel 2** and so on. Click its dot to choose its colour
+- **Key, velocity and fade ranges** still apply inside a channel. To take turns between sounds within one channel, put a rack with [variations](#variations) in its chain. The multichannel rack itself has no **VAR** tab
+
+Renaming or moving a chain keeps its notes. When you delete a chain its notes stay in the clips and play on the first chain. Undo brings the chain back to them.
+
+CC, pitch bend and pressure reach every channel, also when they come from a clip. A MIDI effect ahead of the rack sends its notes to the live channel. Notes keep their channels on a track without a multichannel rack, where every note plays as usual.
+
 ### Use Cases
 
 - **Parallel processing** — Blend dry and wet signals (e.g., parallel compression)

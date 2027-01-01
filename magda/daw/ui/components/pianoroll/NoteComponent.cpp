@@ -5,6 +5,8 @@
 
 #include <juce_audio_basics/juce_audio_basics.h>
 
+#include <array>
+
 #include "../../themes/ActiveTheme.hpp"
 #include "../../themes/CursorManager.hpp"
 #include "../../themes/FontManager.hpp"
@@ -89,7 +91,17 @@ void NoteComponent::paint(juce::Graphics& g) {
     g.setColour(isSelected_ ? ActiveTheme::getColour(ActiveTheme::TEXT_BRIGHT)
                             : fillColour.brighter(0.4f));
     float strokeWidth = isSelected_ ? 2.0f : 1.0f;
-    g.drawRoundedRectangle(bounds.reduced(0.5f), CORNER_RADIUS, strokeWidth);
+    if (hasNoChannel_ && !isSelected_) {
+        juce::Path outline;
+        outline.addRoundedRectangle(bounds.reduced(0.5f), CORNER_RADIUS);
+        constexpr std::array<float, 2> dashes{4.0f, 3.0f};
+        g.setColour(ActiveTheme::getColour(ActiveTheme::ACCENT_ATTENTION));
+        juce::PathStrokeType(1.0f).createDashedStroke(outline, outline, dashes.data(),
+                                                      static_cast<int>(dashes.size()));
+        g.fillPath(outline);
+    } else {
+        g.drawRoundedRectangle(bounds.reduced(0.5f), CORNER_RADIUS, strokeWidth);
+    }
 
     // Note label
     auto labelFont = FontManager::getInstance().getUIFont(kNoteLabelFontSize);

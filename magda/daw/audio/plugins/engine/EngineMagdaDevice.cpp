@@ -9,8 +9,8 @@
 #include <ranges>
 #include <utility>
 
+#include "core/NoteTagMessage.hpp"
 #include "core/ParameterUtils.hpp"
-#include "core/StateSelectMessage.hpp"
 
 namespace magda::daw::audio::engine_adapter {
 
@@ -371,6 +371,8 @@ void EngineMagdaDevice::process(magda::engine::DeviceBlock& block) {
                 if (const auto select =
                         magda::StateSelectMessage::parse(metadata.data, metadata.numBytes);
                     select && select->device != deviceId_)
+                    continue;
+                if (magda::NoteTagMessage::parse(metadata.data, metadata.numBytes))
                     continue;
 
                 if (static_cast<int>(midiInScratch_.size()) >= midiInCapacity_) {

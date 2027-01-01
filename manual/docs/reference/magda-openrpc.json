@@ -7793,6 +7793,11 @@
                       "muted": {
                         "type": "boolean"
                       },
+                      "rackChannel": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 127
+                      },
                       "pitchExpression": {
                         "type": "array",
                         "maxItems": 4096,
@@ -9275,6 +9280,17 @@
                         "minimum": 0,
                         "maximum": 127
                       },
+                      "multichannel": {
+                        "type": "boolean"
+                      },
+                      "liveChannel": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 127
+                      },
+                      "liveByMidiChannel": {
+                        "type": "boolean"
+                      },
                       "chainIds": {
                         "type": "array",
                         "items": {
@@ -9299,6 +9315,9 @@
                       "cutRepeats",
                       "variationKeys",
                       "variationKey",
+                      "multichannel",
+                      "liveChannel",
+                      "liveByMidiChannel",
                       "chainIds"
                     ],
                     "additionalProperties": false
@@ -9579,6 +9598,16 @@
                         "minimum": 0,
                         "maximum": 128
                       },
+                      "channel": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 127
+                      },
+                      "colourArgb": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
                       "deviceIds": {
                         "type": "array",
                         "items": {
@@ -9610,6 +9639,8 @@
                       "zones",
                       "noteDelay",
                       "variation",
+                      "channel",
+                      "colourArgb",
                       "deviceIds",
                       "nestedRackIds"
                     ],
@@ -10483,6 +10514,17 @@
                         "minimum": 0,
                         "maximum": 127
                       },
+                      "multichannel": {
+                        "type": "boolean"
+                      },
+                      "liveChannel": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 127
+                      },
+                      "liveByMidiChannel": {
+                        "type": "boolean"
+                      },
                       "chainIds": {
                         "type": "array",
                         "items": {
@@ -10507,6 +10549,9 @@
                       "cutRepeats",
                       "variationKeys",
                       "variationKey",
+                      "multichannel",
+                      "liveChannel",
+                      "liveByMidiChannel",
                       "chainIds"
                     ],
                     "additionalProperties": false
@@ -10787,6 +10832,16 @@
                         "minimum": 0,
                         "maximum": 128
                       },
+                      "channel": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 127
+                      },
+                      "colourArgb": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
                       "deviceIds": {
                         "type": "array",
                         "items": {
@@ -10818,6 +10873,8 @@
                       "zones",
                       "noteDelay",
                       "variation",
+                      "channel",
+                      "colourArgb",
                       "deviceIds",
                       "nestedRackIds"
                     ],
@@ -19022,6 +19079,11 @@
                         "muted": {
                           "type": "boolean"
                         },
+                        "rackChannel": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 127
+                        },
                         "pitchExpression": {
                           "type": "array",
                           "maxItems": 4096,
@@ -19654,6 +19716,11 @@
                       },
                       "muted": {
                         "type": "boolean"
+                      },
+                      "rackChannel": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 127
                       },
                       "pitchExpression": {
                         "type": "array",
@@ -20578,6 +20645,11 @@
                       "muted": {
                         "type": "boolean"
                       },
+                      "rackChannel": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 127
+                      },
                       "pitchExpression": {
                         "type": "array",
                         "maxItems": 4096,
@@ -21079,6 +21151,11 @@
                   "muted": {
                     "type": "boolean"
                   },
+                  "rackChannel": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 127
+                  },
                   "pitchExpression": {
                     "type": "array",
                     "maxItems": 4096,
@@ -21394,6 +21471,11 @@
                     },
                     "muted": {
                       "type": "boolean"
+                    },
+                    "rackChannel": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 127
                     },
                     "pitchExpression": {
                       "type": "array",
@@ -21779,6 +21861,11 @@
                       },
                       "muted": {
                         "type": "boolean"
+                      },
+                      "rackChannel": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 127
                       },
                       "pitchExpression": {
                         "type": "array",
@@ -22283,6 +22370,11 @@
                     "muted": {
                       "type": "boolean"
                     },
+                    "rackChannel": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 127
+                    },
                     "pitchExpression": {
                       "type": "array",
                       "maxItems": 4096,
@@ -22693,6 +22785,11 @@
                       },
                       "muted": {
                         "type": "boolean"
+                      },
+                      "rackChannel": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 127
                       },
                       "pitchExpression": {
                         "type": "array",
@@ -23192,6 +23289,11 @@
                     "muted": {
                       "type": "boolean"
                     },
+                    "rackChannel": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 127
+                    },
                     "pitchExpression": {
                       "type": "array",
                       "maxItems": 4096,
@@ -23575,6 +23677,11 @@
                       },
                       "muted": {
                         "type": "boolean"
+                      },
+                      "rackChannel": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 127
                       },
                       "pitchExpression": {
                         "type": "array",
@@ -24221,6 +24328,11 @@
                       },
                       "muted": {
                         "type": "boolean"
+                      },
+                      "rackChannel": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 127
                       },
                       "pitchExpression": {
                         "type": "array",
@@ -24981,6 +25093,11 @@
                       "muted": {
                         "type": "boolean"
                       },
+                      "rackChannel": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 127
+                      },
                       "pitchExpression": {
                         "type": "array",
                         "maxItems": 4096,
@@ -25633,6 +25750,11 @@
                       "muted": {
                         "type": "boolean"
                       },
+                      "rackChannel": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 127
+                      },
                       "pitchExpression": {
                         "type": "array",
                         "maxItems": 4096,
@@ -26280,6 +26402,11 @@
                         "muted": {
                           "type": "boolean"
                         },
+                        "rackChannel": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 127
+                        },
                         "pitchExpression": {
                           "type": "array",
                           "maxItems": 4096,
@@ -26920,6 +27047,11 @@
                           },
                           "muted": {
                             "type": "boolean"
+                          },
+                          "rackChannel": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 127
                           },
                           "pitchExpression": {
                             "type": "array",
@@ -28913,6 +29045,11 @@
                       "muted": {
                         "type": "boolean"
                       },
+                      "rackChannel": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 127
+                      },
                       "pitchExpression": {
                         "type": "array",
                         "maxItems": 4096,
@@ -29567,6 +29704,11 @@
                       },
                       "muted": {
                         "type": "boolean"
+                      },
+                      "rackChannel": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 127
                       },
                       "pitchExpression": {
                         "type": "array",
@@ -30351,6 +30493,11 @@
                       "muted": {
                         "type": "boolean"
                       },
+                      "rackChannel": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 127
+                      },
                       "pitchExpression": {
                         "type": "array",
                         "maxItems": 4096,
@@ -31010,6 +31157,11 @@
                         "muted": {
                           "type": "boolean"
                         },
+                        "rackChannel": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 127
+                        },
                         "pitchExpression": {
                           "type": "array",
                           "maxItems": 4096,
@@ -31651,6 +31803,11 @@
                       },
                       "muted": {
                         "type": "boolean"
+                      },
+                      "rackChannel": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 127
                       },
                       "pitchExpression": {
                         "type": "array",
@@ -32319,6 +32476,11 @@
                       "muted": {
                         "type": "boolean"
                       },
+                      "rackChannel": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 127
+                      },
                       "pitchExpression": {
                         "type": "array",
                         "maxItems": 4096,
@@ -32972,6 +33134,11 @@
                       },
                       "muted": {
                         "type": "boolean"
+                      },
+                      "rackChannel": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 127
                       },
                       "pitchExpression": {
                         "type": "array",
@@ -33881,6 +34048,17 @@
                     "minimum": 0,
                     "maximum": 127
                   },
+                  "multichannel": {
+                    "type": "boolean"
+                  },
+                  "liveChannel": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 127
+                  },
+                  "liveByMidiChannel": {
+                    "type": "boolean"
+                  },
                   "chainIds": {
                     "type": "array",
                     "items": {
@@ -33905,6 +34083,9 @@
                   "cutRepeats",
                   "variationKeys",
                   "variationKey",
+                  "multichannel",
+                  "liveChannel",
+                  "liveByMidiChannel",
                   "chainIds"
                 ],
                 "additionalProperties": false
@@ -34185,6 +34366,16 @@
                     "minimum": 0,
                     "maximum": 128
                   },
+                  "channel": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 127
+                  },
+                  "colourArgb": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295
+                  },
                   "deviceIds": {
                     "type": "array",
                     "items": {
@@ -34216,6 +34407,8 @@
                   "zones",
                   "noteDelay",
                   "variation",
+                  "channel",
+                  "colourArgb",
                   "deviceIds",
                   "nestedRackIds"
                 ],
@@ -38768,6 +38961,17 @@
                         "minimum": 0,
                         "maximum": 127
                       },
+                      "multichannel": {
+                        "type": "boolean"
+                      },
+                      "liveChannel": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 127
+                      },
+                      "liveByMidiChannel": {
+                        "type": "boolean"
+                      },
                       "chainIds": {
                         "type": "array",
                         "items": {
@@ -38792,6 +38996,9 @@
                       "cutRepeats",
                       "variationKeys",
                       "variationKey",
+                      "multichannel",
+                      "liveChannel",
+                      "liveByMidiChannel",
                       "chainIds"
                     ],
                     "additionalProperties": false
@@ -39072,6 +39279,16 @@
                         "minimum": 0,
                         "maximum": 128
                       },
+                      "channel": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 127
+                      },
+                      "colourArgb": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
                       "deviceIds": {
                         "type": "array",
                         "items": {
@@ -39103,6 +39320,8 @@
                       "zones",
                       "noteDelay",
                       "variation",
+                      "channel",
+                      "colourArgb",
                       "deviceIds",
                       "nestedRackIds"
                     ],
@@ -42619,6 +42838,17 @@
                         "minimum": 0,
                         "maximum": 127
                       },
+                      "multichannel": {
+                        "type": "boolean"
+                      },
+                      "liveChannel": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 127
+                      },
+                      "liveByMidiChannel": {
+                        "type": "boolean"
+                      },
                       "chainIds": {
                         "type": "array",
                         "items": {
@@ -42643,6 +42873,9 @@
                       "cutRepeats",
                       "variationKeys",
                       "variationKey",
+                      "multichannel",
+                      "liveChannel",
+                      "liveByMidiChannel",
                       "chainIds"
                     ],
                     "additionalProperties": false
@@ -42923,6 +43156,16 @@
                         "minimum": 0,
                         "maximum": 128
                       },
+                      "channel": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 127
+                      },
+                      "colourArgb": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
                       "deviceIds": {
                         "type": "array",
                         "items": {
@@ -42954,6 +43197,8 @@
                       "zones",
                       "noteDelay",
                       "variation",
+                      "channel",
+                      "colourArgb",
                       "deviceIds",
                       "nestedRackIds"
                     ],
@@ -46408,6 +46653,17 @@
                         "minimum": 0,
                         "maximum": 127
                       },
+                      "multichannel": {
+                        "type": "boolean"
+                      },
+                      "liveChannel": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 127
+                      },
+                      "liveByMidiChannel": {
+                        "type": "boolean"
+                      },
                       "chainIds": {
                         "type": "array",
                         "items": {
@@ -46432,6 +46688,9 @@
                       "cutRepeats",
                       "variationKeys",
                       "variationKey",
+                      "multichannel",
+                      "liveChannel",
+                      "liveByMidiChannel",
                       "chainIds"
                     ],
                     "additionalProperties": false
@@ -46712,6 +46971,16 @@
                         "minimum": 0,
                         "maximum": 128
                       },
+                      "channel": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 127
+                      },
+                      "colourArgb": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
                       "deviceIds": {
                         "type": "array",
                         "items": {
@@ -46743,6 +47012,8 @@
                       "zones",
                       "noteDelay",
                       "variation",
+                      "channel",
+                      "colourArgb",
                       "deviceIds",
                       "nestedRackIds"
                     ],
@@ -56577,6 +56848,17 @@
               "minimum": 0,
               "maximum": 127
             },
+            "multichannel": {
+              "type": "boolean"
+            },
+            "liveChannel": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 127
+            },
+            "liveByMidiChannel": {
+              "type": "boolean"
+            },
             "chainIds": {
               "type": "array",
               "items": {
@@ -56601,6 +56883,9 @@
             "cutRepeats",
             "variationKeys",
             "variationKey",
+            "multichannel",
+            "liveChannel",
+            "liveByMidiChannel",
             "chainIds"
           ],
           "additionalProperties": false
@@ -56976,6 +57261,29 @@
             "minimum": 0,
             "maximum": 127
           }
+        },
+        {
+          "name": "multichannel",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "liveChannel",
+          "required": false,
+          "schema": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 127
+          }
+        },
+        {
+          "name": "liveByMidiChannel",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
         }
       ],
       "result": {
@@ -57166,6 +57474,17 @@
               "minimum": 0,
               "maximum": 127
             },
+            "multichannel": {
+              "type": "boolean"
+            },
+            "liveChannel": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 127
+            },
+            "liveByMidiChannel": {
+              "type": "boolean"
+            },
             "chainIds": {
               "type": "array",
               "items": {
@@ -57190,6 +57509,9 @@
             "cutRepeats",
             "variationKeys",
             "variationKey",
+            "multichannel",
+            "liveChannel",
+            "liveByMidiChannel",
             "chainIds"
           ],
           "additionalProperties": false
@@ -57873,6 +58195,15 @@
             "minimum": 0,
             "maximum": 128
           }
+        },
+        {
+          "name": "colourArgb",
+          "required": false,
+          "schema": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          }
         }
       ],
       "result": {
@@ -58150,6 +58481,16 @@
               "minimum": 0,
               "maximum": 128
             },
+            "channel": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 127
+            },
+            "colourArgb": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
             "deviceIds": {
               "type": "array",
               "items": {
@@ -58181,6 +58522,8 @@
             "zones",
             "noteDelay",
             "variation",
+            "channel",
+            "colourArgb",
             "deviceIds",
             "nestedRackIds"
           ],
@@ -59875,6 +60218,29 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 127
+          }
+        },
+        {
+          "name": "multichannel",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "liveChannel",
+          "required": false,
+          "schema": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 127
+          }
+        },
+        {
+          "name": "liveByMidiChannel",
+          "required": false,
+          "schema": {
+            "type": "boolean"
           }
         }
       ],
@@ -66319,6 +66685,11 @@
                       },
                       "muted": {
                         "type": "boolean"
+                      },
+                      "rackChannel": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 127
                       },
                       "pitchExpression": {
                         "type": "array",

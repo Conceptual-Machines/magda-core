@@ -418,8 +418,10 @@ class TrackManager : public daw::audio::DeviceIdAllocator, public daw::audio::De
      * @param noteNumber MIDI note number (0-127)
      * @param velocity Velocity (0-127)
      * @param isNoteOn True for note-on, false for note-off
+     * @param rackChannel Channel of the track's multichannel rack it plays, 0 for the live one
      */
-    void previewNote(TrackId trackId, int noteNumber, int velocity, bool isNoteOn);
+    void previewNote(TrackId trackId, int noteNumber, int velocity, bool isNoteOn,
+                     int rackChannel = 0);
 
     // ========================================================================
     // ========================================================================
@@ -952,6 +954,14 @@ class TrackManager : public daw::audio::DeviceIdAllocator, public daw::audio::De
     void setRackVariationOrder(const ChainNodePath& rackPath, VariationOrder order);
     void setRackCutRepeats(const ChainNodePath& rackPath, bool cutRepeats);
     void setRackVariationKeys(const ChainNodePath& rackPath, bool on, int firstKey);
+    /// Makes each chain of a track's rack a channel with its own notes, or a plain chain again
+    /// (#3938). False where the rack cannot be one (canBeMultichannel).
+    bool setRackMultichannel(const ChainNodePath& rackPath, bool multichannel);
+    /// The channel of a multichannel rack that live MIDI plays, or its own MIDI channel's.
+    void setRackLiveChannel(const ChainNodePath& rackPath, int channel);
+    void setRackLiveByMidiChannel(const ChainNodePath& rackPath, bool byMidiChannel);
+    /// A chain's ARGB colour, or 0 for its channel number's.
+    void setChainColour(const ChainNodePath& chainPath, std::uint32_t colour);
     /// The variation a chain plays in, or 0 to play on every hit.
     void setChainVariation(const ChainNodePath& chainPath, int variation);
     /// A rack chain's key, velocity and selector zones, clamped (#1808).

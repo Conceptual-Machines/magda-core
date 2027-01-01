@@ -126,6 +126,54 @@ void setMidiNotesMutedWithUndo(ClipId clipId, const std::vector<size_t>& noteInd
             clipId, std::move(before), std::move(*after), muted ? "Mute Notes" : "Unmute Notes"));
 }
 
+std::optional<MidiEventState> setMidiNotesRackChannel(const MidiEventState& state,
+                                                      const std::vector<size_t>& noteIndices,
+                                                      int rackChannel) {
+    auto after = state;
+    bool changed = false;
+    for (const auto index : noteIndices)
+        if (index < after.notes.size() && after.notes[index].rackChannel != rackChannel) {
+            after.notes[index].rackChannel = rackChannel;
+            changed = true;
+        }
+    if (!changed)
+        return std::nullopt;
+    return after;
+}
+
+void setMidiNotesRackChannelWithUndo(ClipId clipId, const std::vector<size_t>& noteIndices,
+                                     int rackChannel) {
+    const auto* clip = ClipManager::getInstance().getClip(clipId);
+    if (clip == nullptr || !clip->isMidi())
+        return;
+    auto before = clip->midiEventState();
+    if (auto after = setMidiNotesRackChannel(before, noteIndices, rackChannel))
+        UndoManager::getInstance().executeCommand(std::make_unique<SetMidiEventStateCommand>(
+            clipId, std::move(before), std::move(*after), "Move Notes to Channel"));
+}
+
+std::vector<size_t> copyMidiNotesToRackChannelWithUndo(ClipId clipId,
+                                                       const std::vector<size_t>& noteIndices,
+                                                       int rackChannel) {
+    const auto* clip = ClipManager::getInstance().getClip(clipId);
+    if (clip == nullptr || !clip->isMidi())
+        return {};
+    std::vector<MidiNote> copies;
+    for (const auto index : noteIndices)
+        if (index < clip->midiNotes.size()) {
+            auto& copy = copies.emplace_back(clip->midiNotes[index]);
+            copy.id = INVALID_EVENT_ID;
+            copy.rackChannel = rackChannel;
+        }
+    if (copies.empty())
+        return {};
+    auto command = std::make_unique<AddMultipleMidiNotesCommand>(clipId, std::move(copies),
+                                                                 "Copy Notes to Channel");
+    auto* added = command.get();
+    UndoManager::getInstance().executeCommand(std::move(command));
+    return added->getInsertedIndices();
+}
+
 MidiNote resizedMidiNote(MidiNote note, double lengthDelta, bool fromStart) {
     constexpr double kMinLengthBeats = ClipOperations::MIN_MIDI_NOTE_LENGTH_BEATS;
     const double endBeat = note.startBeat + note.lengthBeats;
@@ -162,7 +210,7 @@ std::optional<MidiEventState> glueMidiNoteToNext(const MidiEventState& state, si
     for (size_t i = 0; i < state.notes.size(); ++i) {
         const auto& other = state.notes[i];
         if (i == noteIndex || other.noteNumber != note.noteNumber ||
-            other.startBeat < note.startBeat)
+            other.rackChannel != note.rackChannel || other.startBeat < note.startBeat)
             continue;
         if (!next || other.startBeat < state.notes[*next].startBeat)
             next = i;

@@ -7,8 +7,10 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <span>
 
+#include "core/NoteTagMessage.hpp"
 #include "core/VariationKeys.hpp"
 #include "core/VariationPicker.hpp"
 #include "plan/RenderPlan.hpp"
@@ -16,7 +18,11 @@
 namespace magda::engine {
 
 /**
- * @brief A rack's notes sent to one variation of its chains per hit (#3915).
+ * @brief A rack's notes sent to one variation of its chains per hit (#3915), or to the chain of
+ * the channel they name (#3938).
+ *
+ * A note says its channel in a NoteTagMessage just ahead of it. Live notes do not, and play the
+ * rack's live channel, which their note-offs follow when it changes under them.
  *
  * Shared by the plans of one rack, so an edit does not restart the turns. Its state follows the
  * chains by id; the audio thread alone touches it after prepare().
@@ -35,6 +41,8 @@ class HitRouter {
         RackId rack = INVALID_RACK_ID;
         /// The chains that take turns at all, by bit.
         std::uint64_t playable = ~std::uint64_t{0};
+        /// The channel a note that names none plays, or 0 for its own MIDI channel's (#3938).
+        int liveChannel = 0;
     };
 
     void prepare(double sampleRate);
@@ -83,6 +91,12 @@ class HitRouter {
     void follow(std::span<const HitRoute> routes);
     /// The chains a hit plays, by bit.
     std::uint64_t pick(const Chains& chains, int note, int velocity);
+    /// The chain of the channel a note-on names, by bit; a channel the rack lacks is the first's.
+    std::uint64_t channelFor(const Chains& chains, const juce::MidiMessage& message);
+    /// The chains a note-off or aftertouch goes to, by bit, letting go of those it ends.
+    std::uint64_t release(const Chains& chains, const juce::MidiMessage& message);
+    /// The channel the tag ahead of @p message names, or -1 without one. Takes the tag.
+    int takeTag(const juce::MidiMessage& message);
     void strike(const Chains& chains, const juce::MidiMessage& message, int at,
                 juce::MidiBuffer& hits, std::span<juce::MidiBuffer* const> outs);
     /// @p picked if the hit could play it, else @p lowest, the lowest it could.
@@ -107,6 +121,9 @@ class HitRouter {
     std::array<int, kMaxZoneRoutes> stopAt_{};
     /// The MIDI channels each chain was struck on since its voices were last stopped, by bit.
     std::array<std::uint16_t, kMaxZoneRoutes> struckOn_{};
+    /// The tag waiting for the note it is for, and which chain each live note struck, by bit.
+    std::optional<NoteTagMessage> tag_;
+    std::array<std::uint64_t, 16 * 128> live_{};
     /// The chains holding each note, and those still sounding it, released or not, by bit.
     std::array<std::uint64_t, 16 * 128> routed_{};
     std::array<std::uint64_t, 16 * 128> ringing_{};

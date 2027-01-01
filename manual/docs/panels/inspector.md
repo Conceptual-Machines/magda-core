@@ -101,6 +101,7 @@ Displayed when one or more MIDI notes are selected in the Piano Roll. The header
 - **Start** — Note start position
 - **Length** — Note duration
 - **Articulation** — The notes' own articulation, or **Follow the Lane**. Shown when the track has articulations; notes that differ show **Mixed**
+- **Channel** — The channel of the track's [multichannel rack](../fx-chain.md#multichannel-racks) that plays the notes. Shown when the track has one
 
 When multiple notes are selected, the inspector shows ranges (e.g., "C3–G5") and allows batch editing.
 

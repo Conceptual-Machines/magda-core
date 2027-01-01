@@ -10,6 +10,7 @@
 
 #include "core/ChainWalk.hpp"
 #include "core/DrumGridPads.hpp"
+#include "core/RackChannels.hpp"
 #include "core/RackInfo.hpp"
 #include "core/TrackInfo.hpp"
 #include "exec/ModulationLiveness.hpp"
@@ -532,6 +533,8 @@ void Resolver::resolveOp(OpId id, OpValue& value) {
             if (rack == nullptr || op.hitRoutes.empty())
                 break;
             value.chainSelector = rack->chainSelector;
+            value.liveChannel =
+                rack->liveByMidiChannel ? 0 : playedChannel(*rack, rack->liveChannel);
             value.playableChains = 0;
             for (std::size_t port = 0; port < op.hitRoutes.size(); ++port)
                 if (const auto* chain = findChain(*rack, op.hitRoutes[port].chain);

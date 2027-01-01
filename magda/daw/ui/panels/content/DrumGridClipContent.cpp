@@ -25,6 +25,7 @@
 #include "core/GestureRouter.hpp"
 #include "core/MidiNoteCommands.hpp"
 #include "core/PadCommands.hpp"
+#include "core/RackChannels.hpp"
 #include "core/RackInfo.hpp"
 #include "core/SelectionManager.hpp"
 #include "core/TrackManager.hpp"
@@ -2418,8 +2419,17 @@ DrumGridClipContent::DrumGridClipContent() {
     // Set up callbacks
     gridComponent_->onNoteAdded = [](magda::ClipId clipId, double beat, int noteNumber,
                                      double length, int velocity) {
-        auto cmd =
-            std::make_unique<magda::AddMidiNoteCommand>(clipId, beat, noteNumber, length, velocity);
+        magda::MidiNote note;
+        note.startBeat = beat;
+        note.noteNumber = noteNumber;
+        note.lengthBeats = length;
+        note.velocity = velocity;
+        const auto* clip = magda::ClipManager::getInstance().getClip(clipId);
+        const auto* track =
+            clip != nullptr ? magda::TrackManager::getInstance().getTrack(clip->trackId) : nullptr;
+        if (track != nullptr)
+            note.rackChannel = magda::channelForNewNotes(*track);
+        auto cmd = std::make_unique<magda::AddMidiNoteCommand>(clipId, std::move(note));
         magda::UndoManager::getInstance().executeCommand(std::move(cmd));
     };
 
@@ -2453,6 +2463,7 @@ DrumGridClipContent::DrumGridClipContent() {
         copy.lengthBeats = srcNote.lengthBeats;
         copy.velocity = srcNote.velocity;
         copy.muted = srcNote.muted;
+        copy.rackChannel = srcNote.rackChannel;
         auto cmd = std::make_unique<magda::AddMidiNoteCommand>(clipId, std::move(copy));
         magda::UndoManager::getInstance().executeCommand(std::move(cmd));
     };
@@ -2527,6 +2538,8 @@ DrumGridClipContent::DrumGridClipContent() {
             n.startBeat += pasteOffset;
             notesToPaste.push_back(n);
         }
+        if (const auto* track = magda::TrackManager::getInstance().getTrack(clip->trackId))
+            magda::pasteIntoLiveChannel(*track, notesToPaste);
 
         auto cmd = std::make_unique<magda::AddMultipleMidiNotesCommand>(
             clipId, std::move(notesToPaste), "Paste MIDI Notes");

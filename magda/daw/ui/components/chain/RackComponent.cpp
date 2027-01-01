@@ -20,6 +20,7 @@
 #include "core/ChainWalk.hpp"
 #include "core/Config.hpp"
 #include "core/PresetManager.hpp"
+#include "core/RackChannels.hpp"
 #include "core/RackVariations.hpp"
 #include "core/RangesHelpers.hpp"
 #include "core/TrackCommands.hpp"
@@ -335,6 +336,12 @@ void RackComponent::initializeCommon(const magda::RackInfo& rack) {
     faceplateToggle_->setTooltip("Show the faceplate");
     faceplateToggle_->onClick = [this]() { toggleListView(true); };
     addChildComponent(*faceplateToggle_);
+    multichannelToggle_ = std::make_unique<magda::SvgButton>("Multichannel", BinaryData::lanes_svg,
+                                                             BinaryData::lanes_svgSize);
+    multichannelToggle_->setTooltip(
+        "Multichannel: each chain is a channel with its own notes in the piano roll");
+    multichannelToggle_->onClick = [this]() { setMultichannel(!multichannel_); };
+    addChildComponent(*multichannelToggle_);
 
     chainRowsContainer_ = std::make_unique<ChainListDropArea>(*this);
     addChainButton_.setTooltip("Add a chain to this rack");
@@ -560,10 +567,16 @@ int defaultChainTabs(const magda::RackInfo& rack, const magda::ChainNodePath& ra
 
 }  // namespace
 
+bool RackComponent::hasChainView(ChainView view) const {
+    if (view == ChainView::Key)
+        return !getNodePath().isPadOwned();
+    return view != ChainView::Variation || !multichannel_;
+}
+
 std::vector<RackComponent::ChainView> RackComponent::shownChainViews() const {
     std::vector<ChainView> views;
     for (const auto& [view, bit] : kChainTabBits)
-        if ((chainTabs_ & bit) != 0 && !(view == ChainView::Key && getNodePath().isPadOwned()))
+        if ((chainTabs_ & bit) != 0 && hasChainView(view))
             views.push_back(view);
     if (views.empty())
         views.push_back(ChainView::Mix);
@@ -577,7 +590,7 @@ void RackComponent::syncChainTabs(const magda::RackInfo& rack) {
 void RackComponent::showChainTabsMenu() {
     juce::PopupMenu menu;
     for (const auto& [view, bit] : kChainTabBits) {
-        if (view == ChainView::Key && getNodePath().isPadOwned())
+        if (!hasChainView(view))
             continue;
         const auto views = shownChainViews();
         const bool shown = (chainTabs_ & bit) != 0;
@@ -630,7 +643,8 @@ void RackComponent::styleShellControls() {
                                       ActiveTheme::ACCENT_MODULATION, height);
     node_header::applyDeviceIconStyle(*modButton_, DeviceIcon::Toggle, key,
                                       ActiveTheme::ACCENT_ATTENTION, height);
-    for (auto* toggle : {listToggle_.get(), chainToggle_.get(), faceplateToggle_.get()})
+    for (auto* toggle :
+         {listToggle_.get(), chainToggle_.get(), faceplateToggle_.get(), multichannelToggle_.get()})
         if (toggle != nullptr)
             node_header::applyDeviceIconStyle(*toggle, DeviceIcon::Toggle, key,
                                               ActiveTheme::DEVICE_BLUE,
@@ -664,6 +678,23 @@ void RackComponent::lookAndFeelChanged() {
 void RackComponent::showContextMenu() {
     juce::PopupMenu menu;
     menu.addItem(1, "Delete");
+    if (canBeMultichannel_) {
+        menu.addSeparator();
+        menu.addItem("Multichannel", true, multichannel_,
+                     [safe = juce::Component::SafePointer(this)] {
+                         if (safe != nullptr)
+                             safe->setMultichannel(!safe->multichannel_);
+                     });
+        const auto* rack = magda::TrackManager::getInstance().getRackByPath(rackPath_);
+        const bool byMidiChannel = rack != nullptr && rack->liveByMidiChannel;
+        menu.addItem("MIDI Channel Picks the Chain", multichannel_, byMidiChannel,
+                     [path = rackPath_, byMidiChannel] {
+                         magda::RackPropertyPatch patch;
+                         patch.liveByMidiChannel = !byMidiChannel;
+                         magda::UndoManager::getInstance().executeCommand(
+                             std::make_unique<magda::SetRackPropertiesByPathCommand>(path, patch));
+                     });
+    }
     auto paths = chainNodesToDelete(rackPath_);
     menu.showMenuAsync(juce::PopupMenu::Options(), [paths](int result) {
         if (result == 1)
@@ -929,7 +960,7 @@ void RackComponent::layoutSidebar(juce::Rectangle<int> bar) {
     // A short rack with many views tightens its buttons rather than running past its foot.
     constexpr int kRuleHeight = 9, kSelectorHeight = 16;
     const auto views = static_cast<int>(viewToggles_.size());
-    const int buttons = 4 + (multiband_ ? 1 : 0) + views;
+    const int buttons = 4 + (multiband_ || canBeMultichannel_ ? 1 : 0) + views;
     const int rules = views > 0 ? 2 : 1;
     const int room = area.getHeight() - rules * kRuleHeight -
                      (selector_ != nullptr && !multiband_ ? kSelectorHeight : 0);
@@ -952,6 +983,9 @@ void RackComponent::layoutSidebar(juce::Rectangle<int> bar) {
     for (auto* toggle : {listToggle_.get(), faceplateToggle_.get(), chainToggle_.get()})
         if (toggle != faceplateToggle_.get() || multiband_)
             place(*toggle);
+    multichannelToggle_->setVisible(canBeMultichannel_);
+    if (canBeMultichannel_)
+        place(*multichannelToggle_);
     if (!viewToggles_.empty()) {
         viewRule_ = placeRule();
         for (auto& toggle : viewToggles_)
@@ -1196,6 +1230,7 @@ void RackComponent::rebuildChainRows() {
         chainRows_[i]->setColourIndex(static_cast<int>(i));
     syncChainTabs(*rack);
     syncMultiband(*rack);
+    syncMultichannel(*rack);
     const int before =
         std::exchange(variations_, VariationCells::countFor(magda::variationCountOf(*rack)));
     variationRules_->update(*rack);
@@ -1320,6 +1355,24 @@ void RackComponent::chainNodeSelectionChanged(const magda::ChainNodePath& path) 
     if (onChainSelected) {
         onChainSelected(trackId_, rackId_, chainId);
     }
+}
+
+void RackComponent::syncMultichannel(const magda::RackInfo& rack) {
+    const auto* track = magda::TrackManager::getInstance().getTrack(trackId_);
+    canBeMultichannel_ =
+        !isNested() && track != nullptr && magda::canBeMultichannel(*track, rackId_);
+    multichannel_ = rack.multichannel;
+    multichannelToggle_->setToggleState(multichannel_, juce::dontSendNotification);
+    addChainButton_.setEnabled(magda::hasRoomForChannel(rack));
+}
+
+void RackComponent::setMultichannel(bool on) {
+    juce::MessageManager::callAsync([path = rackPath_, on] {
+        magda::RackPropertyPatch patch;
+        patch.multichannel = on;
+        magda::UndoManager::getInstance().executeCommand(
+            std::make_unique<magda::SetRackPropertiesByPathCommand>(path, patch));
+    });
 }
 
 void RackComponent::onAddChainClicked() {

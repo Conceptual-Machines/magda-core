@@ -23,6 +23,7 @@
 
 namespace magda {
 
+class PianoRollChannels;
 class PitchFoldMap;
 class VelocityReadout;
 
@@ -124,6 +125,13 @@ class PianoRollGridComponent : public juce::Component,
     // When folded, the grid collapses to one row per used pitch; noteNumberToY /
     // yToNoteNumber and the row backgrounds all route through it.
     void setFoldMap(const PitchFoldMap* map);
+
+    /// Channels of the track's multichannel rack (#3938), owned by the editor. Notes of the edited
+    /// ones are interactive, the others faded or hidden.
+    void setChannels(PianoRollChannels* channels) {
+        channels_ = channels;
+    }
+    bool isEditable(const MidiNote& note) const;
 
     // Left padding (for alignment with ruler if needed)
     void setLeftPadding(int padding);
@@ -252,7 +260,8 @@ class PianoRollGridComponent : public juce::Component,
     // the host can play it through the track instrument (#1705). Carries the
     // note's own clip so multi-clip editing auditions the right track. Gated by
     // the editor's preview toggle in the host, not here.
-    std::function<void(ClipId, int /*noteNumber*/, int /*velocity*/, bool /*isNoteOn*/)>
+    std::function<void(ClipId, int /*noteNumber*/, int /*velocity*/, bool /*isNoteOn*/,
+                       int /*rackChannel*/)>
         onNotePreview;
 
     // One-shot audition for instant note creation (double-click add), where there
@@ -326,6 +335,22 @@ class PianoRollGridComponent : public juce::Component,
     std::vector<TrackId> overlayTrackIds_;
     void paintOverlayNotes(juce::Graphics& g);
     void paintOverlayNoteSet(juce::Graphics& g);
+
+    PianoRollChannels* channels_ = nullptr;
+
+    /// A note of a channel that is not edited, where updateNoteComponentBounds() placed it.
+    struct FadedNote {
+        juce::Rectangle<int> bounds;
+        juce::Colour colour;
+    };
+    std::vector<FadedNote> fadedNotes_;
+    void paintFadedNotes(juce::Graphics& g) const;
+    /// @p note as its clip's settings place it on the grid, before any time bend.
+    juce::Rectangle<int> writtenNoteBounds(const ClipInfo& clip, const MidiNote& note) const;
+    /// The colour a note is drawn in: its channel's, else its clip's.
+    juce::Colour colourForNote(ClipId clipId, const MidiNote& note) const;
+    /// The submenus that send the selected notes to another channel.
+    void addChannelMenus(juce::PopupMenu& menu);
 
     // Ad-hoc ghost note set (comp take on hover, #1466). Painted with the rest
     // of the overlay, dimmed in overlayNotesColour_.

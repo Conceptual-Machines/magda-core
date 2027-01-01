@@ -653,9 +653,10 @@ class AudioEngine : public AudioEngineListener {
      * @param noteNumber MIDI note number (0-127)
      * @param velocity Velocity (0-127), 0 for note-off
      * @param isNoteOn True for note-on, false for note-off
+     * @param rackChannel Channel of the track's multichannel rack it plays, 0 for the live one
      */
     virtual void previewNoteOnTrack(const std::string& track_id, int noteNumber, int velocity,
-                                    bool isNoteOn) = 0;
+                                    bool isNoteOn, int rackChannel) = 0;
     /** @brief Send @p message to a track's instruments, as an on-screen keyboard does. */
     virtual void audition(TrackId /*trackId*/, const juce::MidiMessage& /*message*/) {}
 

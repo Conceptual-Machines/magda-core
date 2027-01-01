@@ -28,6 +28,7 @@
 #include "../daw/core/DeviceInfo.hpp"
 #include "../daw/core/MidiNoteCommands.hpp"
 #include "../daw/core/PluginAlias.hpp"
+#include "../daw/core/RackChannels.hpp"
 #include "../daw/core/SelectionManager.hpp"
 #include "../daw/core/TempoMap.hpp"
 #include "../daw/core/TrackManager.hpp"
@@ -757,6 +758,8 @@ bool Interpreter::parseMethodChain(Tokenizer& tok) {
             success = executeSetPitch(params);
         else if (methodKey == "notes.set_velocity")
             success = executeSetVelocity(params);
+        else if (methodKey == "notes.set_channel")
+            success = executeSetNoteChannel(params);
         else if (methodKey == "notes.quantize")
             success = executeQuantize(params);
         else if (methodKey == "notes.resize")
@@ -1488,9 +1491,26 @@ bool Interpreter::executeSetRack(const Params& params) {
             params.has("variation_key") ? params.getInt("variation_key") : rack->variationKey);
         changed = true;
     }
+    if (params.has("multichannel")) {
+        if (!api_.tracks().setRackMultichannel(rackPath, params.getBool("multichannel"))) {
+            ctx_.setError("only one rack at the top of a track, with at most 64 chains and no "
+                          "bands, can be multichannel");
+            return false;
+        }
+        changed = true;
+    }
+    if (params.has("live_channel")) {
+        api_.tracks().setRackLiveChannel(rackPath, params.getInt("live_channel"));
+        changed = true;
+    }
+    if (params.has("live_by_midi_channel")) {
+        api_.tracks().setRackLiveByMidiChannel(rackPath, params.getBool("live_by_midi_channel"));
+        changed = true;
+    }
     if (!changed) {
         ctx_.setError("rack.set supports bypassed, volume_db, chain_selector, "
-                      "variation_order, cut_repeats, variation_keys and variation_key");
+                      "variation_order, cut_repeats, variation_keys, variation_key, "
+                      "multichannel, live_channel and live_by_midi_channel");
         return false;
     }
     ctx_.currentRackId = rackId;
@@ -1606,6 +1626,11 @@ bool Interpreter::executeSetRackChain(const Params& params) {
     const auto chainPath = ChainNodePath::chain(ctx_.currentTrackId, rackId, chainId);
     if (params.has("variation")) {
         api_.tracks().setChainVariation(chainPath, params.getInt("variation"));
+        changed = true;
+    }
+    if (params.has("colour") || params.has("color")) {
+        const auto colour = params.has("colour") ? params.get("colour") : params.get("color");
+        api_.tracks().setChainColour(chainPath, parseDslColour(colour).getARGB());
         changed = true;
     }
     auto zones = api_.tracks().getChainByPath(chainPath)->zones;
@@ -2109,6 +2134,11 @@ juce::String Interpreter::buildStateSnapshot(MagdaApi& api) {
                 rackObj->setProperty("variation_keys", rack.variationKeys);
                 rackObj->setProperty("variation_key", rack.variationKey);
             }
+            if (rack.multichannel) {
+                rackObj->setProperty("multichannel", true);
+                rackObj->setProperty("live_channel", rack.liveChannel);
+                rackObj->setProperty("live_by_midi_channel", rack.liveByMidiChannel);
+            }
             juce::Array<juce::var> chainsArray;
             for (const auto& chain : rack.chains) {
                 auto* chainObj = new juce::DynamicObject();
@@ -2120,6 +2150,8 @@ juce::String Interpreter::buildStateSnapshot(MagdaApi& api) {
                 chainObj->setProperty("output", chain.outputIndex);
                 if (rack.playsVariations())
                     chainObj->setProperty("variation", chain.variation);
+                if (rack.multichannel)
+                    chainObj->setProperty("channel", chain.channel);
                 chainsArray.add(juce::var(chainObj));
             }
             rackObj->setProperty("chains", chainsArray);
@@ -2390,6 +2422,8 @@ bool Interpreter::executeSelectNotes(Tokenizer& tok) {
             noteVal = note.startBeat;
         else if (field.value == "length_beats")
             noteVal = note.lengthBeats;
+        else if (field.value == "channel")
+            noteVal = static_cast<double>(note.rackChannel);
         else {
             ctx_.setError("Unknown note field: " + juce::String(field.value));
             return false;
@@ -2409,6 +2443,14 @@ bool Interpreter::executeSelectNotes(Tokenizer& tok) {
     }
 
     return true;
+}
+
+std::optional<int> Interpreter::noteChannel(const Params& params) {
+    const int channel = params.getInt("channel", 0);
+    if (channel >= 0 && channel <= kMaxRackChannelNumber)
+        return channel;
+    ctx_.setError("channel must be 0 to " + juce::String(kMaxRackChannelNumber));
+    return std::nullopt;
 }
 
 bool Interpreter::executeAddNote(const Params& params) {
@@ -2433,9 +2475,17 @@ bool Interpreter::executeAddNote(const Params& params) {
     double beat = params.getFloat("beat", 0.0);
     double length = params.getFloat("length", 1.0);
     int velocity = params.getInt("velocity", 100);
+    const auto channel = noteChannel(params);
+    if (!channel)
+        return false;
 
-    api_.undo().executeCommand(
-        std::make_unique<AddMidiNoteCommand>(clipId, beat, noteNumber, length, velocity));
+    MidiNote note;
+    note.startBeat = beat;
+    note.noteNumber = noteNumber;
+    note.lengthBeats = length;
+    note.velocity = velocity;
+    note.rackChannel = *channel;
+    api_.undo().executeCommand(std::make_unique<AddMidiNoteCommand>(clipId, std::move(note)));
 
     ctx_.addResult("Added note (pitch=" + juce::String(noteNumber) +
                    ", beat=" + juce::String(beat, 2) + ", length=" + juce::String(length, 2) +
@@ -2476,6 +2526,9 @@ bool Interpreter::executeAddChord(const Params& params) {
     double beat = params.getFloat("beat", 0.0);
     double length = params.getFloat("length", 1.0);
     int velocity = params.getInt("velocity", 100);
+    const auto channel = noteChannel(params);
+    if (!channel)
+        return false;
     std::string quality = params.get("quality");
 
     // Build MidiNote objects
@@ -2487,6 +2540,7 @@ bool Interpreter::executeAddChord(const Params& params) {
         mn.startBeat = beat;
         mn.lengthBeats = length;
         mn.velocity = velocity;
+        mn.rackChannel = *channel;
         notes.push_back(mn);
         noteNames.add(juce::MidiMessage::getMidiNoteName(n, true, true, 4));
     }
@@ -2515,6 +2569,9 @@ bool Interpreter::executeAddArpeggio(const Params& params) {
     double step = params.getFloat("step", 0.5);
     double noteLength = params.has("note_length") ? params.getFloat("note_length") : step;
     int velocity = params.getInt("velocity", 100);
+    const auto channel = noteChannel(params);
+    if (!channel)
+        return false;
     std::string pattern = params.get("pattern");
     if (pattern.empty())
         pattern = "up";
@@ -2577,6 +2634,7 @@ bool Interpreter::executeAddArpeggio(const Params& params) {
         mn.startBeat = currentBeat;
         mn.lengthBeats = noteLength;
         mn.velocity = velocity;
+        mn.rackChannel = *channel;
         notes.push_back(mn);
         noteNames.add(juce::MidiMessage::getMidiNoteName(n, true, true, 4));
         currentBeat += step;
@@ -2722,6 +2780,36 @@ bool Interpreter::executeSetVelocity(const Params& params) {
 
     ctx_.addResult("Set velocity to " + juce::String(velocity) + " on " +
                    juce::String(static_cast<int>(noteSelIndices.size())) + " note(s)");
+    return true;
+}
+
+bool Interpreter::executeSetNoteChannel(const Params& params) {
+    if (!params.has("channel")) {
+        ctx_.setError("notes.set_channel requires 'channel' parameter");
+        return false;
+    }
+    const auto channel = noteChannel(params);
+    if (!channel)
+        return false;
+    if (!ensureNoteSelection()) {
+        ctx_.setError("No notes selected for notes.set_channel");
+        return false;
+    }
+
+    const auto clipId = api_.selection().getNoteSelectionClipId();
+    const auto& indices = api_.selection().getNoteSelectionIndices();
+    const auto* clip = api_.clips().getClip(clipId);
+    if (clip == nullptr) {
+        ctx_.setError("Clip not found for notes.set_channel");
+        return false;
+    }
+    auto before = clip->midiEventState();
+    if (auto after = setMidiNotesRackChannel(before, indices, *channel))
+        api_.undo().executeCommand(std::make_unique<SetMidiEventStateCommand>(
+            clipId, std::move(before), std::move(*after), "Move Notes to Channel"));
+
+    ctx_.addResult("Set channel " + juce::String(*channel) + " on " +
+                   juce::String(static_cast<int>(indices.size())) + " note(s)");
     return true;
 }
 

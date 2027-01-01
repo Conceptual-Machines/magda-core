@@ -157,7 +157,8 @@ const juce::var& midiEventSchema() {
             "beat":{"type":"number","minimum":0},
             "lengthBeats":{"type":"number","exclusiveMinimum":0},
             "keyswitch":{"type":"boolean"},
-            "muted":{"type":"boolean"}},
+            "muted":{"type":"boolean"},
+            "rackChannel":{"type":"integer","minimum":0,"maximum":127}},
          "required":["id","type","note","velocity","beat","lengthBeats","keyswitch"],
          "additionalProperties":false},
         {"type":"object","properties":{
@@ -200,7 +201,8 @@ const juce::var& midiEventCreateSchema() {
             "beat":{"type":"number","minimum":0},
             "lengthBeats":{"type":"number","exclusiveMinimum":0},
             "keyswitch":{"type":"boolean"},
-            "muted":{"type":"boolean"}},
+            "muted":{"type":"boolean"},
+            "rackChannel":{"type":"integer","minimum":0,"maximum":127}},
          "required":["type","note","velocity","beat","lengthBeats"],
          "additionalProperties":false},
         {"type":"object","properties":{
@@ -892,11 +894,14 @@ const juce::var& chainSchema() {
             "zones":{},
             "noteDelay":{},
             "variation":{"type":"integer","minimum":0,"maximum":128},
+            "channel":{"type":"integer","minimum":0,"maximum":127},
+            "colourArgb":{"type":"integer","minimum":0,"maximum":4294967295},
             "deviceIds":{"type":"array","items":{"type":"integer","minimum":0}},
             "nestedRackIds":{"type":"array","items":{"type":"integer","minimum":0}}
         },
         "required":["id","rackId","nodePath","name","outputIndex","muted","solo","bypassed","volumeDb",
-                    "pan","zones","noteDelay","variation","deviceIds","nestedRackIds"],
+                    "pan","zones","noteDelay","variation","channel","colourArgb",
+                    "deviceIds","nestedRackIds"],
         "additionalProperties":false
     })json");
         schema["properties"].getDynamicObject()->setProperty("nodePath", devicePathSchema());
@@ -926,11 +931,15 @@ const juce::var& rackSchema() {
             "cutRepeats":{"type":"boolean"},
             "variationKeys":{"type":"boolean"},
             "variationKey":{"type":"integer","minimum":0,"maximum":127},
+            "multichannel":{"type":"boolean"},
+            "liveChannel":{"type":"integer","minimum":0,"maximum":127},
+            "liveByMidiChannel":{"type":"boolean"},
             "chainIds":{"type":"array","items":{"type":"integer","minimum":0}}
         },
         "required":["id","trackId","parentRackId","parentChainId","nodePath","name","bypassed",
                     "volumeDb","pan","chainSelector","variationOrder","cutRepeats",
-                    "variationKeys","variationKey","chainIds"],
+                    "variationKeys","variationKey","multichannel","liveChannel",
+                    "liveByMidiChannel","chainIds"],
         "additionalProperties":false
     })json");
         schema["properties"].getDynamicObject()->setProperty("nodePath", devicePathSchema());
@@ -1970,6 +1979,8 @@ juce::var toJson(const MidiEventDto& dto) {
         object->setProperty("keyswitch", dto.keyswitch);
         if (dto.muted)
             object->setProperty("muted", *dto.muted);
+        if (dto.rackChannel)
+            object->setProperty("rackChannel", *dto.rackChannel);
         writeExpressionLane(*object, "pitchExpression", "semitones", dto.pitchExpression);
         writeExpressionLane(*object, "timbreExpression", "value", dto.timbreExpression);
         writeExpressionLane(*object, "pressureExpression", "value", dto.pressureExpression);
@@ -2200,46 +2211,6 @@ juce::var toJson(const DeviceDto& dto) {
     object->setProperty("bypassed", dto.bypassed);
     object->setProperty("gainDb", dto.gainDb);
     object->setProperty("sidechain", toJson(dto.sidechain));
-    return object;
-}
-
-juce::var toJson(const ChainDto& dto) {
-    auto* object = new juce::DynamicObject();
-    object->setProperty("id", dto.id);
-    object->setProperty("rackId", dto.rackId);
-    object->setProperty("nodePath", toJson(dto.nodePath));
-    object->setProperty("name", dto.name);
-    object->setProperty("outputIndex", dto.outputIndex);
-    object->setProperty("muted", dto.muted);
-    object->setProperty("solo", dto.solo);
-    object->setProperty("bypassed", dto.bypassed);
-    object->setProperty("volumeDb", dto.volumeDb);
-    object->setProperty("pan", dto.pan);
-    object->setProperty("zones", toJson(dto.zones));
-    object->setProperty("noteDelay", toJson(dto.noteDelay));
-    object->setProperty("variation", dto.variation);
-    object->setProperty("deviceIds", integerArray(dto.deviceIds));
-    object->setProperty("nestedRackIds", integerArray(dto.nestedRackIds));
-    return object;
-}
-
-juce::var toJson(const RackDto& dto) {
-    auto* object = new juce::DynamicObject();
-    object->setProperty("id", dto.id);
-    object->setProperty("trackId", dto.trackId);
-    object->setProperty("parentRackId", nullableId(dto.parentRackId));
-    object->setProperty("parentChainId", nullableId(dto.parentChainId));
-    object->setProperty("nodePath", toJson(dto.nodePath));
-    object->setProperty("name", dto.name);
-    object->setProperty("bypassed", dto.bypassed);
-    object->setProperty("volumeDb", dto.volumeDb);
-    object->setProperty("pan", dto.pan);
-    object->setProperty("chainSelector", dto.chainSelector);
-    object->setProperty("variationOrder", dto.variationOrder);
-    object->setProperty("cutRepeats", dto.cutRepeats);
-    object->setProperty("variationKeys", dto.variationKeys);
-    object->setProperty("variationKey", dto.variationKey);
-    object->setProperty("chainIds", integerArray(dto.chainIds));
     return object;
 }
 
@@ -2581,6 +2552,8 @@ std::optional<MidiEventDto> midiEventFromJson(const juce::var& json, Error& erro
         dto.keyswitch = static_cast<bool>(json["keyswitch"]);
         if (json.hasProperty("muted"))
             dto.muted = static_cast<bool>(json["muted"]);
+        if (json.hasProperty("rackChannel"))
+            dto.rackChannel = readInt(json, "rackChannel");
         dto.pitchExpression = midiExpressionLaneFromJson(json["pitchExpression"], "semitones");
         dto.timbreExpression = midiExpressionLaneFromJson(json["timbreExpression"], "value");
         dto.pressureExpression = midiExpressionLaneFromJson(json["pressureExpression"], "value");
@@ -2807,6 +2780,8 @@ std::optional<ChainDto> chainFromJson(const juce::var& json, Error& error) {
     dto.zones = zonesFromJson(json["zones"]);
     dto.noteDelay = noteDelayFromJson(json["noteDelay"]);
     dto.variation = readInt(json, "variation");
+    dto.channel = readInt(json, "channel");
+    dto.colourArgb = static_cast<std::uint32_t>(static_cast<juce::int64>(json["colourArgb"]));
     dto.deviceIds = readIntegerArray<DeviceId>(json["deviceIds"]);
     dto.nestedRackIds = readIntegerArray<RackId>(json["nestedRackIds"]);
     return dto;
@@ -2830,6 +2805,9 @@ std::optional<RackDto> rackFromJson(const juce::var& json, Error& error) {
     dto.cutRepeats = static_cast<bool>(json["cutRepeats"]);
     dto.variationKeys = static_cast<bool>(json["variationKeys"]);
     dto.variationKey = readInt(json, "variationKey");
+    dto.multichannel = static_cast<bool>(json["multichannel"]);
+    dto.liveChannel = readInt(json, "liveChannel");
+    dto.liveByMidiChannel = static_cast<bool>(json["liveByMidiChannel"]);
     dto.chainIds = readIntegerArray<ChainId>(json["chainIds"]);
     return dto;
 }
@@ -4686,7 +4664,10 @@ OperationRegistry::OperationRegistry() {
                 "variationOrder":{"type":"string","enum":["forward","backward","random"]},
                 "cutRepeats":{"type":"boolean"},
                 "variationKeys":{"type":"boolean"},
-                "variationKey":{"type":"integer","minimum":0,"maximum":127}
+                "variationKey":{"type":"integer","minimum":0,"maximum":127},
+                "multichannel":{"type":"boolean"},
+                "liveChannel":{"type":"integer","minimum":0,"maximum":127},
+                "liveByMidiChannel":{"type":"boolean"}
             },
             "required":["rackPath"],
             "additionalProperties":false
@@ -4726,7 +4707,8 @@ OperationRegistry::OperationRegistry() {
                 "pan":{"type":"number","minimum":-1,"maximum":1},
                 "zones":{},
                 "noteDelay":{},
-                "variation":{"type":"integer","minimum":0,"maximum":128}
+                "variation":{"type":"integer","minimum":0,"maximum":128},
+                "colourArgb":{"type":"integer","minimum":0,"maximum":4294967295}
             },
             "required":["chainPath"],
             "additionalProperties":false

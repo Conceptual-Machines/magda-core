@@ -5,6 +5,7 @@
 
 #include <juce_audio_basics/juce_audio_basics.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cmath>
@@ -154,29 +155,38 @@ class ClipMidiSource final : public EngineMidiSource {
     }
 
   private:
-    /// One note owed an off that would not fit in the block that owed it.
-    struct OwedNote {
-        int channel = 1;
-        int note = 0;
-    };
-
     /// Bits for every (channel, note), used to compare what is sounding against
-    /// what a new snapshot says should be. On the stack: 256 bytes.
+    /// what a new snapshot says should be. On the stack: 256 bytes. The notes of a
+    /// multichannel rack go to the reserved list it is given.
     class NoteMask {
       public:
-        void set(int channel, int note) {
-            const auto bit = index(channel, note);
+        explicit NoteMask(std::vector<NoteKey>& rackNotes) : rackNotes_(rackNotes) {
+            rackNotes_.clear();
+        }
+
+        void set(const NoteKey& key) {
+            if (key.rackChannel >= 0) {
+                if (rackNotes_.size() < rackNotes_.capacity())
+                    rackNotes_.push_back(key);
+                return;
+            }
+            const auto bit = index(key);
             bits_[bit / 32] |= (1u << (bit % 32));
         }
-        bool test(int channel, int note) const {
-            const auto bit = index(channel, note);
+        bool test(const NoteKey& key) const {
+            if (key.rackChannel >= 0)
+                return std::ranges::contains(rackNotes_, key);
+            const auto bit = index(key);
             return (bits_[bit / 32] & (1u << (bit % 32))) != 0u;
         }
 
       private:
-        static std::size_t index(int channel, int note) {
-            return static_cast<std::size_t>(((channel - 1) * ActiveNoteList::kNotes) + note);
+        static std::size_t index(const NoteKey& key) {
+            return static_cast<std::size_t>(((key.channel - 1) * ActiveNoteList::kNotes) +
+                                            key.note);
         }
+
+        std::vector<NoteKey>& rackNotes_;
 
         std::array<std::uint32_t, (ActiveNoteList::kChannels * ActiveNoteList::kNotes) / 32>
             bits_{};
@@ -190,9 +200,12 @@ class ClipMidiSource final : public EngineMidiSource {
 
     void emit(juce::MidiBuffer& out, EventSample sample, const MidiClipEvent& event);
 
+    /// Says ahead of a note's edge which rack channel it is for, where its track has them (#3938).
+    void emitTag(juce::MidiBuffer& out, EventSample sample, const NoteKey& key);
+
     /// Note-off now, or owed if it will not fit. Always leaves the note not
     /// sounding.
-    void endNote(juce::MidiBuffer& out, EventSample sample, int channel, int note);
+    void endNote(juce::MidiBuffer& out, EventSample sample, const NoteKey& key);
 
     /// End everything, or everything one clip owns.
     void endAll(juce::MidiBuffer& out, EventSample sample);
@@ -270,7 +283,8 @@ class ClipMidiSource final : public EngineMidiSource {
     bool sessionModeBefore_ = false;
 
     ActiveNoteList active_;
-    int activeCount_ = 0;
+    /// What the note-offs of everything in @ref active_ will cost.
+    int activeBytes_ = 0;
 
     /// The snapshot the last block ran against, by identity. What a swap is
     /// detected by, and the only thing that makes the reconcile run.
@@ -283,8 +297,12 @@ class ClipMidiSource final : public EngineMidiSource {
     NoteFractions* fractions_ = nullptr;
 
     /// Reserved off the audio thread, never grown on it.
-    std::vector<OwedNote> owed_;
+    /// Notes owed an off that would not fit in the block that owed it.
+    std::vector<NoteKey> owed_;
     std::vector<std::int32_t> scratch_;
+    /// The notes about to end, gathered first because ending one changes @ref active_.
+    std::vector<NoteKey> ending_;
+    std::vector<NoteKey> expectedRackNotes_;
 
     struct BentHit {
         double beat = 0.0;

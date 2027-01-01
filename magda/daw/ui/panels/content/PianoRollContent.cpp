@@ -23,6 +23,7 @@
 #include "core/ChordProgressionConverter.hpp"
 #include "core/GestureRouter.hpp"
 #include "core/MidiNoteCommands.hpp"
+#include "core/RackChannels.hpp"
 #include "core/SelectionManager.hpp"
 #include "core/TempoUtils.hpp"
 #include "core/TrackManager.hpp"
@@ -228,7 +229,7 @@ PianoRollContent::PianoRollContent() {
                     << clip->trackId);
                 // Preview note through track's instruments
                 magda::TrackManager::getInstance().previewNote(clip->trackId, noteNumber, velocity,
-                                                               isNoteOn);
+                                                               isNoteOn, channels_.forNewNotes());
             } else {
                 DBG("PianoRollContent: No valid clip or track ID");
             }
@@ -250,6 +251,7 @@ PianoRollContent::PianoRollContent() {
     gridComponent_->setLeftPadding(GRID_LEFT_PADDING);
     gridComponent_->setGridResolutionBeats(gridResolutionBeats_);
     gridComponent_->setSnapEnabled(snapEnabled_);
+    gridComponent_->setChannels(&channels_);
     gridComponent_->onSelectedPitchRowsChanged = [this](const std::set<int>& notes) {
         if (keyboard_)
             keyboard_->setHighlightedNotes(notes);
@@ -258,20 +260,20 @@ PianoRollContent::PianoRollContent() {
     // the preview toggle is on (#1705). The clip id comes from the grid so a
     // secondary clip's note plays its own instrument in multi-clip editing.
     gridComponent_->onNotePreview = [](magda::ClipId clipId, int noteNumber, int velocity,
-                                       bool isNoteOn) {
+                                       bool isNoteOn, int rackChannel) {
         if (!isNotePreviewEnabled() || clipId == magda::INVALID_CLIP_ID)
             return;
         const auto* clip = magda::ClipManager::getInstance().getClip(clipId);
         if (clip && clip->trackId != magda::INVALID_TRACK_ID) {
             magda::TrackManager::getInstance().previewNote(clip->trackId, noteNumber, velocity,
-                                                           isNoteOn);
+                                                           isNoteOn, rackChannel);
         }
     };
     // One-shot audition for double-click note creation, which has no hold gesture
     // to end the note (#1705).
     gridComponent_->onNoteAuditionOnce = [this](magda::ClipId clipId, int noteNumber, int velocity,
                                                 double lengthBeats) {
-        auditionNoteOnce(clipId, noteNumber, velocity, lengthBeats);
+        auditionNoteOnce(clipId, noteNumber, velocity, lengthBeats, channels_.forNewNotes());
     };
     gridComponent_->onVerticalZoomRequested = [this](int gridY, float magnitude) {
         const int anchorScreenY = gridY - viewport_->getViewPositionY();
@@ -339,6 +341,7 @@ PianoRollContent::PianoRollContent() {
     setupMidiDrawer();
     if (auto* velocity = midiDrawer_->getVelocityLane())
         velocity->setScaleAware(true);
+    setupChannels();
 
     // Register as SelectionManager listener (PianoRoll-specific)
     magda::SelectionManager::getInstance().addListener(this);
@@ -387,7 +390,8 @@ std::vector<int> PianoRollContent::collectUsedPitches() const {
     auto collect = [&](magda::ClipId id) {
         if (const auto* clip = clipManager.getClip(id))
             for (const auto& note : clip->midiNotes)
-                usedPitches.insert(note.noteNumber);
+                if (channels_.shown(note) != magda::PianoRollChannels::Shown::Hidden)
+                    usedPitches.insert(note.noteNumber);
     };
     if (selectedClipIds.size() > 1) {
         for (magda::ClipId id : selectedClipIds)
@@ -517,10 +521,15 @@ void PianoRollContent::ensureMonitoredNoteVisible(int noteNumber) {
 
 void PianoRollContent::setupGridCallbacks() {
     // Handle note addition
-    gridComponent_->onNoteAdded = [](magda::ClipId clipId, double beat, int noteNumber,
-                                     double lengthBeats, int velocity) {
-        auto cmd = std::make_unique<magda::AddMidiNoteCommand>(clipId, beat, noteNumber,
-                                                               lengthBeats, velocity);
+    gridComponent_->onNoteAdded = [this](magda::ClipId clipId, double beat, int noteNumber,
+                                         double lengthBeats, int velocity) {
+        magda::MidiNote note;
+        note.startBeat = beat;
+        note.noteNumber = noteNumber;
+        note.lengthBeats = lengthBeats;
+        note.velocity = velocity;
+        note.rackChannel = channels_.forNewNotes();
+        auto cmd = std::make_unique<magda::AddMidiNoteCommand>(clipId, std::move(note));
         magda::UndoManager::getInstance().executeCommand(std::move(cmd));
         // Note: UI refresh handled via ClipManagerListener::clipPropertyChanged()
     };
@@ -563,6 +572,7 @@ void PianoRollContent::setupGridCallbacks() {
         copy.lengthBeats = sourceNote.lengthBeats;
         copy.velocity = sourceNote.velocity;
         copy.muted = sourceNote.muted;
+        copy.rackChannel = sourceNote.rackChannel;
         auto cmd = std::make_unique<magda::AddMidiNoteCommand>(clipId, std::move(copy));
         magda::UndoManager::getInstance().executeCommand(std::move(cmd));
 
@@ -688,6 +698,8 @@ void PianoRollContent::setupGridCallbacks() {
             n.startBeat += pasteOffset;
             notesToPaste.push_back(n);
         }
+        if (const auto* track = magda::TrackManager::getInstance().getTrack(clip->trackId))
+            magda::pasteIntoLiveChannel(*track, notesToPaste);
 
         auto cmd = std::make_unique<magda::AddMultipleMidiNotesCommand>(
             clipId, std::move(notesToPaste), "Paste MIDI Notes");
@@ -763,9 +775,9 @@ void PianoRollContent::setupGridCallbacks() {
     };
 
     // Handle chord block drops from the chord panel
-    gridComponent_->onChordDropped = [](magda::ClipId clipId, double beat, double noteLength,
-                                        const std::vector<std::pair<int, int>>& notes,
-                                        juce::String chordName) {
+    gridComponent_->onChordDropped = [this](magda::ClipId clipId, double beat, double noteLength,
+                                            const std::vector<std::pair<int, int>>& notes,
+                                            juce::String chordName) {
         if (notes.empty())
             return;
 
@@ -785,6 +797,7 @@ void PianoRollContent::setupGridCallbacks() {
             mn.startBeat = beat;
             mn.lengthBeats = noteLength;
             mn.chordGroup = groupId;
+            mn.rackChannel = channels_.forNewNotes();
             midiNotes.push_back(mn);
         }
 
@@ -878,11 +891,11 @@ void PianoRollContent::paint(juce::Graphics& g) {
     // Left columns beside the ruler and chord lane
     const int leftColumns = ZOOM_STRIP_WIDTH + OCTAVE_LABEL_WIDTH + KEYBOARD_WIDTH;
     g.setColour(ActiveTheme::getColour(ActiveTheme::MIDI_LANE));
-    g.fillRect(sidebarWidth(), 0, leftColumns, getHeaderHeight());
+    g.fillRect(columnsLeftX(), 0, leftColumns, getHeaderHeight());
 
     if (showChordRow_) {
         auto chordArea = getLocalBounds();
-        chordArea.removeFromLeft(sidebarWidth());
+        chordArea.removeFromLeft(columnsLeftX());
         chordArea.removeFromTop(chordRowTop());
         chordArea = chordArea.removeFromTop(chordRowHeight());
         auto header = chordArea.removeFromLeft(leftColumns);
@@ -895,13 +908,13 @@ void PianoRollContent::paint(juce::Graphics& g) {
 
         g.setColour(ActiveTheme::getColour(ActiveTheme::BORDER));
         g.drawHorizontalLine(chordRowTop() + chordRowHeight() - 1,
-                             static_cast<float>(sidebarWidth()), static_cast<float>(getWidth()));
+                             static_cast<float>(columnsLeftX()), static_cast<float>(getWidth()));
     }
 
     // Draw velocity drawer header (if open) — only for legacy path without MidiDrawer
     if (velocityDrawerOpen_ && !midiDrawer_) {
         auto drawerHeaderArea = getLocalBounds();
-        drawerHeaderArea.removeFromLeft(sidebarWidth());
+        drawerHeaderArea.removeFromLeft(columnsLeftX());
         drawerHeaderArea = drawerHeaderArea.removeFromBottom(drawerHeight_);
         drawerHeaderArea = drawerHeaderArea.removeFromTop(VELOCITY_HEADER_HEIGHT);
         drawVelocityHeader(g, drawerHeaderArea);
@@ -911,7 +924,7 @@ void PianoRollContent::paint(juce::Graphics& g) {
 void PianoRollContent::paintOverChildren(juce::Graphics& g) {
     // Close the header band under the ruler through the keyboard corner.
     g.setColour(ActiveTheme::getColour(ActiveTheme::BORDER));
-    g.fillRect(sidebarWidth(), rulerTop() + RULER_HEIGHT - 1,
+    g.fillRect(columnsLeftX(), rulerTop() + RULER_HEIGHT - 1,
                ZOOM_STRIP_WIDTH + OCTAVE_LABEL_WIDTH + KEYBOARD_WIDTH, 1);
 
     // Playhead over the chord blocks. The grid only draws the playhead across
@@ -938,6 +951,8 @@ void PianoRollContent::resized() {
     const bool hasSidebar = sidebarWidth() > 0;
     rail_.setVisible(hasSidebar);
     rail_.setBounds(bounds.removeFromLeft(sidebarWidth()));
+    channelList_->setVisible(channelListWidth() > 0);
+    channelList_->setBounds(bounds.removeFromLeft(channelListWidth()));
     {
         const auto* clip = magda::ClipManager::getInstance().getClip(editingClipId_);
         const bool hasTakes =
@@ -1080,8 +1095,7 @@ void PianoRollContent::mouseDown(const juce::MouseEvent& e) {
     // Chord lane click: offer it to the subclass hook (chord-clip add). The
     // standard piano roll's hook returns false, so the event falls through.
     if (showChordRow_ && e.y >= chordRowTop() && e.y < chordRowTop() + chordRowHeight()) {
-        const int leftPanelWidth =
-            sidebarWidth() + ZOOM_STRIP_WIDTH + OCTAVE_LABEL_WIDTH + KEYBOARD_WIDTH;
+        const int leftPanelWidth = chordLaneLeftX();
         if (e.x >= leftPanelWidth && horizontalZoom_ > 0.0) {
             if (onChordRowClicked(chordRowBeatForX(e.x)))
                 return;
@@ -1094,8 +1108,7 @@ void PianoRollContent::mouseDown(const juce::MouseEvent& e) {
 double PianoRollContent::chordRowBeatForX(int x) const {
     if (horizontalZoom_ <= 0.0)
         return 0.0;
-    const int leftPanelWidth =
-        sidebarWidth() + ZOOM_STRIP_WIDTH + OCTAVE_LABEL_WIDTH + KEYBOARD_WIDTH;
+    const int leftPanelWidth = chordLaneLeftX();
     const int scrollX = viewport_ ? viewport_->getViewPositionX() : 0;
     const double absBeat = (x - leftPanelWidth + scrollX - GRID_LEFT_PADDING) / horizontalZoom_;
     double clipStartBeats = 0.0;
@@ -1118,8 +1131,7 @@ std::optional<chord_function::Key> PianoRollContent::progressionKey(const magda:
 }
 
 int PianoRollContent::chordRowXForBeat(double clipRelativeBeat) const {
-    const int leftPanelWidth =
-        sidebarWidth() + ZOOM_STRIP_WIDTH + OCTAVE_LABEL_WIDTH + KEYBOARD_WIDTH;
+    const int leftPanelWidth = chordLaneLeftX();
     const int scrollX = viewport_ ? viewport_->getViewPositionX() : 0;
     double clipStartBeats = 0.0;
     if (const auto* clip = (editingClipId_ != magda::INVALID_CLIP_ID)
@@ -1150,7 +1162,7 @@ void PianoRollContent::setGridToggleActive(bool on) {
 void PianoRollContent::mouseWheelMove(const juce::MouseEvent& e,
                                       const juce::MouseWheelDetails& wheel) {
     int headerHeight = getHeaderHeight();
-    int leftPanelWidth = sidebarWidth() + ZOOM_STRIP_WIDTH + OCTAVE_LABEL_WIDTH + KEYBOARD_WIDTH;
+    const int leftPanelWidth = chordLaneLeftX();
     const bool overRuler =
         e.y >= rulerTop() && e.y < rulerTop() + RULER_HEIGHT && e.x >= leftPanelWidth;
     const auto gesture = magda::GestureRouter::getInstance().resolve(
@@ -1182,7 +1194,7 @@ void PianoRollContent::mouseWheelMove(const juce::MouseEvent& e,
     }
 
     // Check if mouse is over the keyboard area (left side, below header)
-    if (e.x >= sidebarWidth() + ZOOM_STRIP_WIDTH && e.x < leftPanelWidth && e.y >= headerHeight) {
+    if (e.x >= columnsLeftX() + ZOOM_STRIP_WIDTH && e.x < leftPanelWidth && e.y >= headerHeight) {
         if (gesture.type == magda::GestureActionType::ScrollVertical &&
             keyboard_->onScrollRequested) {
             int scrollAmount = static_cast<int>(-gesture.magnitude);
@@ -1519,6 +1531,7 @@ void PianoRollContent::clipPropertyChanged(magda::ClipId clipId) {
 
                 // Sync chord annotations with their linked notes
                 self->syncChordAnnotations(clipId);
+                self->keepSelectionEditable();
 
                 // Auto-clear chord annotations if notes were all deleted
                 if (clip && clip->midiNotes.empty() && !clip->chordAnnotations.empty()) {
@@ -1691,7 +1704,114 @@ void PianoRollContent::multiClipSelectionChanged(const std::unordered_set<magda:
 }
 
 void PianoRollContent::noteSelectionChanged(const magda::NoteSelection& selection) {
-    setVelocityLaneSelectedNotes(selection.noteIndices);
+    const auto* clip = magda::ClipManager::getInstance().getClip(selection.clipId);
+    if (clip == nullptr || !channels_.any()) {
+        setVelocityLaneSelectedNotes(selection.noteIndices);
+        return;
+    }
+    const auto isNoteWhere = [clip](auto&& test) {
+        return [clip, test](size_t index) {
+            return index < clip->midiNotes.size() && test(clip->midiNotes[index]);
+        };
+    };
+    std::vector<size_t> inLanes;
+    std::ranges::copy_if(selection.noteIndices, std::back_inserter(inLanes),
+                         isNoteWhere([this](const magda::MidiNote& note) {
+                             return channels_.rowOf(note) == channels_.active();
+                         }));
+    setVelocityLaneSelectedNotes(inLanes);
+
+    // Select All and a range take every channel's notes. Not from here: the other listeners are
+    // still being told of this selection.
+    if (!std::ranges::all_of(selection.noteIndices, isNoteWhere([this](const magda::MidiNote& n) {
+                                 return channels_.isEditable(n);
+                             })))
+        juce::MessageManager::callAsync([safe = juce::Component::SafePointer(this)] {
+            if (safe != nullptr)
+                safe->keepSelectionEditable();
+        });
+}
+
+// ============================================================================
+// Channels of a multichannel rack (#3938)
+// ============================================================================
+
+void PianoRollContent::setupChannels() {
+    channelList_ = std::make_unique<magda::PianoRollChannelList>(channels_);
+    addChildComponent(*channelList_);
+
+    // A click on a note can change the channels, and a refresh deletes the note's component.
+    const auto later = [this](void (PianoRollContent::*handle)()) {
+        return [safe = juce::Component::SafePointer(this), handle] {
+            juce::MessageManager::callAsync([safe, handle] {
+                if (safe != nullptr)
+                    (safe.getComponent()->*handle)();
+            });
+        };
+    };
+    channels_.onChanged = later(&PianoRollContent::channelsChanged);
+    channels_.onActiveChanged = later(&PianoRollContent::activeChannelChanged);
+
+    if (auto* velocity = midiDrawer_ ? midiDrawer_->getVelocityLane() : nullptr)
+        velocity->setShownNotes([this](const magda::MidiNote& note) {
+            return !channels_.any() || channels_.rowOf(note) == channels_.active();
+        });
+    if (midiDrawer_)
+        midiDrawer_->setExpressionNotes([this](const magda::MidiNote& note) {
+            return !channels_.any() || channels_.rowOf(note) == channels_.active();
+        });
+}
+
+void PianoRollContent::channelsChanged() {
+    keepSelectionEditable();
+    if (foldEnabled_)
+        rebuildFoldMap();
+    gridComponent_->refreshNotes();
+    activeChannelChanged();
+    resized();
+    repaint();
+}
+
+void PianoRollContent::activeChannelChanged() {
+    noteSelectionChanged(magda::SelectionManager::getInstance().getNoteSelection());
+    updateVelocityLane();
+    if (midiDrawer_)
+        midiDrawer_->repaint();
+}
+
+void PianoRollContent::refreshChannelList() {
+    if (channelList_ == nullptr)
+        return;
+    const auto isOrphan = [this](const magda::MidiNote& note) {
+        return channels_.rowOf(note) == magda::PianoRollChannels::kNoChannel;
+    };
+    const auto hasOrphans = [&isOrphan](magda::ClipId id) {
+        const auto* clip = magda::ClipManager::getInstance().getClip(id);
+        return clip != nullptr && std::ranges::any_of(clip->midiNotes, isOrphan);
+    };
+    channelList_->refresh(channels_.any() &&
+                          std::ranges::any_of(gridComponent_->getClipIds(), hasOrphans));
+}
+
+void PianoRollContent::keepSelectionEditable() {
+    auto& selectionManager = magda::SelectionManager::getInstance();
+    const auto selection = selectionManager.getNoteSelection();
+    const auto* clip = magda::ClipManager::getInstance().getClip(selection.clipId);
+    if (!channels_.any() || clip == nullptr ||
+        !std::ranges::contains(gridComponent_->getClipIds(), selection.clipId))
+        return;
+
+    std::vector<size_t> editable;
+    std::ranges::copy_if(selection.noteIndices, std::back_inserter(editable), [&](size_t index) {
+        return index < clip->midiNotes.size() && channels_.isEditable(clip->midiNotes[index]);
+    });
+    if (editable.size() == selection.noteIndices.size())
+        return;
+    if (editable.empty())
+        selectionManager.clearNoteSelection();
+    else
+        selectionManager.selectNotes(selection.clipId, editable);
+    gridComponent_->syncSelectionFromManager();
 }
 
 // ============================================================================
@@ -2074,7 +2194,7 @@ void PianoRollContent::syncChordAnnotations(magda::ClipId clipId) {
 }
 
 void PianoRollContent::auditionNoteOnce(magda::ClipId clipId, int noteNumber, int velocity,
-                                        double lengthBeats) {
+                                        double lengthBeats, int rackChannel) {
     if (!isNotePreviewEnabled() || clipId == magda::INVALID_CLIP_ID)
         return;
     const auto* clip = magda::ClipManager::getInstance().getClip(clipId);
@@ -2082,7 +2202,8 @@ void PianoRollContent::auditionNoteOnce(magda::ClipId clipId, int noteNumber, in
         return;
 
     const auto trackId = clip->trackId;
-    magda::TrackManager::getInstance().previewNote(trackId, noteNumber, velocity, true);
+    magda::TrackManager::getInstance().previewNote(trackId, noteNumber, velocity, true,
+                                                   rackChannel);
 
     double bpm = 120.0;
     if (auto* controller = magda::TimelineController::getCurrent())
@@ -2092,8 +2213,8 @@ void PianoRollContent::auditionNoteOnce(magda::ClipId clipId, int noteNumber, in
 
     // Capture only PODs + the engine singleton so the note-off is safe (and never
     // sticks) even if this panel is destroyed before the timer fires.
-    juce::Timer::callAfterDelay(durationMs, [trackId, noteNumber]() {
-        magda::TrackManager::getInstance().previewNote(trackId, noteNumber, 0, false);
+    juce::Timer::callAfterDelay(durationMs, [trackId, noteNumber, rackChannel]() {
+        magda::TrackManager::getInstance().previewNote(trackId, noteNumber, 0, false, rackChannel);
     });
 }
 
@@ -2164,6 +2285,8 @@ void PianoRollContent::drawVelocityHeader(juce::Graphics& g, juce::Rectangle<int
 }
 
 void PianoRollContent::updateVelocityLane() {
+    refreshChannelList();
+
     // Update the MIDI drawer if available
     if (midiDrawer_) {
         MidiEditorContent::updateMidiDrawer();

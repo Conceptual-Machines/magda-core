@@ -10,9 +10,8 @@
 namespace magda::daw::engine_host {
 namespace {
 
-/// What one queued event costs a MidiBuffer: a sample position and a length in
-/// front of its three bytes.
-constexpr int kQueuedEventBytes = 9;
+/// What a MidiBuffer keeps in front of an event's bytes: a sample position and a length.
+constexpr int kEventHeaderBytes = 6;
 
 }  // namespace
 
@@ -53,7 +52,7 @@ std::span<const engine::LiveMidiStream> LiveMidiCollector::collect(LiveMidiQueue
             return;
         }
 
-        if (static_cast<int>(buffer.data.size()) + kQueuedEventBytes >
+        if (static_cast<int>(buffer.data.size()) + kEventHeaderBytes + event.size >
             engine::kMaxMidiBytesPerPort) {
             drop();
             return;

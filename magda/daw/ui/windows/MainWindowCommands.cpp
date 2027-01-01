@@ -13,6 +13,7 @@
 #include "../../core/Config.hpp"
 #include "../../core/MidiNoteCommands.hpp"
 #include "../../core/PasteTargetResolver.hpp"
+#include "../../core/RackChannels.hpp"
 #include "../../core/SelectionManager.hpp"
 #include "../../core/TrackCommands.hpp"
 #include "../../core/TrackManager.hpp"
@@ -856,6 +857,9 @@ bool MainWindow::MainComponent::perform(const InvocationInfo& info) {
                         n.startBeat += pasteOffset;
                         notesToPaste.push_back(n);
                     }
+                    if (const auto* track =
+                            TrackManager::getInstance().getTrack(targetClip->trackId))
+                        pasteIntoLiveChannel(*track, notesToPaste);
 
                     auto cmd = std::make_unique<AddMultipleMidiNotesCommand>(
                         targetClipId, std::move(notesToPaste), "Paste MIDI Notes");

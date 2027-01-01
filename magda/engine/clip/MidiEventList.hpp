@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "clip/ActiveNoteList.hpp"
 #include "core/GeneratedMidiEvent.hpp"
 #include "core/MidiClipFold.hpp"
 
@@ -53,8 +54,9 @@ struct MidiClipEvent {
     /// Added by an extension rather than authored in the clip (#3640). Sits in padding.
     bool generated = false;
 
-    /// State selects only: the device it is for (#3885). Sits in padding.
-    std::int32_t stateDevice = -1;
+    /// State selects: the device it is for (#3885). Note edges: the channel of the track's
+    /// multichannel rack, or -1 on a track without one (#3938). Sits in padding.
+    std::int32_t target = -1;
 
     /// Note-ons only: the beat this note stops sounding at.
     ///
@@ -92,6 +94,10 @@ struct MidiClipEvent {
     }
     int channel() const {
         return static_cast<int>(status & 0x0fu) + 1;
+    }
+    /// Note edges only: what tells this note from the others that may sound beside it.
+    NoteKey noteKey() const {
+        return {channel(), static_cast<int>(data1), static_cast<int>(target)};
     }
 };
 
