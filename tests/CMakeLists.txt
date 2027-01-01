@@ -1121,6 +1121,7 @@ target_sources(magda_juce_tests PRIVATE
     ../magda/daw/ui/components/chain/slot/DeviceFaceplateRegistry.cpp
     # A drag of the Sampler's markers reaches every sample (#3893)
     ui/test_sampler_markers_juce.cpp
+    ui/test_sampler_zone_cells_juce.cpp
     ../magda/daw/ui/components/chain/custom_ui/SamplerEnvelopeView.cpp
     ../magda/daw/ui/components/chain/custom_ui/SamplerUI.cpp
     ../magda/daw/ui/components/chain/custom_ui/SamplerWaveformPane.cpp
@@ -1260,6 +1261,7 @@ target_sources(magda_juce_tests PRIVATE
     ../magda/daw/ui/components/timeline/TimeRuler.cpp
     ../magda/daw/ui/components/chain/compiled/CompiledMultibandCurveView.cpp
     ../magda/daw/ui/components/chain/layout/DeviceShellPainter.cpp
+    ../magda/daw/ui/components/chain/layout/VariationCells.cpp
     ../magda/daw/ui/dialogs/ParameterConfigDialog.cpp
     ../magda/daw/ui/dialogs/ArticulationSetDialog.cpp
     ../magda/daw/ui/panels/content/inspector/InspectorSectionMenu.cpp

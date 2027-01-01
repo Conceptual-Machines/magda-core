@@ -16,8 +16,8 @@
 namespace magda::daw::ui {
 
 /**
- * @brief A sampler's zones as a rack lists its chains (#3098, #3100): MIX / KEY / VEL tabs over a
- *        row per zone, then Add zone.
+ * @brief A sampler's zones as a rack lists its chains (#3098, #3100): MIX / KEY / VEL / VAR tabs
+ *        over a row per zone, then Add zone.
  */
 class SamplerZoneList : public juce::Component, public juce::TooltipClient {
   public:
@@ -46,6 +46,9 @@ class SamplerZoneList : public juce::Component, public juce::TooltipClient {
     juce::Rectangle<int> tabBounds(SamplerZoneRow::View view) const;
 
     SamplerZoneRow::View view_ = SamplerZoneRow::View::Mix;
+    VariationCellBar cellBar_;
+    int variations_ = 0;
+    int selected_ = -1;
     juce::Viewport viewport_;
     juce::Component content_;
     std::vector<std::unique_ptr<SamplerZoneRow>> rows_;

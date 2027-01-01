@@ -9,6 +9,7 @@
 #include <functional>
 
 #include "ZoneBar.hpp"
+#include "layout/VariationCells.hpp"
 #include "plugins/sampler/SamplerZones.hpp"
 #include "ui/components/common/DraggableValueLabel.hpp"
 #include "ui/components/common/SvgButton.hpp"
@@ -19,7 +20,7 @@ namespace magda::daw::ui {
  * @brief A sampler zone in the faceplate's zone list (#3098), as a rack lists its chains.
  *
  * Mix shows the zone's gain and remove; Key and Velocity its range as a bar dragged at either
- * end, its fades at the shoulders; Variation its number and the column it plays in (#3916).
+ * end, its fades at the shoulders; Variation a cell per variation, lit at the zone's (#3916).
  */
 class SamplerZoneRow : public juce::Component, public juce::TooltipClient {
   public:
@@ -31,13 +32,17 @@ class SamplerZoneRow : public juce::Component, public juce::TooltipClient {
 
     void setZone(const Zone& zone, int index, bool selected);
     void setView(View view);
-    /// How many columns the Variation view has, the same for every row of the list.
-    void setVariationColumns(int columns);
+    /// The Variation view's cells, which the list keeps alike in every row.
+    VariationCells& variationCells() {
+        return cells_;
+    }
 
     std::function<void(int index)> onSelect;
     /// Once per gesture, when it ends.
     std::function<void(int index, const Zone& zone)> onEdit;
     std::function<void(int index)> onRemove;
+    /// The wheel moved in the Variation view; true when that scrolled the cells.
+    std::function<bool(const juce::MouseEvent&, const juce::MouseWheelDetails&)> onScrollCells;
 
     static constexpr int kHeight = 28;
 
@@ -46,21 +51,16 @@ class SamplerZoneRow : public juce::Component, public juce::TooltipClient {
     void mouseEnter(const juce::MouseEvent& event) override;
     void mouseExit(const juce::MouseEvent& event) override;
     void mouseUp(const juce::MouseEvent& event) override;
+    void mouseWheelMove(const juce::MouseEvent& event,
+                        const juce::MouseWheelDetails& wheel) override;
     void lookAndFeelChanged() override;
-    juce::String getTooltip() override {
-        if (view_ == View::Variation && columnArea_.contains(getMouseXYRelative()))
-            return "Variation: click a column to play the zone in that turn. Click it again to "
-                   "play the zone on every note";
-        return "Zone: click to select it. Drop a sample on it to replace its sample";
-    }
+    juce::String getTooltip() override;
 
   private:
     void styleControls();
-    /// The variation number lit when the zone has one.
-    void styleVariation();
     void edit(const Zone& zone);
-    juce::Rectangle<float> columnBounds(int variation) const;
-    void paintColumns(juce::Graphics& g) const;
+    /// The zone's file, or its number in the list.
+    juce::String fileName() const;
 
     Zone zone_;
     View view_ = View::Mix;
@@ -68,12 +68,10 @@ class SamplerZoneRow : public juce::Component, public juce::TooltipClient {
     bool selected_ = false;
     bool hovered_ = false;
     bool dragging_ = false;
-    int columns_ = 0;
-    juce::Rectangle<int> columnArea_;
+    VariationCells cells_;
 
     magda::DraggableValueLabel gainLabel_{magda::DraggableValueLabel::Format::Decibels};
     magda::SvgButton removeButton_{"Close", BinaryData::close_svg, BinaryData::close_svgSize};
-    magda::DraggableValueLabel variationLabel_{magda::DraggableValueLabel::Format::Integer};
     ZoneBar zoneBar_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SamplerZoneRow)

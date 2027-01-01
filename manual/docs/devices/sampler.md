@@ -109,7 +109,7 @@ The list has four views:
 | **MIX** | A gain slider (-48 to 12 dB) and a button to remove the zone |
 | **KEY** | The key range as a bar, with its fades on the shoulders |
 | **VEL** | The velocity range as a bar, with its fades on the shoulders |
-| **VAR** | The [variation](#variations) the zone plays in, as a column and a number |
+| **VAR** | The [variation](#variations) the zone plays in, as the lit number, or **All** |
 
 On a range bar, drag an end to set the range, the middle to move it, or a top corner to fade in or out. Double-click for the whole range.
 
@@ -117,7 +117,7 @@ On a range bar, drag an end to set the range, the middle to move it, or a top co
 
 ### Variations
 
-Use variations to alternate between several takes of the same hit. Give each take a number in the **VAR** view: click a column, or drag the number. Click the lit column again, or double-click the number, to clear it. Of the numbered zones a note falls into, one variation plays, and the next note plays the next. Zones that share a number play together, such as the close and room microphones of one hit. Zones without a number, shown with a dash and every column lit, play on every note.
+Use variations to alternate between several takes of the same hit. Give each take a number in the **VAR** view by clicking it in the zone's row, and click **+** to start the next variation. There is no count to set: it follows the highest number in use, up to 128. When the numbers don't fit, scroll sideways or drag the bar below the list. Of the numbered zones a note falls into, one variation plays, and the next note plays the next. Zones that share a number play together, such as the close and room microphones of one hit. Zones set to **All** play on every note.
 
 Each set of zones keeps its own turn. Soft and hard hits of a snare step through their own variations, and so does each drum of a kit and each [articulation](#articulations).
 

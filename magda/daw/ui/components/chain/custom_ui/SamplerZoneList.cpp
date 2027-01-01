@@ -21,6 +21,13 @@ SamplerZoneList::SamplerZoneList() {
     viewport_.setScrollBarsShown(true, false);
     viewport_.setScrollBarThickness(6);
     addAndMakeVisible(viewport_);
+    cellBar_.onScroll = [this](int first) {
+        for (auto& row : rows_) {
+            row->variationCells().setFirst(first);
+            row->repaint();
+        }
+    };
+    addChildComponent(cellBar_);
 }
 
 void SamplerZoneList::setZones(const std::vector<Zone>& zones, int selected) {
@@ -41,6 +48,9 @@ void SamplerZoneList::setZones(const std::vector<Zone>& zones, int selected) {
                 if (onRemove)
                     onRemove(index);
             };
+            row->onScrollCells = [this](const auto& event, const auto& wheel) {
+                return cellBar_.isVisible() && cellBar_.scrollBy(event, wheel);
+            };
             content_.addAndMakeVisible(*row);
             rows_.push_back(std::move(row));
         }
@@ -48,14 +58,19 @@ void SamplerZoneList::setZones(const std::vector<Zone>& zones, int selected) {
     for (size_t i = 0; i < zones.size(); ++i)
         rows_[i]->setZone(zones[i], static_cast<int>(i), static_cast<int>(i) == selected);
 
-    // One column past the last in use, so a click can start the next variation.
-    constexpr int kMinColumns = 4, kMaxColumns = 16;
-    int last = 0;
+    const int before = variations_;
+    int highest = 0;
     for (const auto& zone : zones)
-        last = std::max(last, zone.variation);
-    for (auto& row : rows_)
-        row->setVariationColumns(std::clamp(last + 1, kMinColumns, kMaxColumns));
+        highest = std::max(highest, zone.variation);
+    variations_ = VariationCells::countFor(highest);
     resized();
+
+    const bool added = before > 0 && variations_ == before + 1;
+    if (selected != selected_ && juce::isPositiveAndBelow(selected, static_cast<int>(zones.size())))
+        cellBar_.reveal(zones[static_cast<size_t>(selected)].variation);
+    else if (added)
+        cellBar_.reveal(variations_ + 1);
+    selected_ = selected;
 }
 
 int SamplerZoneList::rowAt(juce::Point<int> position) const {
@@ -71,13 +86,25 @@ juce::Rectangle<int> SamplerZoneList::tabBounds(SamplerZoneRow::View view) const
 }
 
 void SamplerZoneList::resized() {
-    const auto area = getLocalBounds().withTrimmedTop(kTabsHeight + 4);
+    auto area = getLocalBounds().withTrimmedTop(kTabsHeight + 4);
     if (area.isEmpty())
         return;
     constexpr int kGap = 4;
     constexpr int kAddHeight = 22;
     const int content =
         static_cast<int>(rows_.size()) * (SamplerZoneRow::kHeight + kGap) + kAddHeight;
+    for (auto& row : rows_)
+        row->variationCells().setCount(variations_);
+    const auto full = area;
+    const auto needsBar = [&] {
+        if (view_ != SamplerZoneRow::View::Variation || rows_.empty())
+            return false;
+        auto& row = *rows_.front();
+        row.setSize(full.getWidth() - 8, SamplerZoneRow::kHeight);
+        return row.variationCells().visible() < row.variationCells().total();
+    }();
+    if (needsBar)
+        area.removeFromBottom(VariationCellBar::kHeight + 2);
     viewport_.setBounds(area);
     const int width = area.getWidth() - (content > area.getHeight() ? 8 : 0);
     content_.setSize(width, content);
@@ -88,6 +115,15 @@ void SamplerZoneList::resized() {
         list.removeFromTop(kGap);
     }
     addButton_.setBounds(list.removeFromTop(kAddHeight));
+
+    cellBar_.setVisible(needsBar);
+    if (!rows_.empty()) {
+        cellBar_.fit(rows_.front()->variationCells());
+        const auto cells = rows_.front()->variationCells().numbersArea();
+        cellBar_.setBounds(full.withTop(full.getBottom() - VariationCellBar::kHeight)
+                               .withX(cells.getX())
+                               .withWidth(cells.getWidth()));
+    }
 }
 
 void SamplerZoneList::mouseDown(const juce::MouseEvent& e) {
@@ -110,7 +146,7 @@ juce::String SamplerZoneList::getTooltip() {
     if (tabBounds(SamplerZoneRow::View::Velocity).contains(mouse))
         return "Velocity: show the range of velocities that plays each zone";
     if (tabBounds(SamplerZoneRow::View::Variation).contains(mouse))
-        return "Variation: show the turn each zone plays in. Click a column to choose it";
+        return "Variation: show the variation each zone plays in. Click a number to choose it";
     return "Zones: drop samples here to add them";
 }
 
