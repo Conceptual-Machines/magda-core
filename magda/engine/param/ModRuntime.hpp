@@ -149,8 +149,8 @@ struct ModState {
     /// The LFO as this block found it, so a trigger heard later in the block can play it again.
     LfoState blockStart;
     LfoRate blockRate;
-    /// The sample this block's last trigger restarted it at, or -1.
-    int restart = -1;
+    /// Where this block's triggers restarted it.
+    magda::CurveRestarts restarts;
     /// How long its key has been under the trigger threshold.
     std::int64_t quietSamples = std::numeric_limits<std::int64_t>::max();
 

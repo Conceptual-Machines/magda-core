@@ -253,6 +253,31 @@ TEST_CASE("Audio under the threshold starts nothing, and one hit starts it once"
     CHECK(again[50 + 192] < before * 0.05f);
 }
 
+TEST_CASE("With Hold at 0 a sustained sound starts the curve once", "[gain-envelope][triggers]") {
+    auto device = envelopeAt(0.0f);
+    device.mods[0].triggerMode = LFOTriggerMode::Audio;
+    device.mods[0].rate = 200.0f;
+    device.mods[0].audioHoldMs = 0.0f;
+    Rig rig(device);
+    for (int block = 0; block < 12; ++block)
+        rig.render();
+    CHECK(rig.render().back() == Catch::Approx(rig.script.tone).margin(0.01));
+}
+
+TEST_CASE("Each of a block's triggers reaches the curve within Fall", "[gain-envelope][triggers]") {
+    auto device = envelopeAt(0.0f);
+    for (auto& parameter : device.parameters)
+        if (parameter.paramIndex == GainEnvelopePlugin::kFallParamIndex)
+            parameter.currentValue = 1.0f;
+    Rig rig(device);
+    rig.script.ownNotes.pending.addEvent(noteOn(), 100);
+    rig.script.ownNotes.pending.addEvent(noteOn(), 400);
+    const auto heard = rig.render();
+    CHECK(heard[99] == rig.script.tone);
+    CHECK(heard[100 + 48] == Catch::Approx(0.0f).margin(1e-4));
+    CHECK(heard[400 + 48] == Catch::Approx(0.0f).margin(1e-4));
+}
+
 TEST_CASE("With retrigger off a playing curve ignores the next note", "[gain-envelope][triggers]") {
     const bool retrigger = GENERATE(true, false);
     CAPTURE(retrigger);

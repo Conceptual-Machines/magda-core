@@ -123,8 +123,7 @@ void GainEnvelopePlugin::setParameterSegments(int slot,
         return;
     for (const auto& segment : segments.subspan(1))
         if (knotCount_ < static_cast<int>(knots_.size()))
-            knots_[static_cast<size_t>(knotCount_++)] = {segment.startSample, slot,
-                                                         segment.startValue};
+            knots_[static_cast<size_t>(knotCount_++)] = {segment.startSample, segment.startValue};
 }
 
 float GainEnvelopePlugin::targetGain() const {
@@ -189,13 +188,14 @@ void GainEnvelopePlugin::process(DeviceProcessContext& context) {
         const int end =
             next < knots.size() ? juce::jlimit(start, numSamples, knots[next].sample) : numSamples;
         if (end > start) {
-            aimAt(targetGain(), end - start, clock_.sampleAccurate && clock_.restart == start);
+            aimAt(targetGain(), end - start,
+                  clock_.sampleAccurate && clock_.restarts.lastBefore(start) == start);
             applyGain(context, start, end - start);
             start = end;
         }
         if (start < numSamples)
             for (; next < knots.size() && knots[next].sample <= start; ++next)
-                setParameterValue(knots[next].param, knots[next].value);
+                setParameterValue(kGainParamIndex, knots[next].value);
     }
 }
 

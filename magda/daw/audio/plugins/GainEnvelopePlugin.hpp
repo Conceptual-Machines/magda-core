@@ -96,10 +96,9 @@ class GainEnvelopePlugin : public MagdaDevice, public GainEnvelopeTelemetry {
     }
 
   private:
-    /// A value one of the two curve-driven parameters takes inside the block.
+    /// A value the curve gives the gain inside the block.
     struct Knot {
         int sample = 0;
-        int param = 0;
         float value = 0.0f;
     };
 

@@ -354,7 +354,7 @@ void ModRuntime::advance(int index, const ParamTable& table, const LfoRate& rate
     shapeCounts_[static_cast<std::size_t>(index)] = 0;
     state->blockStart = state->lfo;
     state->blockRate = rate;
-    state->restart = -1;
+    state->restarts = {};
 
     // A modifier the model has switched off is not a modifier that outputs
     // nothing: it is a modifier that is not there. Its links are not carried
@@ -458,7 +458,7 @@ float ModRuntime::advanceShaped(int index, const ParamTable& table, const ParamM
         const auto triggers = state.triggers;
         applyNote(index, table, event);
         if (state.triggers != triggers)
-            state.restart = from;
+            state.restarts.add(from);
     }
     notes.count = 0;
     run(from, numSamples);
@@ -487,7 +487,9 @@ bool ModRuntime::playWithKey(int index, const ParamTable& table,
     if (!modifier.sampleAccurate || listensFor(index, table) != ModListen::Audio)
         return false;
 
-    const auto hold = static_cast<std::int64_t>(modifier.triggerHoldSeconds * sampleRate_);
+    // At least one quiet sample, so a sound that stays over the threshold triggers once.
+    const auto hold = std::max<std::int64_t>(
+        1, static_cast<std::int64_t>(modifier.triggerHoldSeconds * sampleRate_));
     const int channels = static_cast<int>(key.getNumChannels());
     const int keySamples = std::min(numSamples, static_cast<int>(key.getNumSamples()));
 
@@ -510,6 +512,7 @@ bool ModRuntime::playWithKey(int index, const ParamTable& table,
 
     if (triggered) {
         state->lfo = state->blockStart;
+        state->restarts = {};
         shapeCounts_[static_cast<std::size_t>(index)] = 0;
         values_[static_cast<std::size_t>(index)] =
             advanceShaped(index, table, modifier, state->blockRate);
@@ -531,7 +534,7 @@ magda::CurveClock ModRuntime::curveClock(int index, const ParamTable& table) con
 
     magda::CurveClock clock;
     clock.oneShot = settings.oneShot;
-    clock.restart = at->restart;
+    clock.restarts = at->restarts;
     clock.sampleAccurate = table.modifiers[static_cast<std::size_t>(index)].sampleAccurate;
     if (settings.tempoSync) {
         if (modBlock_.numSamples > 0)
