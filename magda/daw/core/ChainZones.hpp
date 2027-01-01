@@ -23,7 +23,8 @@ struct ChainZones {
     int velocityHigh = 127;
     int velocityFadeLow = 0;
     int velocityFadeHigh = 0;
-    /// Takes turns with its siblings that also set it, one note-on each.
+    /// How projects and clients said that a chain takes turns, before chains had variations;
+    /// numberRoundRobin() turns it into one (#3915).
     bool roundRobin = false;
     /// Where on the rack's 0-127 chain selector this chain sounds.
     int selectorLow = 0;

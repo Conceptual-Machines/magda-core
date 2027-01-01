@@ -147,15 +147,7 @@ ChainRowComponent::ChainRowComponent(RackComponent& owner, magda::TrackId trackI
     zoneBar_.onCommit = [this](const magda::ChainZones& zones) { commitZones(zones); };
     addChildComponent(zoneBar_);
 
-    roundRobinButton_.setClickingTogglesState(true);
-    roundRobinButton_.setToggleState(chain.zones.roundRobin, juce::dontSendNotification);
-    roundRobinButton_.setTooltip("Round robin: take turns with the other RR chains, one note each");
-    roundRobinButton_.onClick = [this]() {
-        auto zones = zones_;
-        zones.roundRobin = roundRobinButton_.getToggleState();
-        commitZones(zones);
-    };
-    addChildComponent(roundRobinButton_);
+    variation_ = chain.variation;
 
     noteDelay_ = chain.noteDelay;
     delayLabel_.setTooltip("Note delay: this chain hears its MIDI later");
@@ -211,14 +203,12 @@ ChainRowComponent::ChainRowComponent(RackComponent& owner, magda::TrackId trackI
     styleControls();
     setAlpha(chain.bypassed ? kDisabledAlpha : 1.0f);
 
-    // Hover covers the children too, so the row highlights under its controls.
-    addMouseListener(this, true);
+    addMouseListener(&hoverListener_, true);
 }
 
 ChainRowComponent::~ChainRowComponent() {
-    roundRobinButton_.setLookAndFeel(nullptr);
     syncButton_.setLookAndFeel(nullptr);
-    removeMouseListener(this);
+    removeMouseListener(&hoverListener_);
     magda::SelectionManager::getInstance().removeListener(this);
     magda::TrackManager::getInstance().removeListener(this);
 }
@@ -252,11 +242,9 @@ void ChainRowComponent::styleControls() {
     node_header::applyDeviceIconStyle(*deleteButton_, DeviceIcon::Close, juce::Colour(0xFFB3B3B3),
                                       ActiveTheme::DEVICE_BLUE, BUTTON_HEIGHT);
     deleteButton_->setIconPadding((BUTTON_HEIGHT - 10.0f) / 2.0f);
-    for (auto* toggle : {&roundRobinButton_, &syncButton_}) {
-        toggle->setLookAndFeel(&node_header::GlyphToggleLookAndFeel::getInstance());
-        toggle->setColour(juce::TextButton::textColourOnId,
+    syncButton_.setLookAndFeel(&node_header::GlyphToggleLookAndFeel::getInstance());
+    syncButton_.setColour(juce::TextButton::textColourOnId,
                           ActiveTheme::getColour(ActiveTheme::DEVICE_BLUE));
-    }
 }
 
 void ChainRowComponent::lookAndFeelChanged() {
@@ -312,17 +300,12 @@ void ChainRowComponent::paint(juce::Graphics& g) {
     if (view_ == View::Mix) {
         device_shell::paintGainSlider(g, gainLabel_.getBounds(), gainLabel_.getValue(), kMinGainDb);
         device_shell::paintPanSlider(g, panLabel_.getBounds(), panLabel_.getValue());
+    } else if (view_ == View::Variation) {
+        cells_.paint(g, variation_);
     }
 }
 
-void ChainRowComponent::mouseEnter(const juce::MouseEvent& /*event*/) {
-    if (!hovered_) {
-        hovered_ = true;
-        repaint();
-    }
-}
-
-void ChainRowComponent::mouseExit(const juce::MouseEvent& /*event*/) {
+void ChainRowComponent::updateHover() {
     const bool over = isMouseOver(true);
     if (hovered_ != over) {
         hovered_ = over;
@@ -340,10 +323,30 @@ void ChainRowComponent::mouseUp(const juce::MouseEvent& event) {
     if (event.eventComponent != this || !contains(event.getPosition())) {
         return;
     }
+    if (const int variation =
+            view_ == View::Variation ? cells_.variationAt(event.getPosition()) : -1;
+        variation >= 0) {
+        commitVariation(variation);
+        return;
+    }
     applySelectionForClick(event.mods);
 }
 
+void ChainRowComponent::mouseWheelMove(const juce::MouseEvent& event,
+                                       const juce::MouseWheelDetails& wheel) {
+    if (view_ != View::Variation || !onScrollCells || !onScrollCells(event, wheel))
+        juce::Component::mouseWheelMove(event, wheel);
+}
+
+juce::String ChainRowComponent::getTooltip() {
+    return view_ == View::Variation ? cells_.tooltipAt(getMouseXYRelative(), "chain")
+                                    : juce::String();
+}
+
 void ChainRowComponent::mouseDoubleClick(const juce::MouseEvent& event) {
+    // Two quick clicks on a variation's cell are two choices.
+    if (view_ == View::Variation && cells_.variationAt(event.getPosition()) >= 0)
+        return;
     // Double-click toggles expand/collapse of this chain
     if (event.eventComponent == this && onDoubleClick) {
         onDoubleClick(chainId_);
@@ -464,7 +467,9 @@ void ChainRowComponent::setColourIndex(int index) {
 
 void ChainRowComponent::resized() {
     const auto columns = columnsFor(getLocalBounds());
-    nameLabel_.setBounds(columns.name.withTrimmedLeft(16));
+    cells_.setArea(getLocalBounds().reduced(8, 0), columns.name.getWidth());
+    nameLabel_.setBounds(
+        (view_ == View::Variation ? cells_.nameArea() : columns.name).withTrimmedLeft(16));
     gainLabel_.setBounds(columns.gain.withSizeKeepingCentre(columns.gain.getWidth(), 20));
     panLabel_.setBounds(columns.pan.withSizeKeepingCentre(columns.pan.getWidth(), 20));
 
@@ -475,9 +480,6 @@ void ChainRowComponent::resized() {
         zoneArea.removeFromRight(COLUMN_GAP);
         delayLabel_.setBounds(zoneArea.withSizeKeepingCentre(zoneArea.getWidth(), 20));
     }
-    if (view_ == View::Velocity)
-        roundRobinButton_.setBounds(
-            zoneArea.removeFromRight(BUTTON_WIDTH).withSizeKeepingCentre(BUTTON_WIDTH, 20));
     zoneBar_.setBounds(zoneArea.reduced(0, 6));
 
     auto buttons = columns.buttons;
@@ -508,7 +510,7 @@ void ChainRowComponent::updateFromChain(const magda::ChainInfo& chain) {
     onButton_->setActive(!chain.bypassed);
     zones_ = chain.zones;
     zoneBar_.setZones(chain.zones);
-    roundRobinButton_.setToggleState(chain.zones.roundRobin, juce::dontSendNotification);
+    variation_ = chain.variation;
     noteDelay_ = chain.noteDelay;
     showNoteDelay();
     if (const auto* rack = magda::TrackManager::getInstance().getRackByPath(nodePath_.parent()))
@@ -533,14 +535,13 @@ void ChainRowComponent::setView(View view) {
           static_cast<juce::Component*>(onButton_.get()),
           static_cast<juce::Component*>(deleteButton_.get())})
         control->setVisible(mix);
-    zoneBar_.setVisible(!mix && view != View::Time);
+    zoneBar_.setVisible(view == View::Key || view == View::Velocity || view == View::Fade);
     delayLabel_.setVisible(view == View::Time);
     syncButton_.setVisible(view == View::Time);
     zoneBar_.setAxis(view == View::Key        ? ZoneBar::Axis::Key
                      : view == View::Velocity ? ZoneBar::Axis::Velocity
                                               : ZoneBar::Axis::Selector);
     zoneBar_.setShoulderFades(true);
-    roundRobinButton_.setVisible(view == View::Velocity);
     resized();
     repaint();
 }
@@ -552,6 +553,22 @@ void ChainRowComponent::commitZones(const magda::ChainZones& zones) {
     juce::MessageManager::callAsync([path = nodePath_, patch]() {
         magda::UndoManager::getInstance().executeCommand(
             std::make_unique<magda::SetChainPropertiesByPathCommand>(path, patch));
+    });
+}
+
+void ChainRowComponent::commitVariation(int variation) {
+    juce::MessageManager::callAsync([targets = editTargets(), variation]() {
+        auto& undo = magda::UndoManager::getInstance();
+        const auto& tracks = magda::TrackManager::getInstance();
+        magda::ChainPropertyPatch patch;
+        patch.variation = variation;
+        undo.beginCompoundOperation("Set Chain Variation");
+        for (const auto& path : targets)
+            if (const auto* chain = tracks.getChainByPath(path);
+                chain != nullptr && chain->variation != variation)
+                undo.executeCommand(
+                    std::make_unique<magda::SetChainPropertiesByPathCommand>(path, patch));
+        undo.endCompoundOperation();
     });
 }
 

@@ -527,6 +527,19 @@ void Resolver::resolveOp(OpId id, OpValue& value) {
             break;
         }
 
+        case OpRole::RackChainSplit: {
+            const auto* rack = findRack(*track, key.rackId);
+            if (rack == nullptr || op.hitRoutes.empty())
+                break;
+            value.chainSelector = rack->chainSelector;
+            value.playableChains = 0;
+            for (std::size_t port = 0; port < op.hitRoutes.size(); ++port)
+                if (const auto* chain = findChain(*rack, op.hitRoutes[port].chain);
+                    chain != nullptr && !chain->bypassed && isChainActive(*rack, *chain))
+                    value.playableChains |= std::uint64_t{1} << port;
+            break;
+        }
+
         case OpRole::RackChainNoteDelay: {
             const auto* rack = findRack(*track, key.rackId);
             const auto* chain = rack == nullptr ? nullptr : findChain(*rack, key.chainId);
@@ -595,7 +608,8 @@ void Resolver::resolveOp(OpId id, OpValue& value) {
         // rather than passing them to a silenced fader.
         case OpRole::PadNoteGate:
         case OpRole::DeviceSidechainNoteGate:
-        case OpRole::RackChainSplit:
+        // A chain cut by its siblings' hits reads them from its input.
+        case OpRole::RackChainCut:
         case OpRole::DeviceInject:
         case OpRole::RackMix:
         case OpRole::RackMidiMix:
@@ -619,6 +633,7 @@ void Resolver::resolveOp(OpId id, OpValue& value) {
         case OpRole::FaderInputDelay:
         case OpRole::SubtractInputDelay:
         case OpRole::OutputSelectInputDelay:
+        case OpRole::ChainCutInputDelay:
         case OpRole::EdgeCrossfade:
         case OpRole::Handoff:
             break;

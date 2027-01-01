@@ -314,11 +314,12 @@ std::unique_ptr<engine::LevelTap> EngineRuntimeFactory::createMeter(const engine
 }
 
 /// A pad's gate, for the pad's trigger light (#2669), and the notes a track's
-/// note-triggered modifiers hear, for the model's copy of them (#3305).
+/// note-triggered modifiers hear, for the model's copy of them (#3305). A rack's split, for its
+/// key switches (#3918).
 std::unique_ptr<engine::NoteOnTap> EngineRuntimeFactory::createNoteOnTap(const engine::OpKey& key) {
     // A delayed chain's tap (#3578) is not the track's: the model's copy hears the track once.
     const bool watched =
-        key.role == engine::OpRole::PadNoteGate ||
+        key.role == engine::OpRole::PadNoteGate || key.role == engine::OpRole::RackChainSplit ||
         (key.role == engine::OpRole::ModulationTap && key.chainId == INVALID_CHAIN_ID);
     return watched ? std::make_unique<engine::NoteOnTap>() : nullptr;
 }

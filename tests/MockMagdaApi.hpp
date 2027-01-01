@@ -792,6 +792,20 @@ class MockTrackApi : public TrackApi {
         if (auto* rack = resolveRack(rackPath))
             rack->chainSelector = value;
     }
+    void setRackVariationOrder(const ChainNodePath& rackPath, VariationOrder order) override {
+        if (auto* rack = resolveRack(rackPath))
+            rack->variationOrder = order;
+    }
+    void setRackCutRepeats(const ChainNodePath& rackPath, bool cutRepeats) override {
+        if (auto* rack = resolveRack(rackPath))
+            rack->cutRepeats = cutRepeats;
+    }
+    void setRackVariationKeys(const ChainNodePath& rackPath, bool on, int firstKey) override {
+        if (auto* rack = resolveRack(rackPath)) {
+            rack->variationKeys = on;
+            rack->variationKey = firstKey;
+        }
+    }
 
     ChainId addChainToRack(const ChainNodePath& rackPath, const juce::String& name) override {
         auto* rack = resolveRack(rackPath);
@@ -852,6 +866,10 @@ class MockTrackApi : public TrackApi {
     void setChainZones(const ChainNodePath& chainPath, const ChainZones& zones) override {
         if (auto* chain = resolveChain(chainPath))
             chain->zones = zones.clamped();
+    }
+    void setChainVariation(const ChainNodePath& chainPath, int variation) override {
+        if (auto* chain = resolveChain(chainPath))
+            chain->variation = variation;
     }
 
     DeviceId addDeviceToChainByPath(const ChainNodePath& chainPath,

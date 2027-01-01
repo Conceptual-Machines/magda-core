@@ -8,6 +8,7 @@
 #include "../../core/DeviceParamMigrations.hpp"
 #include "../../core/DrumGridPads.hpp"
 #include "../../core/PluginCapabilities.hpp"
+#include "../../core/RackVariations.hpp"
 #include "../../core/ViewModeState.hpp"
 #include "ProjectMigration.hpp"
 #include "ProjectSerializer.hpp"
@@ -718,6 +719,14 @@ juce::var ProjectSerializer::serializeRackInfo(const RackInfo& rack) {
         obj->setProperty("crossovers", serializeCrossovers(rack.crossovers));
         obj->setProperty("faceplateShown", rack.faceplateShown);
     }
+    if (rack.variationOrder != VariationOrder::Forward)
+        obj->setProperty("variationOrder", variationOrderName(rack.variationOrder));
+    if (rack.cutRepeats)
+        obj->setProperty("cutRepeats", true);
+    if (rack.variationKeys)
+        obj->setProperty("variationKeys", true);
+    if (rack.variationKey != 0)
+        obj->setProperty("variationKey", rack.variationKey);
     obj->setProperty("bandsShown", rack.bandsShown);
     obj->setProperty("chainShown", rack.chainShown);
     if (rack.chainTabs >= 0)
@@ -802,6 +811,12 @@ void ProjectSerializer::read(const ser::ObjectReader& in, RackInfo& outRack) {
     in.forEachObject("crossovers", [&outRack](const ser::ObjectReader& item) {
         read(item, outRack.crossovers.emplace_back());
     });
+    if (juce::String order; in.optional("variationOrder", order))
+        outRack.variationOrder = variationOrderFromName(order).value_or(VariationOrder::Forward);
+    in.optional("cutRepeats", outRack.cutRepeats);
+    in.optional("variationKeys", outRack.variationKeys);
+    if (in.optional("variationKey", outRack.variationKey))
+        outRack.variationKey = juce::jlimit(0, 127, outRack.variationKey);
     outRack.faceplateShown = true;
     in.optional("faceplateShown", outRack.faceplateShown);
     bool bandsShown = true;
@@ -812,6 +827,7 @@ void ProjectSerializer::read(const ser::ObjectReader& in, RackInfo& outRack) {
     if (in.optional("chainTabs", outRack.chainTabs) && outRack.chainTabs >= 0)
         outRack.chainTabs &= chain_tabs::All;
     normaliseMultiband(outRack);
+    numberRoundRobin(outRack);
 
     if (const auto sidechain = in.optionalObject("sidechain"))
         read(*sidechain, outRack.sidechain);
@@ -851,7 +867,6 @@ juce::var ProjectSerializer::serializeChainInfo(const ChainInfo& chain) {
         zones->setProperty("velocityHigh", chain.zones.velocityHigh);
         zones->setProperty("velocityFadeLow", chain.zones.velocityFadeLow);
         zones->setProperty("velocityFadeHigh", chain.zones.velocityFadeHigh);
-        zones->setProperty("roundRobin", chain.zones.roundRobin);
         zones->setProperty("selectorLow", chain.zones.selectorLow);
         zones->setProperty("selectorHigh", chain.zones.selectorHigh);
         zones->setProperty("selectorFadeLow", chain.zones.selectorFadeLow);
@@ -867,6 +882,8 @@ juce::var ProjectSerializer::serializeChainInfo(const ChainInfo& chain) {
         delay->setProperty("noteValue", chain.noteDelay.noteValue);
         obj->setProperty("noteDelay", juce::var(delay));
     }
+    if (chain.variation != 0)
+        obj->setProperty("variation", chain.variation);
 
     // Elements
     juce::Array<juce::var> elementsArray;
@@ -938,6 +955,8 @@ void ProjectSerializer::read(const ser::ObjectReader& in, ChainInfo& outChain) {
         if (delay->optional("noteValue", d.noteValue))
             d.noteValue = ChainNoteDelay::clampedNoteValue(d.noteValue);
     }
+    if (in.optional("variation", outChain.variation))
+        outChain.variation = juce::jlimit(0, ChainInfo::kMaxVariation, outChain.variation);
 
     if (in.has("elements")) {
         outChain.elements.clear();

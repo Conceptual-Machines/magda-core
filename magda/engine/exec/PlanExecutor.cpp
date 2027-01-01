@@ -456,6 +456,7 @@ void PlanExecutor::reset() {
     keyFilterForOp_.clear();
     noteDelayForOp_.clear();
     chokeForOp_.clear();
+    hitRouterForOp_.clear();
     audioSlots_.clear();
     midiSlots_.clear();
     midiFractions_.clear();
@@ -737,10 +738,11 @@ std::vector<std::string> PlanExecutor::prepare(const RenderPlan& plan, const Pla
                 mixerParamForOp_[i].pan = params->find(key);
             } else if (const auto selector = chainSelectorKeyFor(op); selector.has_value()) {
                 mixerParamForOp_[i].selector = params->find(*selector);
-                auto fader = *chainVolumeKeyFor(op);
-                mixerParamForOp_[i].gain = params->find(fader);
-                fader.kind = ParamKey::Kind::ChainPan;
-                mixerParamForOp_[i].pan = params->find(fader);
+                if (auto fader = chainVolumeKeyFor(op); fader.has_value()) {
+                    mixerParamForOp_[i].gain = params->find(*fader);
+                    fader->kind = ParamKey::Kind::ChainPan;
+                    mixerParamForOp_[i].pan = params->find(*fader);
+                }
             } else if (const auto delay = chainNoteDelayKeyFor(op); delay.has_value()) {
                 mixerParamForOp_[i].noteDelay = params->find(*delay);
             } else if (op.kind == OpKind::Fader && op.key.role == OpRole::RackChainFader &&
@@ -974,6 +976,7 @@ std::vector<std::string> PlanExecutor::prepare(const RenderPlan& plan, const Pla
 
             case OpKind::MergeMidi:
             case OpKind::MidiNoteGate:
+            case OpKind::MidiZoneSplit:
             case OpKind::ModSource: {
                 // Optional for the same reason a meter is, and silent for the
                 // same reason: an observation point nobody is watching is the
@@ -1194,9 +1197,19 @@ std::vector<std::string> PlanExecutor::prepare(const RenderPlan& plan, const Pla
                 carried += portMidiBytes[flatPort(input)];
             }
 
+            // A split with variations also stops what each hit cuts: at most one message per note
+            // it sent there, and one per channel for the notes of earlier blocks.
+            const auto incoming = carried;
+            if (!op.hitRoutes.empty())
+                carried = 2 * carried + 16 * kMidiShortMessageBytes;
+
             for (std::size_t port = 0; port < op.outputs.size(); ++port)
                 if (op.outputs[port].kind == SignalKind::Midi)
                     portMidiBytes[static_cast<std::size_t>(portOffsets_[i]) + port] = carried;
+            // Its hits port: each hit opens or closes each chain at most once.
+            if (!op.hitRoutes.empty())
+                portMidiBytes[static_cast<std::size_t>(portOffsets_[i])] =
+                    incoming * op.hitRoutes.size();
         }
     };
 
@@ -1381,15 +1394,35 @@ std::vector<std::string> PlanExecutor::prepare(const RenderPlan& plan, const Pla
     for (std::size_t i = 0; i < numOps; ++i) {
         if (plan.ops[i].kind != OpKind::Fader || plan.ops[i].chokedBy.none())
             continue;
+        const auto fade = plan.ops[i].key.role == OpRole::RackChainCut ? HitRouter::kFadeSeconds
+                                                                       : ChokeGate::kFadeSeconds;
         if (const auto from = carriedFrom(i); from != INVALID_OP_ID)
             if (const auto& adopted = previous->chokeForOp_[static_cast<std::size_t>(from)];
-                adopted != nullptr && adopted->hasConfiguration(context_.sampleRate)) {
+                adopted != nullptr && adopted->hasConfiguration(context_.sampleRate, fade)) {
                 chokeForOp_[i] = adopted;
                 continue;
             }
         auto gate = std::make_shared<ChokeGate>();
-        gate->prepare(context_.sampleRate);
+        gate->prepare(context_.sampleRate, fade);
         chokeForOp_[i] = std::move(gate);
+    }
+
+    std::map<OpKey, std::shared_ptr<HitRouter>> routersBefore;
+    if (previous != nullptr && previous != this && previous->plan_ != nullptr)
+        for (std::size_t i = 0; i < previous->hitRouterForOp_.size(); ++i)
+            if (previous->hitRouterForOp_[i] != nullptr)
+                routersBefore.emplace(previous->plan_->ops[i].key, previous->hitRouterForOp_[i]);
+    hitRouterForOp_.assign(numOps, nullptr);
+    for (std::size_t i = 0; i < numOps; ++i) {
+        if (plan.ops[i].hitRoutes.empty())
+            continue;
+        if (const auto found = routersBefore.find(plan.ops[i].key);
+            found != routersBefore.end() && found->second->hasConfiguration(context_.sampleRate)) {
+            hitRouterForOp_[i] = found->second;
+            continue;
+        }
+        hitRouterForOp_[i] = std::make_shared<HitRouter>();
+        hitRouterForOp_[i]->prepare(context_.sampleRate);
     }
 
     // Crossfades, on the edges the pass that built this plan decided had moved.
@@ -2359,6 +2392,64 @@ int PlanExecutor::noteDelaySamplesFor(std::size_t op, const OpValue& value,
     return static_cast<int>(std::lround(seconds * context_.sampleRate));
 }
 
+void PlanExecutor::renderHits(std::size_t i, const OpValue& value, const BlockInfo& block) {
+    const auto id = static_cast<OpId>(i);
+    const auto& op = plan_->ops[i];
+    auto& router = *hitRouterForOp_[i];
+    const auto outputs = static_cast<int>(op.outputs.size());
+    const bool wasPassing =
+        notePassing_[i]->exchange(value.silent ? 0 : 1, std::memory_order_relaxed) != 0;
+    const bool panic = value.silent ? wasPassing : midiInPanic(op.inputs[0]);
+
+    std::array<juce::MidiBuffer*, kMaxZoneRoutes> outs{};
+    for (int port = 0; port < outputs; ++port) {
+        midiOut(id, port).clear();
+        fractionsOut(id, port).clear();
+        setMidiOutPanic(id, port, panic);
+        if (port > 0)
+            outs[static_cast<std::size_t>(port - 1)] = &midiOut(id, port);
+    }
+
+    // The gates open on a jump of their own accord (ChokeGate::process), so the router does too.
+    if (panic || value.silent || block.owesPanic())
+        router.forgetNotes();
+    if (block.started)
+        router.restart();
+    if (value.silent)
+        return;
+
+    HitRouter::Chains chains{.zones = op.zoneRoutes,
+                             .routes = op.hitRoutes,
+                             .rules = op.hitRules,
+                             .playable = value.playableChains};
+    if (const auto selector = chainSelectorFor(i, value); selector >= 0.0f)
+        for (std::size_t port = 0; port < op.zoneRoutes.size(); ++port)
+            if (op.zoneRoutes[port].selectorGain(selector) <= 0.0f)
+                chains.playable &= ~(std::uint64_t{1} << port);
+
+    router.process(chains, midiIn(op.inputs[0]), midiOut(id, 0),
+                   std::span(outs).first(op.zoneRoutes.size()), block.numSamples);
+    if (auto* tap = midiTapForOp_[i]; tap != nullptr)
+        tap->setVariation(router.pickedVariation());
+
+    for (const auto& entry : fractionsIn(op.inputs[0]).entries()) {
+        const auto routed = router.routed(entry.channel, entry.note);
+        for (int port = 1; port < outputs; ++port)
+            if ((routed & (std::uint64_t{1} << (port - 1))) != 0)
+                fractionsOut(id, port).add(entry.sample, entry.channel, entry.note, entry.fraction);
+    }
+}
+
+float PlanExecutor::chainSelectorFor(std::size_t op, const OpValue& value) const {
+    if (const auto param = mixerParamForOp_[op].selector;
+        param != INVALID_PARAM_ID && tableFor(op) != nullptr)
+        if (const auto resolved = sideOfOp(op).values[param]; !resolved.empty())
+            // In the MIDI prefix, ahead of this block's resolve, as a note delay is.
+            return inMidiPrefix_[op] != 0 ? resolved.valueAt(resolved.numSamples())
+                                          : resolved.value();
+    return value.chainSelector;
+}
+
 OpValue PlanExecutor::mixerValueFor(std::size_t op, const OpValue& published) const {
     const auto params = mixerParamForOp_[op];
     if (tableFor(op) == nullptr)
@@ -2784,8 +2875,12 @@ void PlanExecutor::renderOpUntimed(OpId id, const OpValue& published, const Bloc
 
         case OpKind::MidiZoneSplit: {
             // One output per rack chain (#3007). A note-on reaches every chain
-            // whose zones take it, at a velocity scaled by its fade, and one of
-            // the round-robin chains by turn; its note-off follows it.
+            // whose zones take it, at a velocity scaled by its fade; its
+            // note-off follows it.
+            if (hitRouterForOp_[i] != nullptr) {
+                renderHits(i, value, block);
+                break;
+            }
             const auto outputs = static_cast<int>(op.outputs.size());
             for (int port = 0; port < outputs; ++port) {
                 midiOut(id, port).clear();
@@ -2833,29 +2928,10 @@ void PlanExecutor::renderOpUntimed(OpId id, const OpValue& published, const Bloc
                     const int note = message.getNoteNumber();
                     const int velocity = message.getVelocity();
                     std::uint64_t mask = 0;
-                    int turns = 0;
-                    for (int port = 0; port < outputs; ++port) {
-                        const auto& zones = op.zoneRoutes[static_cast<std::size_t>(port)];
-                        if (zones.gainFor(note, velocity) <= 0.0f)
-                            continue;
-                        if (zones.roundRobin)
-                            ++turns;
-                        else
+                    for (int port = 0; port < outputs; ++port)
+                        if (op.zoneRoutes[static_cast<std::size_t>(port)].gainFor(note, velocity) >
+                            0.0f)
                             mask |= std::uint64_t{1} << port;
-                    }
-                    if (turns > 0) {
-                        auto turn =
-                            static_cast<int>(state.nextTurn++ % static_cast<unsigned>(turns));
-                        for (int port = 0; port < outputs; ++port) {
-                            const auto& zones = op.zoneRoutes[static_cast<std::size_t>(port)];
-                            if (!zones.roundRobin || zones.gainFor(note, velocity) <= 0.0f)
-                                continue;
-                            if (turn-- == 0) {
-                                mask |= std::uint64_t{1} << port;
-                                break;
-                            }
-                        }
-                    }
 
                     routed |= mask;
                     for (int port = 0; port < outputs; ++port) {

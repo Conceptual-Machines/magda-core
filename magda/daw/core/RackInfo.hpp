@@ -17,6 +17,7 @@
 #include "MacroInfo.hpp"
 #include "ModInfo.hpp"
 #include "TypeIds.hpp"
+#include "VariationPicker.hpp"
 
 namespace magda {
 
@@ -104,6 +105,10 @@ struct ChainInfo {
     /// The chain hears its MIDI this much later; its audio is not delayed (#3578).
     ChainNoteDelay noteDelay;
 
+    /// Of a rack's numbered chains a hit plays one variation, in turns; 0 plays on all (#3915).
+    static constexpr int kMaxVariation = VariationPicker::kMaxVariations;
+    int variation = 0;
+
     /// Compiled at all: not bypassed, and on the main output. Aux-routed chains
     /// are not wired yet.
     bool isActive() const {
@@ -160,7 +165,8 @@ constexpr int Key = 1 << 1;
 constexpr int Velocity = 1 << 2;
 constexpr int Fade = 1 << 3;
 constexpr int Time = 1 << 4;
-constexpr int All = Mix | Key | Velocity | Fade | Time;
+constexpr int Variation = 1 << 5;
+constexpr int All = Mix | Key | Velocity | Fade | Time | Variation;
 }  // namespace chain_tabs
 
 /**
@@ -191,6 +197,20 @@ struct RackInfo {
 
     bool isMultiband() const {
         return multiband;
+    }
+
+    /// How the chains' variations take turns, unless keys pick them (#3915).
+    VariationOrder variationOrder = VariationOrder::Forward;
+    /// A hit fades out what its note still plays in the other variations.
+    bool cutRepeats = false;
+    /// Keys pick the variation: this one picks 1, the ones above it the rest (#3918).
+    bool variationKeys = false;
+    int variationKey = 0;
+
+    bool playsVariations() const {
+        return std::ranges::any_of(chains, [](const ChainInfo& chain) {
+            return chain.outputIndex == 0 && chain.variation > 0;
+        });
     }
     /// Which of a multiband rack's faceplate and band list show; at least one does. A rack's
     /// chain list is its `bandsShown` too, and `chainShown` its selected chain (#3144).
@@ -240,6 +260,10 @@ struct RackInfo {
             chainSelector = other.chainSelector;
             multiband = other.multiband;
             crossovers = other.crossovers;
+            variationOrder = other.variationOrder;
+            cutRepeats = other.cutRepeats;
+            variationKeys = other.variationKeys;
+            variationKey = other.variationKey;
             faceplateShown = other.faceplateShown;
             bandsShown = other.bandsShown;
             chainShown = other.chainShown;
@@ -279,6 +303,7 @@ inline ChainInfo::ChainInfo(const ChainInfo& other)
       chokeGroup(other.chokeGroup),
       zones(other.zones),
       noteDelay(other.noteDelay),
+      variation(other.variation),
       expanded(other.expanded) {
     elements.reserve(other.elements.size());
     for (const auto& element : other.elements) {
@@ -302,6 +327,7 @@ inline ChainInfo& ChainInfo::operator=(const ChainInfo& other) {
         chokeGroup = other.chokeGroup;
         zones = other.zones;
         noteDelay = other.noteDelay;
+        variation = other.variation;
         expanded = other.expanded;
         elements.clear();
         elements.reserve(other.elements.size());

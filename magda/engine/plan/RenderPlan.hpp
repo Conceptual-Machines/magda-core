@@ -15,6 +15,7 @@
 
 #include "core/ChainZones.hpp"
 #include "core/TypeIds.hpp"
+#include "core/VariationPicker.hpp"
 
 /**
  * @file RenderPlan.hpp
@@ -263,6 +264,7 @@ enum class OpRole : std::uint8_t {
     FaderInputDelay,         ///< aligns one input slot of a Fader
     SubtractInputDelay,      ///< aligns one input slot of a Subtract
     OutputSelectInputDelay,  ///< aligns one input slot of an OutputSelect
+    ChainCutInputDelay,      ///< aligns one input slot of a RackChainCut
 
     // A fade sits on one edge, like a delay, so its identity is the op it feeds
     // plus the slot it fills. Unlike a delay it has no role of its own to say
@@ -281,6 +283,7 @@ enum class OpRole : std::uint8_t {
     RackBandSplit,       ///< a multiband rack's input, split into its bands
     InsertMidiChannel,   ///< the channel an external instrument's MIDI send goes out on (#3164)
     RackChainNoteDelay,  ///< one rack chain's note delay (#3578)
+    RackChainCut,        ///< one chain with a variation, cut by a repeated note (#3915)
     ChainMidiOut,        ///< the MIDI leaving a device or rack; a tap's key, never an op's (#3798)
 };
 
@@ -486,6 +489,29 @@ constexpr PortRef noInput() {
     return PortRef{};
 }
 
+/** @brief One chain of a rack with variations: which it is, and the one it plays in (#3915). */
+struct HitRoute {
+    ChainId chain = INVALID_CHAIN_ID;
+    /// 0 plays on every hit.
+    int variation = 0;
+
+    bool operator==(const HitRoute&) const = default;
+};
+
+/** @brief How a rack picks the variation each hit plays (#3915). */
+struct HitRules {
+    VariationOrder order = VariationOrder::Forward;
+    /// A hit fades out what its note still plays in the other variations.
+    bool cutRepeats = false;
+    /// The key that picks variation 1, the ones above it the rest; negative for none (#3918).
+    int firstKey = -1;
+
+    bool operator==(const HitRules&) const = default;
+};
+
+/// On a split's hits port a chain's number opens its gate, and its number past this closes it.
+inline constexpr int kHitCutOffset = static_cast<int>(kMaxZoneRoutes);
+
 /**
  * @brief One node of the render plan.
  *
@@ -534,6 +560,12 @@ struct PlanOp {
     /// A MidiZoneSplit's zones, one per output port and in port order, at most
     /// kMaxZoneRoutes. Topology for the same reason a note gate's range is.
     std::vector<ChainZones> zoneRoutes;
+
+    /// A MidiZoneSplit whose chains have variations (#3915): one route per zone, else empty.
+    /// Its port 0 then carries what opens and closes the chains' gates, and the chains follow
+    /// from port 1.
+    std::vector<HitRoute> hitRoutes;
+    HitRules hitRules;
 
     /// A pad fader's level and pan, as parameter indices of the device that
     /// owns the pad (OpKey::deviceId).

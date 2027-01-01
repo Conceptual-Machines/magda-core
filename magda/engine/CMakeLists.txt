@@ -73,6 +73,7 @@ add_library(magda_engine STATIC
     exec/PlanValues.cpp
     exec/BandSplitter.cpp
     exec/ChokeGate.cpp
+    exec/HitRouter.cpp
     exec/NoteDelayLine.cpp
     exec/ModulationLiveness.cpp
     exec/RuntimeStateStore.cpp
@@ -82,6 +83,7 @@ add_library(magda_engine STATIC
     exec/PlanLayout.hpp
     exec/BandSplitter.hpp
     exec/ChokeGate.hpp
+    exec/HitRouter.hpp
     exec/NoteDelayLine.hpp
     exec/KeyFilter.hpp
     exec/PlanLayoutDump.hpp

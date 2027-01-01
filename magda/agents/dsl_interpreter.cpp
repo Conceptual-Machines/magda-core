@@ -1466,8 +1466,31 @@ bool Interpreter::executeSetRack(const Params& params) {
                                            static_cast<float>(params.getFloat("chain_selector")));
         changed = true;
     }
+    const auto rackPath = ChainNodePath::rack(ctx_.currentTrackId, rackId);
+    if (params.has("variation_order")) {
+        const auto order = variationOrderFromName(juce::String(params.get("variation_order")));
+        if (!order) {
+            ctx_.setError("variation_order is forward, backward or random");
+            return false;
+        }
+        api_.tracks().setRackVariationOrder(rackPath, *order);
+        changed = true;
+    }
+    if (params.has("cut_repeats")) {
+        api_.tracks().setRackCutRepeats(rackPath, params.getBool("cut_repeats"));
+        changed = true;
+    }
+    if (params.has("variation_keys") || params.has("variation_key")) {
+        const auto* rack = api_.tracks().getRackByPath(rackPath);
+        api_.tracks().setRackVariationKeys(
+            rackPath,
+            params.has("variation_keys") ? params.getBool("variation_keys") : rack->variationKeys,
+            params.has("variation_key") ? params.getInt("variation_key") : rack->variationKey);
+        changed = true;
+    }
     if (!changed) {
-        ctx_.setError("rack.set supports bypassed, volume_db and chain_selector");
+        ctx_.setError("rack.set supports bypassed, volume_db, chain_selector, "
+                      "variation_order, cut_repeats, variation_keys and variation_key");
         return false;
     }
     ctx_.currentRackId = rackId;
@@ -1581,6 +1604,10 @@ bool Interpreter::executeSetRackChain(const Params& params) {
         {"selector_fade_high", &ChainZones::selectorFadeHigh},
     };
     const auto chainPath = ChainNodePath::chain(ctx_.currentTrackId, rackId, chainId);
+    if (params.has("variation")) {
+        api_.tracks().setChainVariation(chainPath, params.getInt("variation"));
+        changed = true;
+    }
     auto zones = api_.tracks().getChainByPath(chainPath)->zones;
     bool zoned = false;
     for (const auto& [name, field] : zoneFields) {
@@ -2076,6 +2103,12 @@ juce::String Interpreter::buildStateSnapshot(MagdaApi& api) {
             rackObj->setProperty("name", rack.name);
             rackObj->setProperty("bypassed", rack.bypassed);
             rackObj->setProperty("volume_db", rack.volume);
+            if (rack.playsVariations()) {
+                rackObj->setProperty("variation_order", variationOrderName(rack.variationOrder));
+                rackObj->setProperty("cut_repeats", rack.cutRepeats);
+                rackObj->setProperty("variation_keys", rack.variationKeys);
+                rackObj->setProperty("variation_key", rack.variationKey);
+            }
             juce::Array<juce::var> chainsArray;
             for (const auto& chain : rack.chains) {
                 auto* chainObj = new juce::DynamicObject();
@@ -2085,6 +2118,8 @@ juce::String Interpreter::buildStateSnapshot(MagdaApi& api) {
                 chainObj->setProperty("solo", chain.solo);
                 chainObj->setProperty("bypassed", chain.bypassed);
                 chainObj->setProperty("output", chain.outputIndex);
+                if (rack.playsVariations())
+                    chainObj->setProperty("variation", chain.variation);
                 chainsArray.add(juce::var(chainObj));
             }
             rackObj->setProperty("chains", chainsArray);

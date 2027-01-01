@@ -814,6 +814,10 @@ struct RackPropertyPatch {
     std::optional<float> volumeDb;
     std::optional<float> chainSelector;
     std::optional<std::vector<Crossover>> crossovers;
+    std::optional<VariationOrder> variationOrder;
+    std::optional<bool> cutRepeats;
+    std::optional<bool> variationKeys;
+    std::optional<int> variationKey;
 };
 
 /** Apply one atomic rack property patch at any nesting depth. */
@@ -837,6 +841,10 @@ class SetRackPropertiesByPathCommand : public UndoableCommand {
     float previousVolumeDb_ = 0.0f;
     float previousChainSelector_ = 0.0f;
     std::vector<Crossover> previousCrossovers_;
+    VariationOrder previousVariationOrder_ = VariationOrder::Forward;
+    bool previousCutRepeats_ = false;
+    bool previousVariationKeys_ = false;
+    int previousVariationKey_ = 0;
     bool captured_ = false;
     bool executed_ = false;
 };
@@ -851,6 +859,7 @@ struct ChainPropertyPatch {
     std::optional<float> pan;
     std::optional<ChainZones> zones;
     std::optional<ChainNoteDelay> noteDelay;
+    std::optional<int> variation;
 };
 
 /** Apply one atomic chain property patch at any nesting depth. */

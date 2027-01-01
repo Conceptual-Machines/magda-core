@@ -506,6 +506,7 @@ struct ChainDto {
     double pan = 0.0;
     ChainZones zones;
     ChainNoteDelay noteDelay;
+    int variation = 0;
     std::vector<DeviceId> deviceIds;
     std::vector<RackId> nestedRackIds;
 
@@ -523,6 +524,10 @@ struct RackDto {
     double volumeDb = 0.0;
     double pan = 0.0;
     double chainSelector = 0.0;
+    juce::String variationOrder = "forward";
+    bool cutRepeats = false;
+    bool variationKeys = false;
+    int variationKey = 0;
     std::vector<ChainId> chainIds;
 
     bool operator==(const RackDto&) const = default;

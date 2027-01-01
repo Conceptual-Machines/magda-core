@@ -716,6 +716,11 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
                     TrackManager::getInstance().triggerMidiNotesEnded(key.trackId);
                 return;
             }
+            if (key.role == engine::OpRole::RackChainSplit) {
+                if (deviceMeters_ != nullptr)
+                    deviceMeters_->setRackVariation(key.rackId, tap.variation());
+                return;
+            }
             if (started.none() || deviceMeters_ == nullptr)
                 return;
 

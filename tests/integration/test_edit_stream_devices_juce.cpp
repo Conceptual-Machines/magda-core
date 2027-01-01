@@ -122,8 +122,15 @@ class EditStreamDevicesTest final : public juce::UnitTest {
             rackPatch.bypassed = true;
             rackPatch.volumeDb = -3.0f;
             exec(std::make_unique<SetRackPropertiesByPathCommand>(rack, rackPatch));
+            RackPropertyPatch hitPatch;
+            hitPatch.variationOrder = VariationOrder::Backward;
+            hitPatch.cutRepeats = true;
+            hitPatch.variationKeys = true;
+            hitPatch.variationKey = 24;
+            exec(std::make_unique<SetRackPropertiesByPathCommand>(rack, hitPatch));
             ChainPropertyPatch chainPatch;
             chainPatch.name = "Wet";
+            chainPatch.variation = 2;
             chainPatch.muted = true;
             chainPatch.pan = -0.25f;
             ChainNoteDelay delay;

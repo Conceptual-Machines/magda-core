@@ -123,7 +123,7 @@ The rack header has the same preset box and floppy disk as a device. The menu li
 <span class="mc-rack">
 <span class="mc-row mc-dhdr">[:knob-knob: :trackchain-icon-mods-boldm:](#rack-controls)<span class="mc-sep"></span>[<span class="mc-name">Rack</span>](#rack-controls) [:general-chevron_down:](#rack-presets)<span class="mc-led mc-push"></span></span>
 <span class="mc-dside"><span class="mc-on">:trackchain-icon-padpanel-boldm:</span><span class="mc-on">:trackchain-icon-padchain-boldm:</span>[0](#rack-controls){ .mc-field .mc-foot .mc-mono }</span>
-<span class="mc-rlist">[<span class="mc-tabs"><span class="mc-sel mc-caps">MIX</span><span class="mc-caps">KEY</span><span class="mc-caps">VEL</span><span class="mc-caps">FADE</span></span>](#chains)
+<span class="mc-rlist">[<span class="mc-tabs"><span class="mc-sel mc-caps">MIX</span><span class="mc-caps">KEY</span><span class="mc-caps">VEL</span><span class="mc-caps">VAR</span><span class="mc-caps">FADE</span></span>](#chains)
 <span class="mc-crow"><span class="mc-dot" style="--mc-c: #5b9bd5"></span><span class="mc-name">Drive</span><span class="mc-vol">0.0 dB</span><span class="mc-pan">C</span>:general-speaker: :general-solo:<span class="mc-power">:general-power:</span>:general-close:</span>
 <span class="mc-crow"><span class="mc-dot" style="--mc-c: #5fae6a"></span><span class="mc-name">Echo</span><span class="mc-vol">0.0 dB</span><span class="mc-pan">C</span>:general-speaker: :general-solo:<span class="mc-power">:general-power:</span>:general-close:</span>
 <span class="mc-crow mc-sel"><span class="mc-dot" style="--mc-c: #d0675e"></span><span class="mc-name">Space</span><span class="mc-vol">0.0 dB</span><span class="mc-pan">C</span>:general-speaker: :general-solo:<span class="mc-power">:general-power:</span>:general-close:</span>
@@ -154,11 +154,34 @@ A rack lists its chains on its left. With the **MIX** tab selected, each chain r
 - **Mute** (speaker) / **Solo** (ring) — Mute or solo individual chains
 - **Power** and **remove** buttons
 
-The **KEY**, **VEL** and **FADE** tabs show each chain's key range, velocity range, and range on the rack's **Chain select** control instead. The **VEL** tab also holds the round-robin switch. A rack inside a Drum Grid pad has no **KEY** tab, since the pad plays a single note.
+The **KEY**, **VEL** and **FADE** tabs show each chain's key range, velocity range, and range on the rack's **Chain select** control instead. The **VAR** tab sets the chain's [variation](#variations). A rack inside a Drum Grid pad has no **KEY** tab, since the pad plays a single note.
 
 Click **Add chain** at the bottom of the list to add a new parallel chain. Double-click a chain's name to rename it. The selected chain's devices show beside the list.
 
 Select multiple chains with ++cmd++-click (toggle) or ++shift++-click (range). When more than one chain is selected, editing volume, pan, mute, solo, or bypass on any selected chain applies to the whole selection — volume and pan shift each chain by the same amount from its own value, so their relative balance is preserved.
+
+### Variations
+
+A rack normally plays every chain whose zones take a note. To alternate between takes of the same sound instead, give the chains **variation** numbers in the **VAR** tab. Of the numbered chains a note falls into, only those of one variation play, and the next note plays the next variation.
+
+- **All** - the chain plays on every note. This is the default
+- **1, 2, ...** - the variation the chain plays in. Chains with the same number play together
+- **+** - puts the chain in a new variation
+
+When there are more numbers than fit, scroll sideways over them; all rows move together. With several chains selected, a click sets all of them.
+
+Each range of keys and velocities keeps its own place, so soft and hard hits step through their own variations. Muted and bypassed chains take no turns, and when any chain is soloed only the soloed ones do. The sequence starts again when the transport starts.
+
+Under the chains:
+
+- **Order** - **Forward**, **Backward**, or **Random**, which never plays the same variation twice in a row while there is another, and plays the same sequence on every render
+- **Cut Repeats** - when lit, a repeated note fades out the numbered chains it played before in 3 ms, even while they are still releasing. The whole chain fades, so other notes still ringing on that chain stop too. Chains set to **All** are never cut
+
+Over the chains:
+
+- **Keys** - click to choose variations from the keyboard. The box sets the key of variation 1, **C-2** at first, and the keys above it pick the next ones. Each key's name stands over its number, and the one that is playing is lit. These keys play no sound. While **Keys** is on there are no turns: notes play the variation of the last key you played until you play another, starting with variation 1, and **Order** reads **As Played**. Click **Keys** again to turn them off
+
+Projects that used the **VEL** tab's **RR** switch open with those chains numbered in the same order.
 
 ### Use Cases
 

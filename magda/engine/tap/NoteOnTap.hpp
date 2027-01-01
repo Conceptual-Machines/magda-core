@@ -69,12 +69,22 @@ class NoteOnTap final : public MidiTap {
                !holding_.load(std::memory_order_acquire);
     }
 
+    void setVariation(int variation) override {
+        variation_.store(variation, std::memory_order_release);
+    }
+
+    /** @brief The variation a rack's keys have picked (#3918), or 0. */
+    int variation() const {
+        return variation_.load(std::memory_order_acquire);
+    }
+
   private:
     std::array<std::atomic<std::uint64_t>, 2> words_{};
     /// Written by the audio thread alone; a stray note-off cannot take it below zero.
     int held_ = 0;
     std::atomic<bool> ended_{false};
     std::atomic<bool> holding_{false};
+    std::atomic<int> variation_{0};
 };
 
 }  // namespace magda::engine

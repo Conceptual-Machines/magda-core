@@ -20,7 +20,6 @@ juce::var toJson(const ChainZones& zones) {
     object->setProperty("selectorHigh", zones.selectorHigh);
     object->setProperty("selectorFadeLow", zones.selectorFadeLow);
     object->setProperty("selectorFadeHigh", zones.selectorFadeHigh);
-    object->setProperty("roundRobin", zones.roundRobin);
     return object;
 }
 

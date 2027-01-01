@@ -81,6 +81,15 @@ class DeviceMeters {
         return started;
     }
 
+    /// The variation the keys of a rack have picked, or 0 (#3918).
+    void setRackVariation(RackId rackId, int variation) {
+        rackVariations_[rackId] = variation;
+    }
+    int rackVariation(RackId rackId) const {
+        const auto found = rackVariations_.find(rackId);
+        return found != rackVariations_.end() ? found->second : 0;
+    }
+
     /// MIDI left the device or rack since the last tick (#3798).
     void countDeviceMidiOut(const ChainNodePath& devicePath) {
         ++deviceMidiOut_[devicePath];
@@ -108,6 +117,7 @@ class DeviceMeters {
         devices_.clear();
         racks_.clear();
         padNotes_.clear();
+        rackVariations_.clear();
         deviceMidiOut_.clear();
         rackMidiOut_.clear();
     }
@@ -116,6 +126,7 @@ class DeviceMeters {
     std::map<ChainNodePath, Levels> devices_;
     std::map<RackId, Levels> racks_;
     std::map<ChainNodePath, std::bitset<128>> padNotes_;
+    std::map<RackId, int> rackVariations_;
     std::map<ChainNodePath, std::uint32_t> deviceMidiOut_;
     std::map<RackId, std::uint32_t> rackMidiOut_;
 };

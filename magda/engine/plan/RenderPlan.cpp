@@ -234,6 +234,10 @@ const char* toString(OpRole role) {
             return "rackChainSplit";
         case OpRole::RackBandSplit:
             return "rackBandSplit";
+        case OpRole::RackChainCut:
+            return "rackChainCut";
+        case OpRole::ChainCutInputDelay:
+            return "chainCutInputDelay";
         case OpRole::RackChainNoteDelay:
             return "rackChainNoteDelay";
         case OpRole::ChainMidiOut:
@@ -315,6 +319,7 @@ bool isInputDelayRole(OpRole role) {
         case OpRole::FaderInputDelay:
         case OpRole::SubtractInputDelay:
         case OpRole::OutputSelectInputDelay:
+        case OpRole::ChainCutInputDelay:
             return true;
         default:
             return false;
@@ -422,6 +427,14 @@ std::uint64_t planFingerprint(const RenderPlan& plan) {
         for (const auto* notes : {&op.chokeOwn, &op.chokedBy})
             for (std::size_t word = 0; word < 2; ++word)
                 mix(((*notes >> (word * 64)) & std::bitset<128>(~0ULL)).to_ullong());
+        mix(op.hitRoutes.size());
+        for (const auto& route : op.hitRoutes) {
+            mix(static_cast<std::uint64_t>(route.chain));
+            mix(static_cast<std::uint64_t>(route.variation));
+        }
+        mix(static_cast<std::uint64_t>(op.hitRules.order));
+        mix(op.hitRules.cutRepeats ? 1 : 0);
+        mix(static_cast<std::uint64_t>(op.hitRules.firstKey));
         mix(static_cast<std::uint64_t>(op.hardwareOutput.leftChannel));
         mix(static_cast<std::uint64_t>(op.hardwareOutput.rightChannel));
     }
@@ -597,9 +610,16 @@ std::vector<std::string> validatePlan(const RenderPlan& plan) {
             problems.push_back(label + "reads its audio input at " +
                                std::to_string(op.audioInputChannels) + " channels");
 
-        // One zone per output port, so the executor can index one by the other.
+        // One zone per output port, after the hits' own port where there is one, so the
+        // executor can index one by the other.
+        const std::size_t hitPorts = op.hitRoutes.empty() ? 0 : 1;
+        if (!op.hitRoutes.empty() && op.hitRoutes.size() != op.zoneRoutes.size())
+            problems.push_back(label + "carries " + std::to_string(op.hitRoutes.size()) +
+                               " hit routes for " + std::to_string(op.zoneRoutes.size()) +
+                               " zone routes");
         if (op.kind == OpKind::MidiZoneSplit
-                ? op.zoneRoutes.size() != op.outputs.size() || op.outputs.size() > kMaxZoneRoutes
+                ? op.zoneRoutes.size() + hitPorts != op.outputs.size() ||
+                      op.zoneRoutes.size() > kMaxZoneRoutes
                 : !op.zoneRoutes.empty())
             problems.push_back(label + "carries " + std::to_string(op.zoneRoutes.size()) +
                                " zone routes for " + std::to_string(op.outputs.size()) +

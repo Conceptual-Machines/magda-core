@@ -16,6 +16,7 @@
 #include "../core/ParameterUtils.hpp"
 #include "../core/PluginParameterConfigStore.hpp"
 #include "../core/RackInfo.hpp"
+#include "../core/RackVariations.hpp"
 #include "../core/ReferenceImpact.hpp"
 #include "../core/TempoMap.hpp"
 #include "../core/TrackInfo.hpp"
@@ -290,6 +291,10 @@ void appendRack(const RackInfo& rack, TrackId trackId, std::optional<RackId> par
     rackDto.volumeDb = rack.volume;
     rackDto.pan = rack.pan;
     rackDto.chainSelector = rack.chainSelector;
+    rackDto.variationOrder = variationOrderName(rack.variationOrder);
+    rackDto.cutRepeats = rack.cutRepeats;
+    rackDto.variationKeys = rack.variationKeys;
+    rackDto.variationKey = rack.variationKey;
     for (const auto& chain : rack.chains)
         rackDto.chainIds.push_back(chain.id);
     graph.racks.push_back(std::move(rackDto));
@@ -309,6 +314,7 @@ void appendRack(const RackInfo& rack, TrackId trackId, std::optional<RackId> par
         chainDto.pan = chain.pan;
         chainDto.zones = chain.zones;
         chainDto.noteDelay = chain.noteDelay;
+        chainDto.variation = chain.variation;
 
         for (const auto& element : chain.elements) {
             if (isDevice(element)) {

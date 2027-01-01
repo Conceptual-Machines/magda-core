@@ -3988,7 +3988,9 @@ HandlerResult racksUpdate(MagdaApi& api, const juce::var& input, const RequestCo
     const auto path = nodePath(input, "rackPath");
     if (!path || path->getType() != ChainNodeType::Rack)
         return HandlerResult::fail(ErrorCode::ValidationFailed, "rackPath must address a rack");
-    if (!has(input, "bypassed") && !has(input, "volumeDb") && !has(input, "chainSelector"))
+    if (!has(input, "bypassed") && !has(input, "volumeDb") && !has(input, "chainSelector") &&
+        !has(input, "variationOrder") && !has(input, "cutRepeats") &&
+        !has(input, "variationKeys") && !has(input, "variationKey"))
         return HandlerResult::fail(ErrorCode::ValidationFailed,
                                    "rack update requires at least one property");
     const auto* rack = api.tracks().getRackByPath(*path);
@@ -4002,9 +4004,22 @@ HandlerResult racksUpdate(MagdaApi& api, const juce::var& input, const RequestCo
         patch.volumeDb = static_cast<float>(readDouble(input, "volumeDb"));
     if (has(input, "chainSelector"))
         patch.chainSelector = static_cast<float>(readDouble(input, "chainSelector"));
-    const bool unchanged = (!patch.bypassed || *patch.bypassed == rack->bypassed) &&
-                           (!patch.volumeDb || *patch.volumeDb == rack->volume) &&
-                           (!patch.chainSelector || *patch.chainSelector == rack->chainSelector);
+    if (has(input, "variationOrder"))
+        patch.variationOrder = variationOrderFromName(input["variationOrder"].toString());
+    if (has(input, "cutRepeats"))
+        patch.cutRepeats = readBool(input, "cutRepeats");
+    if (has(input, "variationKeys"))
+        patch.variationKeys = readBool(input, "variationKeys");
+    if (has(input, "variationKey"))
+        patch.variationKey = readInt(input, "variationKey");
+    const bool unchanged =
+        (!patch.bypassed || *patch.bypassed == rack->bypassed) &&
+        (!patch.volumeDb || *patch.volumeDb == rack->volume) &&
+        (!patch.chainSelector || *patch.chainSelector == rack->chainSelector) &&
+        (!patch.variationOrder || *patch.variationOrder == rack->variationOrder) &&
+        (!patch.cutRepeats || *patch.cutRepeats == rack->cutRepeats) &&
+        (!patch.variationKeys || *patch.variationKeys == rack->variationKeys) &&
+        (!patch.variationKey || *patch.variationKey == rack->variationKey);
     if (unchanged) {
         const auto projection = rackProjection(api, *path);
         return projection ? HandlerResult::unchanged(toJson(*projection))
@@ -4050,7 +4065,8 @@ HandlerResult chainsUpdate(MagdaApi& api, const juce::var& input, const RequestC
                                    "chainPath must address a rack chain");
     if (!has(input, "name") && !has(input, "outputIndex") && !has(input, "muted") &&
         !has(input, "solo") && !has(input, "bypassed") && !has(input, "volumeDb") &&
-        !has(input, "pan") && !has(input, "zones") && !has(input, "noteDelay"))
+        !has(input, "pan") && !has(input, "zones") && !has(input, "noteDelay") &&
+        !has(input, "variation"))
         return HandlerResult::fail(ErrorCode::ValidationFailed,
                                    "chain update requires at least one property");
     const auto* chain = api.tracks().getChainByPath(*path);
@@ -4076,6 +4092,8 @@ HandlerResult chainsUpdate(MagdaApi& api, const juce::var& input, const RequestC
         patch.zones = zonesFromJson(input["zones"], chain->zones).clamped();
     if (has(input, "noteDelay"))
         patch.noteDelay = noteDelayFromJson(input["noteDelay"], chain->noteDelay);
+    if (has(input, "variation"))
+        patch.variation = readInt(input, "variation");
 
     const bool unchanged = (!patch.name || *patch.name == chain->name) &&
                            (!patch.outputIndex || *patch.outputIndex == chain->outputIndex) &&
@@ -4085,7 +4103,8 @@ HandlerResult chainsUpdate(MagdaApi& api, const juce::var& input, const RequestC
                            (!patch.volumeDb || *patch.volumeDb == chain->volume) &&
                            (!patch.pan || *patch.pan == chain->pan) &&
                            (!patch.zones || *patch.zones == chain->zones) &&
-                           (!patch.noteDelay || *patch.noteDelay == chain->noteDelay);
+                           (!patch.noteDelay || *patch.noteDelay == chain->noteDelay) &&
+                           (!patch.variation || *patch.variation == chain->variation);
     if (unchanged) {
         const auto projection = chainProjection(api, *path);
         return projection
