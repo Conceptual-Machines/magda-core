@@ -62,7 +62,6 @@ class GainEnvelopePlugin : public MagdaDevice, public GainEnvelopeTelemetry {
             .pluginId = xmlTypeName,
             .name = getPluginName(),
             .shortName = "GE",
-            .deviceVersion = 2,
             .sidechain = {.kind = sdk::SidechainPort::Kind::Audio, .channels = 2},
         };
     }
