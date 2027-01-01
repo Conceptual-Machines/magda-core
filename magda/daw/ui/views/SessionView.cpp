@@ -1233,8 +1233,8 @@ class SessionView::MiniChannelStrip : public juce::Component, public juce::Setta
         }
     }
 
-    void setMeterLevels(float left, float right) {
-        meter_->setLevels(left, right);
+    void setMeterLevels(const MeterData& levels) {
+        meter_->setLevels(levels);
     }
 
     void updateFromTrack(const TrackInfo& track) {
@@ -1383,8 +1383,8 @@ class SessionView::MiniMasterStrip : public juce::Component, public juce::Settab
         meter_->setBounds(bounds.removeFromBottom(kStripMeter));
     }
 
-    void setMeterLevels(float left, float right) {
-        meter_->setLevels(left, right);
+    void setMeterLevels(const MeterData& levels) {
+        meter_->setLevels(levels);
     }
 
     void updateVolume(float volume) {
@@ -3816,10 +3816,10 @@ void SessionView::timerCallback() {
     for (auto& strip : trackMiniStrips_) {
         MeterData data;
         if (drainPeak(meters.session, strip->getTrackId(), data))
-            strip->setMeterLevels(data.peakL, data.peakR);
+            strip->setMeterLevels(data);
     }
-    if (masterStrip_)
-        masterStrip_->setMeterLevels(meters.getMasterPeakL(), meters.getMasterPeakR());
+    if (MasterLevels master; masterStrip_ && meters.master.read(masterCursor_, master))
+        masterStrip_->setMeterLevels(master.levels);
 
     // Update blink state for queued clips — blink on the beat
     {

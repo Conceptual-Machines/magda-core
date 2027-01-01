@@ -1250,6 +1250,7 @@ target_sources(magda_juce_tests PRIVATE
     ../magda/daw/ui/code/DSLTokeniser.cpp
     ../magda/daw/ui/code/FaustTokeniser.cpp
     devices/test_device_gain_slider.cpp
+    devices/test_level_meter.cpp
     # The piano roll ruler's lens area only zooms; its ticks take clicks and double-clicks
     ui/test_time_ruler_clicks_juce.cpp
     # Floating windows run unhandled keys as the app's shortcuts (#2964)

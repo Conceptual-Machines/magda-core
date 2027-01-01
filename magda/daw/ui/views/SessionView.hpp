@@ -213,6 +213,8 @@ class SessionView : public juce::Component,
     int foldedChordColumn_ = -1;
     int chordUnfoldedWidth_ = DEFAULT_CLIP_SLOT_WIDTH;
 
+    std::uint64_t masterCursor_ = 0;  // into TrackMeters::master
+
     // Track headers (dynamic based on TrackManager) - TextButton for clickable groups
     std::vector<std::unique_ptr<juce::TextButton>> trackHeaders;
 

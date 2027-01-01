@@ -1619,7 +1619,7 @@ void DeviceSlotComponent::timerCallback() {
         // Poll device peak levels for right-side meter strip (#2570).
         magda::DeviceMeters::Levels levels;
         if (engine->deviceMeters().devicePeak(nodePath_, levels))
-            levelMeter_.setLevels(levels.peakL, levels.peakR);
+            levelMeter_.setLevels(levels);
     }
 }
 

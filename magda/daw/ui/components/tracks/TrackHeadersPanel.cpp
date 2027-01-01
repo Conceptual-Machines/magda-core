@@ -596,8 +596,7 @@ void TrackHeadersPanel::timerCallback() {
         MeterData data;
         if (drainPeak(meteringBuffer, header->trackId, data)) {
             if (header->meterComponent) {
-                static_cast<LevelMeter*>(header->meterComponent.get())
-                    ->setLevels(data.peakL, data.peakR);
+                static_cast<LevelMeter*>(header->meterComponent.get())->setLevels(data);
             }
             if (header->isMaster && header->masterPeakLabel) {
                 const float peakDb = gainToDb(std::max(data.peakL, data.peakR));

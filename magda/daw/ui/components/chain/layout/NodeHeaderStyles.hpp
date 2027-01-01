@@ -83,8 +83,7 @@ class MixKnobLookAndFeel : public juce::LookAndFeel_V4 {
 class GainSliderWithMeterTooltip : public juce::Slider {
   public:
     GainSliderWithMeterTooltip(juce::Slider::SliderStyle style,
-                               juce::Slider::TextEntryBoxPosition textPos,
-                               const magda::LevelMeter& meter)
+                               juce::Slider::TextEntryBoxPosition textPos, magda::LevelMeter& meter)
         : juce::Slider(style, textPos), meter_(meter) {
         // The slider overlays the device/rack meter inside a scrolling panel.
         // Keep passive wheel/trackpad gestures scrolling that panel until the
@@ -96,6 +95,13 @@ class GainSliderWithMeterTooltip : public juce::Slider {
         if (event.mods.isLeftButtonDown())
             setScrollWheelEnabled(true);
         juce::Slider::mouseDown(event);
+    }
+
+    /// The slider covers the meter, so a click that drags nothing is a click on the meter.
+    void mouseUp(const juce::MouseEvent& event) override {
+        juce::Slider::mouseUp(event);
+        if (event.mods.isLeftButtonDown() && !event.mouseWasDraggedSinceMouseDown())
+            meter_.resetPeak();
     }
 
     void resized() override {
@@ -157,7 +163,7 @@ class GainSliderWithMeterTooltip : public juce::Slider {
     }
 
   private:
-    const magda::LevelMeter& meter_;
+    magda::LevelMeter& meter_;
     juce::String stagingInfo_;
 };
 

@@ -148,8 +148,7 @@ class MixerView : public juce::Component,
         juce::String getTooltip() override;
         void lookAndFeelChanged() override;
 
-        void setMeterLevel(float level);
-        void setMeterLevels(float leftLevel, float rightLevel);
+        void setMeterLevels(const MeterData& levels);
 
         // Clear the held peak value (resets the readout to -inf).
         void resetPeak();
@@ -421,6 +420,7 @@ class MixerView : public juce::Component,
     bool isResizeDragging_ = false;
     bool highlighting_ = false;  // A decoration highlight was fading on the last tick
     void changeListenerCallback(juce::ChangeBroadcaster* source) override;
+    std::uint64_t masterCursor_ = 0;
     bool wasPlaying_ = false;             // tracks transport edge to auto-reset peak holds
     std::uint64_t seenPublishCount_ = 0;  // the engine publish the analysers last re-read at
     TrackNamesSnapshot namesAtBuild_;

@@ -700,9 +700,8 @@ void MainView::timerCallback() {
 
     // Update master header panel with real levels
     auto& meters = audioEngine_->meters();
-    float masterPeakL = meters.getMasterPeakL();
-    float masterPeakR = meters.getMasterPeakR();
-    masterHeaderPanel->setPeakLevels(masterPeakL, masterPeakR);
+    if (MasterLevels master; meters.master.read(masterCursor_, master))
+        masterHeaderPanel->setPeakLevels(master.levels);
 
     // Update aux section metering
     if (auxHeadersPanel && auxVisible_) {
@@ -2846,9 +2845,9 @@ void MainView::MasterHeaderPanel::updateAutomationButtonState() {
             !AutomationManager::getInstance().getLanesForTrack(MASTER_TRACK_ID).empty());
 }
 
-void MainView::MasterHeaderPanel::setPeakLevels(float leftPeak, float rightPeak) {
+void MainView::MasterHeaderPanel::setPeakLevels(const MeterData& levels) {
     if (peakMeter)
-        peakMeter->setLevels(leftPeak, rightPeak);
+        peakMeter->setLevels(levels);
 }
 
 // ===== MasterOutputPanel Implementation =====
@@ -3290,7 +3289,7 @@ void MainView::AuxHeadersPanel::updateMetering(AudioEngine* engine) {
     for (auto& row : auxRows_) {
         MeterData data;
         if (drainPeak(meteringBuffer, row->trackId, data))
-            row->peakMeter->setLevels(data.peakL, data.peakR);
+            row->peakMeter->setLevels(data);
     }
 }
 

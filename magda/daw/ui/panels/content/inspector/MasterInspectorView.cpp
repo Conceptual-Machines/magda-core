@@ -39,10 +39,10 @@ void caption(juce::Label& label, const juce::String& text) {
     label.setInterceptsMouseClicks(false, false);
 }
 
-juce::String formatDb(float db) {
-    if (db <= magda::level_meter_scale::minDb + 0.05f)
+juce::String formatTruePeak(float gain) {
+    if (magda::level_meter_scale::gainToDb(gain) <= magda::level_meter_scale::minDb + 0.05f)
         return juce::String::fromUTF8("\xe2\x80\x93inf");
-    return juce::String(db, 1) + " dB";
+    return magda::level_meter_scale::peakText(gain) + " dBTP";
 }
 
 }  // namespace
@@ -114,7 +114,7 @@ MasterInspectorView::MasterInspectorView() {
     peakLabel_.setFont(FontManager::getInstance().getMonoFont(11.0f));
     peakLabel_.setJustificationType(juce::Justification::centred);
     peakLabel_.setBorderSize({});
-    peakLabel_.setTooltip("Peak hold; click to reset");
+    peakLabel_.setTooltip("True peak hold; click to reset");
     peakLabel_.addMouseListener(this, false);
     addAndMakeVisible(peakLabel_);
 
@@ -152,6 +152,7 @@ void MasterInspectorView::lookAndFeelChanged() {
 void MasterInspectorView::mouseUp(const juce::MouseEvent& e) {
     if (e.eventComponent == &peakLabel_) {
         meter_.resetPeak();
+        truePeak_ = 0.0f;
         timerCallback();
     }
 }
@@ -226,8 +227,15 @@ void MasterInspectorView::timerCallback() {
     if (audioEngine_ == nullptr || !isShowing())
         return;
     auto& meters = audioEngine_->meters();
-    meter_.setLevels(meters.getMasterPeakL(), meters.getMasterPeakR());
-    const auto peak = formatDb(meter_.getPeakDb());
+    if (const auto take = magda::LevelMeter::currentTake(); take != take_) {
+        take_ = take;
+        truePeak_ = 0.0f;
+    }
+    if (magda::MasterLevels reading; meters.master.read(masterCursor_, reading)) {
+        meter_.setLevels(reading.levels);
+        truePeak_ = std::max(truePeak_, reading.truePeak);
+    }
+    const auto peak = formatTruePeak(truePeak_);
     if (peakLabel_.getText() != "peak " + peak)
         peakLabel_.setText("peak " + peak, juce::dontSendNotification);
 }

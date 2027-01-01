@@ -18,6 +18,7 @@
 #include "../../engine/AudioEngine.hpp"
 #include "../../profiling/PerformanceProfiler.hpp"
 #include "../components/common/ResizeSeam.hpp"
+#include "../components/mixer/LevelMeter.hpp"
 #include "../components/timeline/ClipImage.hpp"
 #include "../components/timeline/TimelineImage.hpp"
 #include "../debug/DebugDialog.hpp"
@@ -1282,6 +1283,8 @@ void MainWindow::MainComponent::setupAudioEngineCallbacks(AudioEngine* engine) {
             transportPanel->setPlaybackState(playing);
         if (linkSession_)
             linkSession_->transportChanged(playing);
+        if (playing)
+            LevelMeter::startNewTake();
     };
     positionTimer_->onPhaseWaitChanged = [this](bool waiting) {
         transportPanel->setAbletonLinkWaiting(waiting);

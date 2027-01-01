@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <magda/sdk/tap/LevelTap.hpp>
 #include <map>
 #include <memory>
 #include <optional>
@@ -186,15 +187,16 @@ class EngineHost {
      * @brief Where the levels this renders go (#2570).
      *
      * On the message thread at meter rate, per track and for the master, with
-     * the peak since the last call. Set before @ref start; without one nothing
+     * the levels since the last call. Set before @ref start; without one nothing
      * reads the taps, which costs only the meters.
      */
-    using MeterSink = std::function<void(TrackId trackId, float peakL, float peakR)>;
+    using MeterSink = std::function<void(TrackId trackId, const engine::LevelTap::Levels& levels)>;
     void meterInto(MeterSink sink);
 
     /// Where the level of what is heard goes (#3081), with whether an output select is compiled
     /// to measure it. Same rate and thread as @ref meterInto.
-    using OutputMeterSink = std::function<void(bool measured, float peakL, float peakR)>;
+    using OutputMeterSink =
+        std::function<void(bool measured, const engine::LevelTap::Levels& levels)>;
     void meterOutputInto(OutputMeterSink sink);
 
     /**

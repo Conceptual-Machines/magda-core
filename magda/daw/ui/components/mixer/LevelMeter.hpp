@@ -5,12 +5,13 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
-#include <array>
 #include <cmath>
+#include <cstdint>
 
 #include "DisplayListGraphics.hpp"
 #include "LevelMeterClock.hpp"
 #include "LevelMeterScale.hpp"
+#include "audio/TrackMeters.hpp"
 #include "magda/sdk/meter/MeterPainter.hpp"
 #include "ui/themes/ActiveTheme.hpp"
 #include "ui/themes/SdkColourRoles.hpp"
@@ -22,9 +23,9 @@ namespace magda {
  *
  * Shared between MixerView channel strips and SessionView mini channel strips. The state is the
  * SDK meter model and the drawing its display list (magda-sdk docs/meter.md), so a browser shell
- * renders the same meter.
+ * renders the same meter. A click clears the held peak and the clip mark.
  */
-class LevelMeter : public juce::Component, private juce::Timer {
+class LevelMeter : public juce::Component, private level_meter_clock::FrameFollower {
   public:
     enum class Orientation { Vertical, Horizontal };
 
@@ -34,7 +35,7 @@ class LevelMeter : public juce::Component, private juce::Timer {
     }
 
     ~LevelMeter() override {
-        stopTimer();
+        clock_->remove(*this);
     }
 
     void setOrientation(Orientation orientation) {
@@ -56,18 +57,28 @@ class LevelMeter : public juce::Component, private juce::Timer {
         repaint();
     }
 
-    void setLevel(float newLevel) {
-        setLevels(newLevel, newLevel);
+    void setLevels(const MeterData& levels) {
+        if (take_ != currentTake_) {
+            take_ = currentTake_;
+            resetPeak();
+        }
+
+        model_.setTargets(levelsOf(levels));
+
+        // Silence on a meter at rest, and a meter nobody sees, need no frames.
+        if (!isMoving() && isShowing() && !model_.isIdle()) {
+            lastUpdateMs_ = level_meter_clock::restart();
+            clock_->add(*this);
+        }
     }
 
-    void setLevels(float left, float right) {
-        const std::array<float, 2> gains{left, right};
-        model_.setTargets(gains);
-
-        if (!isTimerRunning()) {
-            lastUpdateMs_ = level_meter_clock::restart();
-            startTimerHz(60);
-        }
+    /// Playback started: every meter drops its held peak and clip mark at its next reading.
+    static void startNewTake() {
+        ++currentTake_;
+    }
+    /// Counts up at each start, for a readout that holds a peak of its own.
+    static std::uint32_t currentTake() {
+        return currentTake_;
     }
 
     float getLevel() const {
@@ -83,6 +94,25 @@ class LevelMeter : public juce::Component, private juce::Timer {
     void resetPeak() {
         model_.resetPeaks();
         repaint();
+    }
+
+    /// On the frame clock: shown, and not at rest.
+    bool isMoving() const {
+        return clock_->contains(*this);
+    }
+
+    bool isClipped() const {
+        return model_.anyClipped();
+    }
+
+    /// A clip mark can be clicked even where clicks otherwise go through to the strip.
+    bool hitTest(int x, int y) override {
+        return isClipped() || juce::Component::hitTest(x, y);
+    }
+
+    void mouseUp(const juce::MouseEvent& e) override {
+        if (e.mods.isLeftButtonDown() && !e.mouseWasDraggedSinceMouseDown())
+            resetPeak();
     }
 
     void paint(juce::Graphics& g) override {
@@ -117,6 +147,10 @@ class LevelMeter : public juce::Component, private juce::Timer {
     sdk::MeterModel model_;
     sdk::display::DisplayList displayList_;
     double lastUpdateMs_ = 0.0;
+    juce::SharedResourcePointer<level_meter_clock::FrameClock> clock_;
+
+    inline static std::uint32_t currentTake_ = 0;
+    std::uint32_t take_ = currentTake_;
 
     // The opaque backing matches the track header, so a container fill does not show through.
     static juce::Colour resolveColour(sdk::display::ColourRole role) {
@@ -125,13 +159,12 @@ class LevelMeter : public juce::Component, private juce::Timer {
         return sdkRoleColour(role);
     }
 
-    void timerCallback() override {
-        if (model_.advance(level_meter_clock::elapsedMs(lastUpdateMs_))) {
+    bool advanceFrame() override {
+        if (!isShowing())
+            return false;
+        if (model_.advance(level_meter_clock::elapsedMs(lastUpdateMs_)))
             repaint();
-        } else if (model_.isIdle()) {
-            stopTimer();
-            lastUpdateMs_ = 0.0;
-        }
+        return !model_.isIdle();
     }
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(LevelMeter)

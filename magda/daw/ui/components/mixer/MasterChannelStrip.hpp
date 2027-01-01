@@ -62,7 +62,7 @@ class MasterChannelStrip : public juce::Component,
     void refreshOutputSelector();
 
     // Set meter levels (for audio engine integration)
-    void setPeakLevels(float leftPeak, float rightPeak);
+    void setPeakLevels(const MasterLevels& reading);
 
     // Clear the held peak value (resets the readout to -inf).
     void resetPeak();
@@ -91,7 +91,8 @@ class MasterChannelStrip : public juce::Component,
 
     std::unique_ptr<LevelMeter> peakMeter;
     std::unique_ptr<ClickableLabel> peakValueLabel;
-    float peakValue_ = 0.0f;
+    void updatePeakReadout();
+    float truePeak_ = 0.0f;  // held until reset
 
     // dB scale component
     class DbScale;

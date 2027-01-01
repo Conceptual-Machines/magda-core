@@ -103,14 +103,15 @@ MagdaAudioEngine::MagdaAudioEngine(AudioEngineOptions options) : headless_(optio
  * nothing to translate and is what hears a project close.
  */
 void MagdaAudioEngine::meterInto() {
-    host_->meterInto([this](TrackId trackId, float peakL, float peakR) {
+    host_->meterInto([this](TrackId trackId, const engine::LevelTap::Levels& levels) {
+        const auto data = meterDataOf(levels);
+
         // No ring can hold it: MASTER_TRACK_ID is negative.
         if (trackId == MASTER_TRACK_ID) {
-            meters_.setMasterPeak(peakL, peakR);
+            meters_.setMasterLevels({data, std::max(levels.truePeak[0], levels.truePeak[1])});
             return;
         }
 
-        const MeterData data{.peakL = peakL, .peakR = peakR};
         meters_.mixer.pushLevels(trackId, data);
         meters_.arrangement.pushLevels(trackId, data);
         meters_.session.pushLevels(trackId, data);
@@ -118,9 +119,10 @@ void MagdaAudioEngine::meterInto() {
         meters_.setRemotePeak(trackId, data);
     });
 
-    host_->meterOutputInto([this](bool measured, float peakL, float peakR) {
+    host_->meterOutputInto([this](bool measured, const engine::LevelTap::Levels& levels) {
         if (measured)
-            meters_.setOutputPeak(peakL, peakR);
+            meters_.setOutputLevels(
+                {meterDataOf(levels), std::max(levels.truePeak[0], levels.truePeak[1])});
         else
             meters_.clearOutputPeak();
     });

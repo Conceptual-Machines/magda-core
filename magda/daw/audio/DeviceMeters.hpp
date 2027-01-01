@@ -5,6 +5,7 @@
 
 #include <bitset>
 #include <cstdint>
+#include <magda/sdk/lockfree/MeteringBuffer.hpp>
 #include <map>
 
 #include "../core/ChainNodePath.hpp"
@@ -32,10 +33,7 @@ namespace magda {
  */
 class DeviceMeters {
   public:
-    struct Levels {
-        float peakL = 0.0f;
-        float peakR = 0.0f;
-    };
+    using Levels = MeterData;
 
     void setDevicePeak(const ChainNodePath& devicePath, Levels levels) {
         devices_[devicePath] = levels;
