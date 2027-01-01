@@ -274,12 +274,12 @@ TEST_CASE("The articulation lane offers a sampler's articulations",
     const auto path = addSampler();
     auto& tracks = TrackManager::getInstance();
     const auto track = [&]() -> const TrackInfo& { return *tracks.getTrack(path.trackId); };
-    CHECK(articulations::stateDevices(track()).empty());
+    CHECK(articulations::stateSources(track()).empty());
 
     REQUIRE(sampler_edits::importInstrument(path, writeInstrument("lane")).error.isEmpty());
-    const auto devices = articulations::stateDevices(track());
+    const auto devices = articulations::stateSources(track());
     REQUIRE(devices.size() == 1);
-    tracks.setTrackArticulations(path.trackId, {}, devices.front().id);
+    tracks.setTrackArticulations(path.trackId, {}, devices.front().device);
 
     const auto choices = articulations::choicesFor(track());
     REQUIRE(choices.size() == 2);

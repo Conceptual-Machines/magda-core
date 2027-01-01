@@ -10,6 +10,7 @@
 #include "../audio/DeviceParameterDisplayTextProvider.hpp"
 #include "../audio/sampling/SamplerArticulations.hpp"
 #include "../core/ChainWalk.hpp"
+#include "../core/ClipArticulations.hpp"
 #include "../core/Config.hpp"
 #include "../core/SamplerDevices.hpp"
 #include "../core/TrackManager.hpp"
@@ -154,6 +155,7 @@ void bringUp() {
     ControllerProfileRegistry::getInstance().load();
 
     sampler_articulations::publish();
+    articulations::followRacks();
 
     hookProjectState();
 }

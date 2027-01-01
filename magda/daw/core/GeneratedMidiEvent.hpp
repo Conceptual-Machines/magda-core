@@ -25,7 +25,8 @@ struct GeneratedMidiEvent {
     std::uint8_t data2 = 0;
     /// Note-ons only: how long the note sounds. Playback adds its note-off.
     double lengthBeats = 0.0;
-    /// kStateSelect only: the device in the track's FX chain it is for.
+    /// kStateSelect only: the device in the track's FX chain it is for, or a rack as
+    /// StateSelectMessage::rackTarget() gives it.
     DeviceId stateDevice = INVALID_DEVICE_ID;
 };
 

@@ -134,7 +134,8 @@ struct MidiControllerStream {
     /// Program change, chased so a locate past one plays the program it chose.
     static constexpr int kProgram = 258;
 
-    /// State selects, one stream per device: this plus the device id (#3885).
+    /// State selects, one stream per device: this plus the device id (#3885), or the
+    /// rack's target (#3921).
     static constexpr int kStateSelect = 1000;
 };
 

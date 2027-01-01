@@ -878,6 +878,8 @@ class SetChainPropertiesByPathCommand : public UndoableCommand {
     ChainNodePath chainPath_;
     ChainPropertyPatch patch_;
     ChainInfo previous_;
+    /// The clips that called an articulation by the chain's old name (#3921).
+    std::vector<std::unique_ptr<UndoableCommand>> clipRenames_;
     bool captured_ = false;
     bool executed_ = false;
 };

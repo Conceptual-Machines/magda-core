@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "core/RackInfo.hpp"
+#include "core/StateSelectMessage.hpp"
 #include "core/TrackInfo.hpp"
 #include "exec/HitRouter.hpp"
 #include "exec/PlanExecutor.hpp"
@@ -431,6 +432,45 @@ TEST_CASE("Keys pick the variation until the next one, and sound nothing",
         harness.rack().chains[0].zones.velocityLow = 90;
         harness.compile();
         CHECK(harness.hit(kSoft) == Chains{1, 3});
+    }
+}
+
+TEST_CASE("The articulation lane picks the variation until the transport starts",
+          "[engine][rack][hits][3921]") {
+    HitHarness harness(fullRange(3));
+    const auto select = [&](RackId rack, int variation) {
+        const auto bytes =
+            StateSelectMessage{StateSelectMessage::rackTarget(rack), variation - 1}.bytes();
+        harness.source.next.addEvent(bytes.data(), StateSelectMessage::kSize, 0);
+    };
+
+    SECTION("in place of the turns") {
+        CHECK(harness.hits(2) == Chains{0, 1});
+        select(5, 1);
+        CHECK(harness.hits(3) == Chains{0, 0, 0});
+        CHECK(harness.tap.variation() == 1);
+        // Another rack's, and a device's that has this rack's id.
+        select(6, 2);
+        const auto device = StateSelectMessage{5, 1}.bytes();
+        harness.source.next.addEvent(device.data(), StateSelectMessage::kSize, 0);
+        CHECK(harness.hits(2) == Chains{0, 0});
+        harness.started = true;
+        CHECK(harness.hits(4) == Chains{0, 1, 2, 0});
+    }
+    SECTION("over the keys, until one is played") {
+        harness.rack().variationKeys = true;
+        harness.compile();
+        select(5, 3);
+        CHECK(harness.hits(2) == Chains{2, 2});
+        CHECK(harness.hit(100, 1).empty());
+        CHECK(harness.hits(2) == Chains{1, 1});
+    }
+    SECTION("while it has one, over an edit") {
+        select(5, 3);
+        CHECK(harness.hits(1) == Chains{2});
+        harness.rack().chains.pop_back();
+        harness.compile();
+        CHECK(harness.hits(2) == Chains{0, 1});
     }
 }
 

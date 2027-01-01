@@ -42,7 +42,7 @@ class ArticulationsSection : public juce::Component, private juce::ChangeListene
     magda::TrackId trackId_ = magda::INVALID_TRACK_ID;
     std::vector<magda::articulations::Choice> choices_;
     /// The devices in the source menu, from its second item on.
-    std::vector<magda::DeviceId> devices_;
+    std::vector<magda::articulations::StateSource> sources_;
 
     CollapsibleSectionHeader header_;
     juce::Label sourceLabel_;

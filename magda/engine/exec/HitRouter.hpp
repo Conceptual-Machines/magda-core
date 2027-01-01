@@ -31,6 +31,8 @@ class HitRouter {
         std::span<const ChainZones> zones;
         std::span<const HitRoute> routes;
         HitRules rules;
+        /// The rack, which the articulation lane may send a variation (#3921).
+        RackId rack = INVALID_RACK_ID;
         /// The chains that take turns at all, by bit.
         std::uint64_t playable = ~std::uint64_t{0};
     };
@@ -43,6 +45,7 @@ class HitRouter {
     /** @brief Starts the sequence again, as the transport starts. */
     void restart() {
         picker_.restart();
+        selected_ = 0;
     }
 
     /** @brief Forgets what is sounding, which a panic or a silent rack has ended. */
@@ -57,8 +60,10 @@ class HitRouter {
     void process(const Chains& chains, const juce::MidiBuffer& in, juce::MidiBuffer& hits,
                  std::span<juce::MidiBuffer* const> outs, int numSamples);
 
-    /** @brief The variation the keys have picked (#3918), or 0 while they do not pick. */
+    /** @brief The variation the lane or the keys have picked (#3918, #3921), or 0 for turns. */
     int pickedVariation() const {
+        if (selected_ > 0 && selected_ <= variations_)
+            return selected_;
         return keys_.picked(variations_);
     }
 
@@ -80,8 +85,8 @@ class HitRouter {
     std::uint64_t pick(const Chains& chains, int note, int velocity);
     void strike(const Chains& chains, const juce::MidiMessage& message, int at,
                 juce::MidiBuffer& hits, std::span<juce::MidiBuffer* const> outs);
-    /// The variation a hit plays while the keys pick, where @p lowest is the lowest it could.
-    int keyed(int lowest);
+    /// @p picked if the hit could play it, else @p lowest, the lowest it could.
+    int takePicked(int picked, int lowest);
     /// Starts the fade of every chain in @p cut at @p at.
     void cut(std::uint64_t cut, int at, juce::MidiBuffer& hits);
     /// Stops the voices of every chain whose fade has ended by @p upTo.
@@ -91,6 +96,8 @@ class HitRouter {
     int fadeSamples_ = 1;
     VariationPicker picker_;
     VariationKeys keys_;
+    /// What the articulation lane chose since the transport or a key last had the say, or 0.
+    int selected_ = 0;
     std::size_t count_ = 0;
     /// The highest variation of the chains.
     int variations_ = 0;

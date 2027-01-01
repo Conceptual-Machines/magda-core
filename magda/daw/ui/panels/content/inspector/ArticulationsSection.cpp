@@ -20,7 +20,7 @@ constexpr int kRowHeight = 20;
 constexpr int kButtonHeight = 22;
 constexpr int kButtonGap = 4;
 constexpr int kTrackSetId = 1;
-constexpr int kFirstDeviceId = 2;
+constexpr int kFirstSourceId = 2;
 
 }  // namespace
 
@@ -61,7 +61,7 @@ void ArticulationsSection::setTrack(magda::TrackId trackId) {
 
 void ArticulationsSection::refresh() {
     choices_.clear();
-    devices_.clear();
+    sources_.clear();
     source_.clear(juce::dontSendNotification);
 
     const auto* track = magda::TrackManager::getInstance().getTrack(trackId_);
@@ -71,13 +71,13 @@ void ArticulationsSection::refresh() {
                             ? track->articulationSet.name
                             : tr("inspector.articulations.track_set"),
                         kTrackSetId);
-        const auto current = magda::articulations::sourceDevice(*track);
+        const auto current = magda::articulations::sourceOf(*track);
         int selected = kTrackSetId;
-        for (const auto& device : magda::articulations::stateDevices(*track)) {
-            const int id = kFirstDeviceId + static_cast<int>(devices_.size());
-            devices_.push_back(device.id);
-            source_.addItem(device.name, id);
-            if (device.id == current)
+        for (const auto& source : magda::articulations::stateSources(*track)) {
+            const int id = kFirstSourceId + static_cast<int>(sources_.size());
+            sources_.push_back(source);
+            source_.addItem(source.name, id);
+            if (current && current->sameAs(source))
                 selected = id;
         }
         source_.setSelectedId(selected, juce::dontSendNotification);
@@ -159,11 +159,12 @@ void ArticulationsSection::changeListenerCallback(juce::ChangeBroadcaster*) {
 }
 
 void ArticulationsSection::sourceChosen() {
-    const int index = source_.getSelectedId() - kFirstDeviceId;
-    if (index >= static_cast<int>(devices_.size()))
+    const int index = source_.getSelectedId() - kFirstSourceId;
+    if (index >= static_cast<int>(sources_.size()))
         return;
-    magda::articulations::setTrackSource(
-        trackId_, index < 0 ? magda::INVALID_DEVICE_ID : devices_[static_cast<size_t>(index)]);
+    magda::articulations::setTrackSource(trackId_, index < 0
+                                                       ? magda::articulations::StateSource{}
+                                                       : sources_[static_cast<size_t>(index)]);
 }
 
 }  // namespace magda::daw::ui

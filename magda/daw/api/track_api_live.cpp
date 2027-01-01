@@ -1107,7 +1107,10 @@ void TrackApiLive::setRackChainSelector(const ChainNodePath& rackPath, float val
 }
 
 void TrackApiLive::setChainName(const ChainNodePath& chainPath, const juce::String& name) {
-    TrackManager::getInstance().setChainName(chainPath, name);
+    ChainPropertyPatch patch;
+    patch.name = name;
+    UndoManager::getInstance().executeCommand(
+        std::make_unique<SetChainPropertiesByPathCommand>(chainPath, patch));
 }
 
 DeviceId TrackApiLive::addDeviceToChainByPath(const ChainNodePath& chainPath,
