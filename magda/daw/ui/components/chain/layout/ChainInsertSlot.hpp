@@ -35,8 +35,26 @@ inline constexpr int kEdgeReach = 6;
 /// The first device has no gap before it: its zone is the margin left of the chain and its edge.
 inline constexpr int kFirstLeadIn = 8;
 inline constexpr int kFirstEdgeReach = 12;
+/// The last device has no device after it: its zone runs this far past its right edge.
+inline constexpr int kLastReach = 12;
+/// From the last device to the strip after it.
+inline constexpr int kLastLead = 3;
 inline constexpr int kStripInset = 10;
 }  // namespace chain_insert
+
+/** @brief The slot after the last of @p nodes, which slides no device. */
+inline ChainInsertSlot chainInsertSlotAfterLast(std::span<const juce::Rectangle<int>> nodes,
+                                                int headerHeight) {
+    using namespace chain_insert;
+    const auto& last = nodes.back();
+    const int edge = last.getRight();
+    return {static_cast<int>(nodes.size()),
+            juce::Rectangle<int>(edge + kLastLead, last.getY(), kOpenWidth, last.getHeight())
+                .reduced(0, kStripInset),
+            juce::Rectangle<int>::leftTopRightBottom(edge - kEdgeReach, last.getY() + headerHeight,
+                                                     edge + kLastReach + kOpenWidth,
+                                                     last.getBottom())};
+}
 
 /**
  * @brief Slot @p i among @p nodes, left to right in the container's coordinates, its gap closed.
@@ -46,6 +64,8 @@ inline constexpr int kStripInset = 10;
 inline ChainInsertSlot chainInsertSlotAt(std::span<const juce::Rectangle<int>> nodes, std::size_t i,
                                          int headerHeight) {
     using namespace chain_insert;
+    if (i == nodes.size())
+        return chainInsertSlotAfterLast(nodes, headerHeight);
     const auto& right = nodes[i];
     const auto& left = i == 0 ? right : nodes[i - 1];
     const int top = juce::jmax(left.getY(), right.getY());
@@ -63,13 +83,16 @@ inline ChainInsertSlot chainInsertSlotAt(std::span<const juce::Rectangle<int>> n
  * @brief The slot under @p point among @p nodes, its gap closed.
  *
  * A gap's zone is the gap and the edges of the devices beside it; before the first device it is
- * the margin beside it and that device's left edge. The zone starts below the device headers, where
+ * the margin beside it and that device's left edge, and after the last device that device's right
+ * edge and the space past it. The zone starts below the device headers, where
  * a drag starts.
  */
 inline std::optional<ChainInsertSlot> findChainInsertSlot(
     std::span<const juce::Rectangle<int>> nodes, juce::Point<int> point, int headerHeight) {
     using namespace chain_insert;
-    for (std::size_t i = 0; i < nodes.size(); ++i) {
+    if (nodes.empty())
+        return std::nullopt;
+    for (std::size_t i = 0; i <= nodes.size(); ++i) {
         const auto slot = chainInsertSlotAt(nodes, i, headerHeight);
         const auto zone = slot.openZone.withRight(slot.openZone.getRight() - kOpenWidth);
         if (zone.contains(point))
@@ -94,7 +117,7 @@ inline bool isChainPointInView(juce::Rectangle<int> view, juce::Point<int> conta
 /** @brief Slot @p index again, from @p nodes laid out with its gap open; none past the end. */
 inline std::optional<ChainInsertSlot> openChainInsertSlot(
     std::span<const juce::Rectangle<int>> nodes, int index, int headerHeight) {
-    if (index < 0 || static_cast<std::size_t>(index) >= nodes.size())
+    if (nodes.empty() || index < 0 || static_cast<std::size_t>(index) > nodes.size())
         return std::nullopt;
     std::vector<juce::Rectangle<int>> closed(nodes.begin(), nodes.end());
     for (auto i = static_cast<std::size_t>(index); i < closed.size(); ++i)

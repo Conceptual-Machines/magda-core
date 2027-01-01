@@ -56,7 +56,7 @@ The three track-height buttons sit above the vertical scrollbar, beside the rule
 
 ### Edit Tools
 
-Press ++t++ to open the five edit tools at the mouse, or click the tool button in the corner. Pick one with a click or its key, which you can change in [Settings > Shortcuts](interface/preferences.md#shortcuts):
+Press ++t++ to open the edit tools at the mouse, or click the tool button in the corner. Pick one with a click or its key, which you can change in [Settings > Shortcuts](interface/preferences.md#shortcuts):
 
 | Tool | Key | What it does |
 |---|---|---|
@@ -65,6 +65,10 @@ Press ++t++ to open the five edit tools at the mouse, or click the tool button i
 | **Slice** | 3 | Split a clip where you click |
 | **Glue** | 4 | Join a clip to the next one on its track |
 | **Erase** | 5 | Click or sweep over clips to delete them |
+| **Move** | 6 | Drag anywhere on a clip to move it. The edges still trim |
+| **Range** | 7 | Drag anywhere, over clips too, to select a time range |
+
+With the Pointer, drag the top half of a clip to move it, and the bottom half to select a time range.
 
 ## Master Track
 

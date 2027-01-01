@@ -3313,6 +3313,10 @@ class ShortcutsPage {
                     return tr("preferences.shortcuts.tool.marker");
                 case EditTool::Label:
                     return tr("preferences.shortcuts.tool.label");
+                case EditTool::Move:
+                    return tr("preferences.shortcuts.tool.move");
+                case EditTool::Range:
+                    return tr("preferences.shortcuts.tool.range");
             }
             return {};
         }

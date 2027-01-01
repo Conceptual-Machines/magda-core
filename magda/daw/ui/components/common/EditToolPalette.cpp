@@ -3,8 +3,6 @@
 
 #include "EditToolPalette.hpp"
 
-#include "EditToolbar.hpp"
-
 namespace magda {
 
 namespace {
@@ -13,12 +11,12 @@ namespace {
 // held here once the palette has gone and the release lands elsewhere.
 class EditToolPalette final : public juce::Component {
   public:
-    EditToolPalette(EditToolState& state, const std::array<const char*, 5>& tooltips)
-        : state_(state), buttons_(state, tooltips) {
+    EditToolPalette(EditToolState& state, const EditToolList& tools)
+        : state_(state), buttons_(state, tools) {
         addAndMakeVisible(buttons_);
         buttons_.addMouseListener(this, true);
         setWantsKeyboardFocus(true);
-        setSize(EditToolButtons::kWidth, EditToolButtons::kHeight);
+        setSize(EditToolButtons::widthFor(buttons_.getNumTools()), EditToolButtons::kHeight);
     }
 
     void resized() override {
@@ -66,20 +64,19 @@ class EditToolPalette final : public juce::Component {
 
 }  // namespace
 
-void showEditToolPalette(EditToolState& state, const std::array<const char*, 5>& tooltips,
+void showEditToolPalette(EditToolState& state, const EditToolList& tools,
                          juce::Rectangle<int> screenArea) {
-    juce::CallOutBox::launchAsynchronously(std::make_unique<EditToolPalette>(state, tooltips),
+    juce::CallOutBox::launchAsynchronously(std::make_unique<EditToolPalette>(state, tools),
                                            screenArea, nullptr);
 }
 
-CurrentEditToolButton::CurrentEditToolButton(EditToolState& state,
-                                             const std::array<const char*, 5>& tooltips)
+CurrentEditToolButton::CurrentEditToolButton(EditToolState& state, const EditToolList& tools)
     : SvgButton("EditTool", editToolIcon(state.getTool()).first,
                 static_cast<size_t>(editToolIcon(state.getTool()).second)),
       state_(state),
-      tooltips_(tooltips) {
+      tools_(tools) {
     setTooltip("Tools (T)");
-    onClick = [this]() { showEditToolPalette(state_, tooltips_, getScreenBounds()); };
+    onClick = [this]() { showEditToolPalette(state_, tools_, getScreenBounds()); };
     state_.addChangeListener(this);
 }
 

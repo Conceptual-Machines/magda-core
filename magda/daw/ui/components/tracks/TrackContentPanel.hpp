@@ -304,6 +304,8 @@ class TrackContentPanel : public juce::Component,
         bool isLeft = false;
         return isOnSelectionEdge(x, y, isLeft);
     }
+    /** @brief How the picked tool divides a lane and its clips. */
+    static interaction::ZoneMode zoneMode();
     bool pointInUpperTrackZone(int y) const {
         return isInUpperTrackZone(y);
     }
@@ -411,6 +413,7 @@ class TrackContentPanel : public juce::Component,
     static constexpr int DRAG_THRESHOLD = 3;  // Pixels of movement to distinguish click from drag
     int mouseDownX = 0;
     int mouseDownY = 0;
+    bool pressInUpperZone_ = false;  ///< From the press, as a held tool key may be released.
 
     // Selection state
     bool isCreatingSelection = false;

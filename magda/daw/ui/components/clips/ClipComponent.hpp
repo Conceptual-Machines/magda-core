@@ -175,6 +175,11 @@ class ClipComponent : public juce::Component,
     /** @brief A clip on a chord track, drawn as chord blocks rather than notes. */
     static bool isChordClip(const ClipInfo& clip);
 
+    // Reactive recompute (#1720): re-derive hover flags + cursor from the
+    // current mouse position when hit-test inputs change without a mouse
+    // event (selection state, gesture end, tool). No-op unless idle-hovering.
+    void refreshHoverFromMouse();
+
   private:
     /// The gain envelope over the body while the clip shows it (#3064).
     std::unique_ptr<ClipEnvelopeOverlay> gainEnvelope_;
@@ -372,10 +377,6 @@ class ClipComponent : public juce::Component,
     void updateCursor(const juce::ModifierKeys& mods = {});
     /// The overlap cursor while Cmd is held on a move or resize drag; false when not dragging.
     bool updateDragCursor(const juce::ModifierKeys& mods);
-    // Reactive recompute (#1720): re-derive hover flags + cursor from the
-    // current mouse position when hit-test inputs change without a mouse
-    // event (selection state, gesture end). No-op unless idle-hovering.
-    void refreshHoverFromMouse();
 
     // Helper to get current clip info
     const ClipInfo* getClipInfo() const;

@@ -1447,9 +1447,10 @@ void ClipComponent::syncGainEnvelope() {
 
     if (!gainEnvelope_) {
         ClipEnvelopeOverlay::Hooks hooks;
-        // Trims and fade handles stay the clip's.
+        // Trims and fade handles stay the clip's; with Move or Range, all of it does.
         hooks.clipKeepsPress = [this](juce::Point<int> p) {
-            return isOnLeftEdge(p.x) || isOnRightEdge(p.x) ||
+            return TrackContentPanel::zoneMode() != interaction::ZoneMode::Split ||
+                   isOnLeftEdge(p.x) || isOnRightEdge(p.x) ||
                    (isSelected_ && (isOnFadeInHandle(p.x, p.y) || isOnFadeOutHandle(p.x, p.y)));
         };
         hooks.pressed = [this] {
@@ -1483,6 +1484,12 @@ bool ClipComponent::hitTest(int x, int y) {
     // copies the selected slice rather than this whole clip (#3308).
     if (parentPanel_ != nullptr) {
         const auto mods = juce::ModifierKeys::getCurrentModifiers();
+        // The Range tool has no edges: a copy drag anywhere in the selection copies the selection.
+        if (TrackContentPanel::zoneMode() == interaction::ZoneMode::Range)
+            return mods.isPopupMenu() ||
+                   !magda::GestureRouter::getInstance().isDuplicateOnDrag(
+                       magda::GestureContext::Arrangement, mods) ||
+                   !parentPanel_->pointInTimeSelection(getX() + x, getY() + y);
         if (!mods.isPopupMenu() && !isOnLeftEdge(x) && !isOnRightEdge(x)) {
             const bool plain = !mods.isAnyModifierKeyDown();
             const bool copyDrag = magda::GestureRouter::getInstance().isDuplicateOnDrag(
@@ -1543,6 +1550,20 @@ void ClipComponent::mouseDown(const juce::MouseEvent& e) {
     const bool isBladeClick = e.mods.isAltDown() && e.mods.isCommandDown() && !e.mods.isShiftDown();
     const bool isEraseClick = e.mods.isShiftDown() && e.mods.isCtrlDown();
 
+    // The Range tool edits nothing, so it works on a frozen track too.
+    const bool plainPress = !e.mods.isAltDown() && !e.mods.isCommandDown() &&
+                            !e.mods.isCtrlDown() && !e.mods.isShiftDown() && !e.mods.isPopupMenu();
+    const auto forwardToPanel = [this, &e] {
+        dragMode_ = DragMode::None;
+        forwardingToPanel_ = true;
+        parentPanel_->forwardLowerZoneMouseDown(e.getEventRelativeTo(parentPanel_));
+    };
+    if (plainPress && parentPanel_ != nullptr &&
+        TrackContentPanel::zoneMode() == interaction::ZoneMode::Range) {
+        forwardToPanel();
+        return;
+    }
+
     // Frozen tracks: allow selection (so piano roll shows content) but block editing
     if (isFrozen && (!e.mods.isPopupMenu() || isModifiedSelectionClick)) {
         // Still allow click-to-select and modifier-click toggle
@@ -1562,8 +1583,8 @@ void ClipComponent::mouseDown(const juce::MouseEvent& e) {
 
     // The volume handle takes the press the cursor shows (#1719): only on a clip already
     // selected, and ahead of the lower-half time selection.
-    const bool onVolumeHandle =
-        interaction::clipHit(e.x, e.y, makeHitSnapshot()).zone == interaction::ClipZone::Volume;
+    const auto pressed = interaction::clipHit(e.x, e.y, makeHitSnapshot());
+    const bool onVolumeHandle = pressed.zone == interaction::ClipZone::Volume;
     const bool gainOnHandle = onVolumeHandle && e.mods.isShiftDown() && !e.mods.isAltDown() &&
                               !e.mods.isCommandDown() && !e.mods.isCtrlDown();
 
@@ -1573,15 +1594,10 @@ void ClipComponent::mouseDown(const juce::MouseEvent& e) {
     // selection is handled earlier by hitTest making this component transparent,
     // so the panel owns that drag directly.) Edges keep resize priority, and the
     // clip-op modifiers (select/copy/blade/erase/context) are handled elsewhere.
-    const bool plainLowerZoneClick = parentPanel_ != nullptr && !onVolumeHandle &&
-                                     e.y >= getHeight() / 2 && !isOnLeftEdge(e.x) &&
-                                     !isOnRightEdge(e.x) && !e.mods.isAltDown() &&
-                                     !e.mods.isCommandDown() && !e.mods.isCtrlDown() &&
-                                     !e.mods.isShiftDown() && !e.mods.isPopupMenu();
+    const bool plainLowerZoneClick =
+        parentPanel_ != nullptr && !onVolumeHandle && pressed.lowerHalf && plainPress;
     if (plainLowerZoneClick) {
-        dragMode_ = DragMode::None;
-        forwardingToPanel_ = true;
-        parentPanel_->forwardLowerZoneMouseDown(e.getEventRelativeTo(parentPanel_));
+        forwardToPanel();
         return;
     }
 
@@ -1723,7 +1739,7 @@ void ClipComponent::mouseDown(const juce::MouseEvent& e) {
     // Determine drag mode based on click position
     // Fade handles take priority over resize edges (they check y-range, edges don't), but only
     // on a clip selected before this press: an unselected clip shows none (#3869).
-    if (isAlreadySelected && isOnFadeInHandle(e.x, e.y)) {
+    if (isAlreadySelected && pressed.onFadeIn) {
         if (e.mods.isShiftDown()) {
             // Shift+click: cycle fade-in type (1→2→3→4→1)
             int newType = (magda::audioEventRef(*clip).fadeInType % 4) + 1;
@@ -1764,7 +1780,7 @@ void ClipComponent::mouseDown(const juce::MouseEvent& e) {
         repaint();
         return;
     }
-    if (isAlreadySelected && isOnFadeOutHandle(e.x, e.y)) {
+    if (isAlreadySelected && pressed.onFadeOut) {
         if (e.mods.isShiftDown()) {
             // Shift+click: cycle fade-out type (1→2→3→4→1)
             int newType = (magda::audioEventRef(*clip).fadeOutType % 4) + 1;
@@ -1836,7 +1852,7 @@ void ClipComponent::mouseDown(const juce::MouseEvent& e) {
         return c.isAudio() && magda::audioEventRef(c).sourceFilePath().isNotEmpty() &&
                !magda::araPluginForClip(c.id).has_value();
     };
-    if (isOnLeftEdge(e.x)) {
+    if (pressed.onLeftEdge) {
         if (e.mods.isShiftDown() && canStretch(*clip)) {
             dragMode_ = DragMode::StretchLeft;
             dragStartSpeedRatio_ = magda::audioEventRef(*clip).speedRatio;
@@ -1883,7 +1899,7 @@ void ClipComponent::mouseDown(const juce::MouseEvent& e) {
                 multiResizeMaxLeftBeats_ = juce::jmax(0.0, multiResizeMaxLeftBeats_);
             }
         }
-    } else if (isOnRightEdge(e.x)) {
+    } else if (pressed.onRightEdge) {
         if (e.mods.isShiftDown() && canStretch(*clip)) {
             dragMode_ = DragMode::StretchRight;
             dragStartSpeedRatio_ = magda::audioEventRef(*clip).speedRatio;
@@ -3036,7 +3052,8 @@ juce::String ClipComponent::getTooltip() {
     if (clip == nullptr)
         return {};
     const auto* track = TrackManager::getInstance().getTrack(clip->trackId);
-    if (track != nullptr && track->frozen)
+    if (track != nullptr && track->frozen &&
+        TrackContentPanel::zoneMode() != interaction::ZoneMode::Range)
         return helpText("Click to select the clip. The track is frozen, so you cannot edit it. "
                         "Right-click for its menu.");
 
@@ -3350,6 +3367,7 @@ interaction::ClipSnapshot ClipComponent::makeHitSnapshot() const {
     s.width = extentBounds().getWidth();
     s.height = getHeight();
     s.selected = isSelected_;
+    s.zones = TrackContentPanel::zoneMode();
 
     const auto* clip = getClipInfo();
     s.isAudio = clip != nullptr && clip->isAudio();
@@ -3415,6 +3433,7 @@ void ClipComponent::updateCursor(const juce::ModifierKeys& mods) {
         hit.onFadeIn = hoverFadeIn_;
         hit.onFadeOut = hoverFadeOut_;
         hit.onVolume = hoverVolumeHandle_;
+        hit.zones = TrackContentPanel::zoneMode();
     }
     hit.lowerHalf = hoverLowerZone_;
 

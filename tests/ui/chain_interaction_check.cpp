@@ -66,6 +66,7 @@
 #include "ui/components/chain/slot/ExternalInsertLayout.hpp"
 #include "ui/components/chord/ChordBlockComponent.hpp"
 #include "ui/components/common/BarsBeatsTicksLabel.hpp"
+#include "ui/components/common/EditToolPalette.hpp"
 #include "ui/components/common/MidiActivityLed.hpp"
 #include "ui/components/common/SegmentedChoice.hpp"
 #include "ui/components/mixer/LevelMeter.hpp"
@@ -85,6 +86,7 @@
 #include "ui/panels/content/MediaExplorerContent.hpp"
 #include "ui/panels/content/PianoRollContent.hpp"
 #include "ui/panels/content/PluginBrowserContent.hpp"
+#include "ui/panels/content/PostFxPanelContent.hpp"
 #include "ui/panels/content/TrackChainContent.hpp"
 #include "ui/panels/content/VersionsContent.hpp"
 #include "ui/panels/content/WaveformEditorContent.hpp"
@@ -1902,6 +1904,77 @@ int runCheck() {
         selection.clearSelection();
         tracks.clearAllTracks();
         tracks.shutdown();
+        {
+            // The insert strip opens its gap in a Drum Grid pad's chain and in post-FX, after the
+            // last device too (#3912).
+            const auto checkGaps = [](juce::Component& panel, const char* name) {
+                auto* strip = findUI<ChainInsertStrip>(panel);
+                check(strip != nullptr && strip->onGapChanged && strip->onInsert,
+                      "a chain has no insert strip");
+                std::vector<DeviceSlotComponent*> slots;
+                for (auto* child : strip->getParentComponent()->getChildren())
+                    if (auto* slot = dynamic_cast<DeviceSlotComponent*>(child))
+                        slots.push_back(slot);
+                check(slots.size() == 2, "the chain does not show its two devices");
+                if (slots[0]->getX() > slots[1]->getX())
+                    std::swap(slots[0], slots[1]);
+                const auto restingX = [](juce::Component* slot) {
+                    return ChainInsertStrip::restingBounds(*slot).getX();
+                };
+                const int first = restingX(slots[0]);
+                const int second = restingX(slots[1]);
+
+                strip->onGapChanged(1);
+                check(restingX(slots[0]) == first &&
+                          restingX(slots[1]) == second + chain_insert::kOpenWidth,
+                      "the gap between two devices did not open");
+                strip->onGapChanged(2);
+                check(restingX(slots[0]) == first && restingX(slots[1]) == second,
+                      "the gap after the last device moved a device");
+                const int lastRight = ChainInsertStrip::restingBounds(*slots[1]).getRight();
+                for (auto* child : strip->getParentComponent()->getChildren())
+                    if (auto* add = dynamic_cast<juce::Button*>(child))
+                        check(ChainInsertStrip::restingBounds(*add).getX() >=
+                                  lastRight + chain_insert::kLastLead + chain_insert::kOpenWidth,
+                              "the + slot is under the strip after the last device");
+                strip->onGapChanged(std::nullopt);
+                check(restingX(slots[1]) == second, "the gap did not close");
+                snapshot(panel, name);
+            };
+
+            const auto drums = tracks.createTrack("Drums");
+            DeviceInfo grid;
+            grid.name = "Drum Grid";
+            grid.pluginId = "drumgrid";
+            grid.format = PluginFormat::Internal;
+            grid.isInstrument = true;
+            grid.loadState = DeviceLoadState::Loaded;
+            const auto gridPath =
+                ChainNodePath::topLevelDevice(drums, tracks.addDeviceToTrack(drums, grid));
+            const auto pad = tracks.ensurePad(gridPath, 0);
+            check(pad != INVALID_CHAIN_ID, "the Drum Grid made no pad");
+            tracks.addDeviceToPad(gridPath, pad, model);
+            tracks.addDeviceToPad(gridPath, pad, model);
+            ChainPanel padPanel;
+            padPanel.setSize(1400, 400);
+            padPanel.showChain(TrackManager::padChainPath(gridPath, pad));
+            checkGaps(padPanel, "strip-pad");
+
+            const auto section = ChainNodePath::postFxSection(drums);
+            auto& undo = UndoManager::getInstance();
+            undo.executeCommand(std::make_unique<AddDeviceByPathCommand>(section, model));
+            undo.executeCommand(std::make_unique<AddDeviceByPathCommand>(section, model));
+            PostFxPanelContent postFx;
+            // Narrow enough that the + slot follows the last device.
+            postFx.setSize(300, 400);
+            postFx.setTrack(drums);
+            checkGaps(postFx, "strip-post-fx");
+
+            EditToolButtons tools(EditToolState::arrangement(), kArrangementTools);
+            tools.setSize(EditToolButtons::widthFor(static_cast<int>(kArrangementTools.size())),
+                          EditToolButtons::kHeight);
+            snapshot(tools, "arrangement-tools");
+        }
         std::cout << "PASS: device and rack single clicks preserve layout; double clicks "
                      "toggle it\n";
     } catch (const std::exception& e) {

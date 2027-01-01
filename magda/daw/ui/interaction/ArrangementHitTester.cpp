@@ -94,8 +94,9 @@ PanelHit panelHit(int x, int y, const PanelSnapshot& s) {
     hit.laneIndex = laneIndexAtY(y, s);
     // Upper half of a lane = clip/marquee zone, lower half (and everything
     // below the last hit band, e.g. automation lanes) = time-selection zone.
-    hit.inUpperZone =
-        hit.laneIndex >= 0 && y < s.lanes[static_cast<size_t>(hit.laneIndex)].area.getCentreY();
+    hit.inUpperZone = hit.laneIndex >= 0 && s.zones != ZoneMode::Range &&
+                      (s.zones == ZoneMode::Move ||
+                       y < s.lanes[static_cast<size_t>(hit.laneIndex)].area.getCentreY());
     hit.selectable = inSelectableArea(x, y, s);
     hit.onSelectionEdge = onSelectionEdge(x, y, s, hit.selectionEdgeIsLeft);
     hit.insideSelection = onExistingSelection(x, y, s);
@@ -103,10 +104,12 @@ PanelHit panelHit(int x, int y, const PanelSnapshot& s) {
     // Selection edges win across the lane. A selection body wins over empty
     // space and the lower time-selection zone, while an upper-zone clip keeps
     // ownership so it can be dragged normally.
-    if (hit.onSelectionEdge)
+    // The Range tool only ever starts a new selection.
+    const bool grabsSelection = s.zones != ZoneMode::Range;
+    if (grabsSelection && hit.onSelectionEdge)
         hit.zone =
             hit.selectionEdgeIsLeft ? PanelZone::SelectionEdgeLeft : PanelZone::SelectionEdgeRight;
-    else if (hit.insideSelection && (!s.clipAtPoint || !hit.inUpperZone))
+    else if (grabsSelection && hit.insideSelection && (!s.clipAtPoint || !hit.inUpperZone))
         hit.zone = PanelZone::SelectionBody;
     else if (s.clipAtPoint)
         hit.zone = PanelZone::OverClip;
@@ -224,13 +227,20 @@ juce::Rectangle<float> clipVolumeHandleBounds(const ClipSnapshot& s) {
 
 ClipHit clipHit(int x, int y, const ClipSnapshot& s) {
     ClipHit hit;
+    hit.zones = s.zones;
+    if (s.zones == ZoneMode::Range) {
+        hit.lowerHalf = true;
+        hit.zone = ClipZone::LowerHalf;
+        return hit;
+    }
+
     hit.onLeftEdge = x < s.left + ClipMetrics::RESIZE_HANDLE_WIDTH;
     hit.onRightEdge = x > s.left + s.width - ClipMetrics::RESIZE_HANDLE_WIDTH;
 
     const bool onEdge = hit.onLeftEdge || hit.onRightEdge;
 
     // Lower half (away from the resize edges) is the time-selection band.
-    hit.lowerHalf = y >= s.height / 2 && !onEdge;
+    hit.lowerHalf = s.zones == ZoneMode::Split && y >= s.height / 2 && !onEdge;
 
     // Fade + volume handles exist only on selected audio clips; the volume
     // handle additionally yields to edges and fade handles.
@@ -285,7 +295,7 @@ CursorKind clipCursor(const ClipHit& hit, bool selected, const ModifierSnapshot&
     // A press on an edge selects and resizes in one drag, so selection doesn't gate it.
     if (hit.onLeftEdge || hit.onRightEdge)
         return mods.shift ? CursorKind::UpDownLeftRightResize : CursorKind::LeftRightResize;
-    if (selected)
+    if (selected || hit.zones == ZoneMode::Move)
         return CursorKind::DraggingHand;  // grab-to-move zone (policy: #1718)
     return CursorKind::Normal;
 }

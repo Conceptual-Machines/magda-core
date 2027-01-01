@@ -393,3 +393,48 @@ TEST_CASE("Clip: Cmd shows the overlap cursor before the press (#3664)", "[hit-t
     // The lower band stays a time selection.
     REQUIRE(clipCursor(clipHit(100, 45, s), true, CMD) == CursorKind::IBeam);
 }
+
+// ============================================================================
+// Move and Range tools (#3869)
+// ============================================================================
+
+TEST_CASE("Move tool: a whole lane and a whole clip act as the upper half", "[hit-tester][3869]") {
+    auto panel = makePanelWithSelection(100.0, 300.0);
+    panel.zones = ZoneMode::Move;
+    CHECK(panelZone(400, 80, panel) == PanelZone::EmptyLaneUpper);
+    CHECK(panelHit(400, 80, panel).inUpperZone);
+    // Over a clip in the selection, the clip keeps the press.
+    panel.clipAtPoint = true;
+    CHECK(panelZone(200, 80, panel) == PanelZone::OverClip);
+
+    auto clip = makeAudioClip();
+    clip.zones = ZoneMode::Move;
+    clip.selected = false;
+    const auto body = clipHit(60, 55, clip);
+    CHECK(body.zone == ClipZone::Body);
+    CHECK(clipCursor(body, false, NO_MODS) == CursorKind::DraggingHand);
+    CHECK(clipHit(1, 55, clip).zone == ClipZone::EdgeLeft);
+    CHECK(clipCursor(clipHit(1, 55, clip), false, NO_MODS) == CursorKind::LeftRightResize);
+}
+
+TEST_CASE("Range tool: every point of a lane and a clip selects time", "[hit-tester][3869]") {
+    auto panel = makePanelWithSelection(100.0, 300.0);
+    panel.zones = ZoneMode::Range;
+    for (const int x : {100, 200, 300, 400})
+        for (const int y : {20, 80}) {
+            CHECK(panelZone(x, y, panel) == PanelZone::EmptyLaneLower);
+            CHECK_FALSE(panelHit(x, y, panel).inUpperZone);
+        }
+    CHECK(panelZone(400, 250, panel) == PanelZone::None);
+    // Still reported, for the selection's menu.
+    CHECK(panelHit(200, 20, panel).insideSelection);
+
+    auto clip = makeAudioClip();
+    clip.zones = ZoneMode::Range;
+    // Body, both edges, the fade-in handle and the volume handle.
+    for (const auto point : {juce::Point<int>(60, 5), {1, 30}, {199, 30}, {51, 20}, {100, 30}}) {
+        const auto hit = clipHit(point.x, point.y, clip);
+        CHECK(hit.zone == ClipZone::LowerHalf);
+        CHECK(clipCursor(hit, true, NO_MODS) == CursorKind::IBeam);
+    }
+}

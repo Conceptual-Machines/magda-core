@@ -229,8 +229,29 @@ PostFxPanelContent::PostFxPanelContent() {
                          ActiveTheme::getColour(ActiveTheme::ACCENT_PRIMARY).withAlpha(0.24f));
     addButton_.setColour(juce::TextButton::textColourOffId, ActiveTheme::getTextColour());
     addButton_.setLookAndFeel(&SmallButtonLookAndFeel::getInstance());
-    addButton_.onClick = [this]() { showAddDeviceMenu(); };
+    addButton_.onClick = [this]() { showAddDeviceMenu(std::nullopt, addButton_); };
     container_->addAndMakeVisible(addButton_);
+
+    insertStrip_ = std::make_unique<ChainInsertStrip>(*this, *container_, [this]() {
+        std::vector<juce::Rectangle<int>> bounds;
+        for (const auto& slot : slots_)
+            bounds.push_back(ChainInsertStrip::restingBounds(*slot));
+        return bounds;
+    });
+    insertStrip_->isSuppressed = [this]() {
+        return dragInsertIndex_ >= 0 || dropInsertIndex_ >= 0;
+    };
+    insertStrip_->onInsert = [this](int index) { showAddDeviceMenu(index, *insertStrip_); };
+    insertStrip_->onGapChanged = [this](std::optional<int> index) {
+        if (openInsertGap_ == index)
+            return;
+        openInsertGap_ = index;
+        slideLayout_ = true;
+        layoutSlots();
+        slideLayout_ = false;
+        container_->repaint();
+    };
+    container_->addChildComponent(*insertStrip_);
 
     faderSideTag_ = std::make_unique<FaderSideTag>(*this);
     container_->addAndMakeVisible(*faderSideTag_);
@@ -271,6 +292,7 @@ void PostFxPanelContent::trackDevicesChanged(magda::TrackId trackId) {
 }
 
 void PostFxPanelContent::rebuildSlots() {
+    insertStrip_->release();
     slots_.clear();
 
     if (trackId_ == magda::INVALID_TRACK_ID) {
@@ -385,6 +407,8 @@ int PostFxPanelContent::contentWidth() const {
     int x = LEFT_PADDING + (dragActive ? DRAG_PADDING : 0);
     for (const auto& slot : slots_)
         x += slot->getPreferredWidth() + SLOT_SPACING;
+    if (openInsertGap_)
+        x += chain_insert::kOpenWidth;
     const int needed = x + APPEND_ZONE_WIDTH + LEFT_PADDING;
     return juce::jmax(needed, viewport_ ? viewport_->getWidth() : needed);
 }
@@ -409,11 +433,15 @@ void PostFxPanelContent::layoutSlots() {
     container_->setSize(totalW, contentH);
 
     int x = leftPad;
-    for (auto& slot : slots_) {
-        const int w = slot->getPreferredWidth();
-        slot->setBounds(x, 0, w, contentH);
+    for (std::size_t i = 0; i < slots_.size(); ++i) {
+        if (openInsertGap_ == static_cast<int>(i))
+            x += chain_insert::kOpenWidth;
+        const int w = slots_[i]->getPreferredWidth();
+        ChainInsertStrip::place(*slots_[i], {x, 0, w, contentH}, slideLayout_);
         x += w + SLOT_SPACING;
     }
+    if (insertStrip_ != nullptr && !slideLayout_)
+        insertStrip_->devicesMoved();
 
     constexpr int buttonSize = 20;
     const int appendX = appendZoneX();
@@ -446,16 +474,25 @@ void PostFxPanelContent::paint(juce::Graphics& g) {
     g.fillAll(ActiveTheme::getColour(ActiveTheme::BACKGROUND));
 }
 
-void PostFxPanelContent::showAddDeviceMenu() {
-    if (trackId_ == magda::INVALID_TRACK_ID)
+void PostFxPanelContent::showAddDeviceMenu(std::optional<int> insertIndex,
+                                           juce::Component& anchor) {
+    if (trackId_ == magda::INVALID_TRACK_ID) {
+        insertStrip_->release();
         return;
+    }
 
-    showDeviceAddPopup(magda::ChainNodePath::postFxSection(trackId_), addButton_,
-                       [trackId = trackId_](const magda::DeviceInfo& device) {
-                           magda::UndoManager::getInstance().executeCommand(
-                               std::make_unique<magda::AddDeviceByPathCommand>(
-                                   magda::ChainNodePath::postFxSection(trackId), device));
-                       });
+    showDeviceAddPopup(
+        magda::ChainNodePath::postFxSection(trackId_), anchor,
+        [trackId = trackId_, insertIndex](const magda::DeviceInfo& device) {
+            magda::UndoManager::getInstance().executeCommand(
+                std::make_unique<magda::AddDeviceByPathCommand>(
+                    magda::ChainNodePath::postFxSection(trackId), device,
+                    insertIndex.value_or(-1)));
+        },
+        [safe = juce::Component::SafePointer<PostFxPanelContent>(this)]() {
+            if (safe != nullptr)
+                safe->insertStrip_->release();
+        });
 }
 
 }  // namespace magda::daw::ui

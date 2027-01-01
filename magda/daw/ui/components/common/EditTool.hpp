@@ -35,6 +35,10 @@ class EditToolState : public juce::ChangeBroadcaster {
     EditTool getTool() const {
         return tool_;
     }
+    /** @brief The tool under a held Alt, which shows the Pencil meanwhile. */
+    EditTool getPickedTool() const {
+        return altSwapped_ ? toolBeforeAlt_ : tool_;
+    }
     void setTool(EditTool tool);
 
     /** Returns true when @p key is one of the surface's tool keys. */

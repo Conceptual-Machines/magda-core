@@ -93,6 +93,8 @@ std::optional<juce::MouseCursor> cursorForEditTool(EditTool tool) {
         case EditTool::Line:
         case EditTool::Marker:
         case EditTool::Label:
+        case EditTool::Move:
+        case EditTool::Range:
             break;
     }
     return std::nullopt;

@@ -66,12 +66,25 @@ TEST_CASE("The first device's left edge and the margin beside it offer index 0",
     CHECK(slot->openZone.contains(-chain_insert::kFirstLeadIn, 100));
 }
 
-TEST_CASE("No slot over a device header, a device body, or past the last device",
+TEST_CASE("The last device's right edge and the space past it offer the index after it",
+          "[ui][chain][3912]") {
+    const auto slot = findChainInsertSlot(kNodes, {514, 100}, kHeader);
+    REQUIRE(slot);
+    CHECK(slot->index == 3);
+    CHECK(slot->strip.getX() == 514 + chain_insert::kLastLead);
+    CHECK(slot->openZone.contains(slot->strip.getCentre().withY(100)));
+    CHECK(findChainInsertSlot(kNodes, {514 - chain_insert::kEdgeReach, 100}, kHeader) == slot);
+    CHECK(findChainInsertSlot(kNodes, {514 + chain_insert::kLastReach - 1, 100}, kHeader) == slot);
+    CHECK_FALSE(findChainInsertSlot(kNodes, {514 - chain_insert::kEdgeReach - 1, 100}, kHeader));
+    CHECK_FALSE(findChainInsertSlot(kNodes, {514 + chain_insert::kLastReach, 100}, kHeader));
+}
+
+TEST_CASE("No slot over a device header, a device body, or well past the last device",
           "[ui][chain][3635]") {
     CHECK_FALSE(findChainInsertSlot(kNodes, {156, kHeader - 1}, kHeader));
     CHECK(findChainInsertSlot(kNodes, {156, kHeader}, kHeader));
     CHECK_FALSE(findChainInsertSlot(kNodes, {250, 100}, kHeader));
-    CHECK_FALSE(findChainInsertSlot(kNodes, {520, 100}, kHeader));
+    CHECK_FALSE(findChainInsertSlot(kNodes, {540, 100}, kHeader));
     CHECK_FALSE(findChainInsertSlot({}, {0, 100}, kHeader));
 }
 
@@ -85,7 +98,11 @@ TEST_CASE("An open slot is found again from the devices laid out with its gap op
     for (std::size_t i = 1; i < open.size(); ++i)
         open[i].translate(chain_insert::kOpenWidth, 0);
     CHECK(openChainInsertSlot(open, 1, kHeader) == closed);
-    CHECK_FALSE(openChainInsertSlot(open, 3, kHeader));
+    // Nothing slides for the slot after the last device.
+    CHECK(openChainInsertSlot(kNodes, 3, kHeader) ==
+          findChainInsertSlot(kNodes, {514, 100}, kHeader));
+    CHECK_FALSE(openChainInsertSlot(open, 4, kHeader));
+    CHECK_FALSE(openChainInsertSlot({}, 0, kHeader));
 }
 
 TEST_CASE("The margin beside the view counts only while the chain is not scrolled",

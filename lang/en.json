@@ -954,6 +954,8 @@
     "shortcuts.tool.flat": "Flat",
     "shortcuts.tool.marker": "Marker",
     "shortcuts.tool.label": "Label",
+    "shortcuts.tool.move": "Move",
+    "shortcuts.tool.range": "Range",
     "gestures.action": "Action",
     "gestures.input": "Input",
     "gestures.sensitivity": "Sensitivity",

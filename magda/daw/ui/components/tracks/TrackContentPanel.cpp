@@ -1228,8 +1228,14 @@ bool TrackContentPanel::tryBeginTimeSelectionGrab(const juce::MouseEvent& event)
     if (!timelineController || !timelineController->getState().selection.isActive())
         return false;
 
+    // The Range tool starts a new selection, except for a copy drag.
+    const bool range = zoneMode() == interaction::ZoneMode::Range;
+    if (range &&
+        !GestureRouter::getInstance().isDuplicateOnDrag(GestureContext::Arrangement, event.mods))
+        return false;
+
     bool isLeftEdge = false;
-    if (isOnSelectionEdge(event.x, event.y, isLeftEdge)) {
+    if (!range && isOnSelectionEdge(event.x, event.y, isLeftEdge)) {
         // The edge resizes the selection only; moving it is what cuts clips.
         const auto& selection = timelineController->getState().selection;
         isMovingSelection = false;
@@ -1275,6 +1281,7 @@ void TrackContentPanel::mouseDown(const juce::MouseEvent& event) {
     // Store initial mouse position for click vs drag detection
     mouseDownX = event.x;
     mouseDownY = event.y;
+    pressInUpperZone_ = isInUpperTrackZone(event.y);
 
     // Capture Shift state and starting track index for per-track selection
     isShiftHeld = event.mods.isShiftDown();
@@ -1345,7 +1352,7 @@ void TrackContentPanel::mouseDown(const juce::MouseEvent& event) {
     // Zone-based behavior:
     // Upper half of track = clip operations
     // Lower half of track = time selection operations
-    bool inUpperZone = isInUpperTrackZone(event.y);
+    const bool inUpperZone = pressInUpperZone_;
     auto* clipAtMouse = getClipComponentAt(event.x, event.y);
     bool onClip = clipAtMouse != nullptr;
 
@@ -1443,8 +1450,10 @@ void TrackContentPanel::mouseDown(const juce::MouseEvent& event) {
         // (edge resize or interior move) is handled earlier by
         // tryBeginTimeSelectionGrab; here we only start a NEW selection.
         {
-            // Clicked outside time selection in lower zone - clear it and start new one
-            if (timelineController && timelineController->getState().selection.isActive()) {
+            // Clicked outside time selection in lower zone - clear it and start new one. A Range
+            // press inside keeps it until a drag replaces it, for the double-click that fills it.
+            if (timelineController && timelineController->getState().selection.isActive() &&
+                !isOnExistingSelection(event.x, event.y)) {
                 // Clear existing time selection
                 if (onTimeSelectionBeatsChanged) {
                     onTimeSelectionBeatsChanged(-1.0, -1.0, {});
@@ -1542,7 +1551,7 @@ void TrackContentPanel::mouseDrag(const juce::MouseEvent& event) {
         // Determine mode based on where the drag STARTED (upper vs lower track zone)
         if (currentDragType_ == DragType::None && dragDistance > DRAG_START_THRESHOLD) {
             // Upper half of track = marquee selection, lower half = time selection
-            if (isInUpperTrackZone(mouseDownY)) {
+            if (pressInUpperZone_) {
                 // Start marquee selection
                 isCreatingSelection = false;
                 startMarqueeSelection(juce::Point<int>(mouseDownX, mouseDownY));
@@ -1553,6 +1562,9 @@ void TrackContentPanel::mouseDrag(const juce::MouseEvent& event) {
                 currentDragType_ = DragType::TimeSelection;
             }
         }
+        // Still a click, which leaves the selection as it was.
+        if (currentDragType_ == DragType::None)
+            return;
 
         // Update time selection end
         selectionEndBeats = juce::jlimit(0.0, timelineLengthBeats(), pixelToBeats(event.x));
@@ -1717,7 +1729,7 @@ void TrackContentPanel::mouseUp(const juce::MouseEvent& event) {
     int deltaX = std::abs(event.x - mouseDownX);
     int deltaY = std::abs(event.y - mouseDownY);
     bool wasClick = (deltaX <= DRAG_THRESHOLD && deltaY <= DRAG_THRESHOLD);
-    bool wasInUpperZone = isInUpperTrackZone(mouseDownY);
+    const bool wasInUpperZone = pressInUpperZone_;
     bool clickedOnClip = getClipComponentAt(mouseDownX, mouseDownY) != nullptr;
 
     if (wasClick && wasInUpperZone && !clickedOnClip &&
@@ -2273,12 +2285,13 @@ juce::String TrackContentPanel::getTooltip() {
             break;
     }
 
-    if (bool isLeftEdge = false; isOnSelectionEdge(at.x, at.y, isLeftEdge))
+    const bool range = zoneMode() == interaction::ZoneMode::Range;
+    if (bool isLeftEdge = false; !range && isOnSelectionEdge(at.x, at.y, isLeftEdge))
         return isLeftEdge ? "Drag to change where the time selection starts. Clips in the "
                             "selection are trimmed."
                           : "Drag to change where the time selection ends. Clips in the "
                             "selection are trimmed.";
-    if (isOnExistingSelection(at.x, at.y))
+    if (!range && isOnExistingSelection(at.x, at.y))
         return "Drag to move the time selection and the clips in it. Double-click an empty part to "
                "make a clip. Right-click for the menu.";
     if (isInUpperTrackZone(at.y))
@@ -2318,8 +2331,20 @@ bool TrackContentPanel::isInUpperTrackZone(int y) const {
     return interaction::panelHit(0, y, makePanelHitSnapshot(0, y)).inUpperZone;
 }
 
+interaction::ZoneMode TrackContentPanel::zoneMode() {
+    switch (EditToolState::arrangement().getPickedTool()) {
+        case EditTool::Move:
+            return interaction::ZoneMode::Move;
+        case EditTool::Range:
+            return interaction::ZoneMode::Range;
+        default:
+            return interaction::ZoneMode::Split;
+    }
+}
+
 interaction::PanelSnapshot TrackContentPanel::makePanelHitSnapshot(int x, int y) const {
     interaction::PanelSnapshot s;
+    s.zones = zoneMode();
 
     if (timelineController) {
         const auto& selection = timelineController->getState().selection;
@@ -2463,6 +2488,8 @@ void TrackContentPanel::changeListenerCallback(juce::ChangeBroadcaster* source) 
         return;
     }
     refreshCursorFromMouse();
+    for (const auto& clipComp : clipComponents_)
+        clipComp->refreshHoverFromMouse();
 }
 
 void TrackContentPanel::modifierKeysChanged(const juce::ModifierKeys& modifiers) {

@@ -14,8 +14,8 @@
 namespace magda {
 
 /// Line and Flat are the gain envelope's (#3064), Marker places the audio editor's warp markers
-/// and Label its label regions (#2316).
-enum class EditTool { Pointer, Pencil, Slice, Glue, Erase, Line, Flat, Marker, Label };
+/// and Label its label regions (#2316). Move and Range are the arrangement's (#3869).
+enum class EditTool { Pointer, Pencil, Slice, Glue, Erase, Line, Flat, Marker, Label, Move, Range };
 
 /** @brief An editor with its own active tool and its own tool keys. */
 enum class EditSurface { Arrangement, MidiEditor, AudioEditor, GainEnvelope };

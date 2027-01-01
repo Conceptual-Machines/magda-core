@@ -391,7 +391,10 @@ ChainPanel::ChainPanel()
     insertStrip_->isSuppressed = [this]() {
         return dragOriginalIndex_ >= 0 || dropInsertIndex_ >= 0;
     };
-    insertStrip_->onInsert = [this](int index) { showAddDeviceMenu(index, *insertStrip_); };
+    insertStrip_->onInsert = [this](int index) {
+        const bool atEnd = index >= static_cast<int>(elementSlots_.size());
+        showAddDeviceMenu(atEnd ? std::nullopt : std::optional<int>(index), *insertStrip_);
+    };
     insertStrip_->onGapChanged = [this](std::optional<int> index) {
         if (openInsertGap_ == index)
             return;
@@ -455,6 +458,8 @@ void ChainPanel::resizedContent(juce::Rectangle<int> /*contentArea*/) {
         ChainInsertStrip::place(*slot, {x, 0, slotWidth, containerHeight}, slideLayout_);
         x += slotWidth + scaledArrowWidth;
     }
+    if (openInsertGap_ == static_cast<int>(elementSlots_.size()))
+        x += gapWidth;
 
     ChainInsertStrip::place(
         addDeviceButton_, {x, 0, getScaledWidth(APPEND_ZONE_WIDTH), containerHeight}, slideLayout_);
