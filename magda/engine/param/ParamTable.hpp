@@ -170,11 +170,16 @@ struct ParamModifier {
     std::shared_ptr<const magda::ModulatorProgram> program;
     juce::String extensionType;
     int outputs = 0;
+    /// Takes its notes where the track's switch keys are taken out (#3922), not at the instrument.
+    bool hearsSwitchKeys = false;
 };
 
 /// Whether @p modifier takes its notes from the modulation tap keyed @p tap: a delayed chain's
-/// tap for the modifiers inside it, the track's own for every other.
+/// tap for the modifiers inside it, the track's own for every other. One with switch keys has the
+/// tap at the start of the track instead.
 inline bool hearsNotesAt(const ParamModifier& modifier, const OpKey& tap) {
+    if (modifier.hearsSwitchKeys || tap.role == OpRole::SwitchKeyTap)
+        return modifier.hearsSwitchKeys && tap.role == OpRole::SwitchKeyTap;
     return modifier.noteDelayRack == tap.rackId && modifier.noteDelayChain == tap.chainId;
 }
 

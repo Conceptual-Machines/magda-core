@@ -285,6 +285,8 @@ enum class OpRole : std::uint8_t {
     RackChainNoteDelay,  ///< one rack chain's note delay (#3578)
     RackChainCut,        ///< one chain with a variation, cut by a repeated note (#3915)
     ChainMidiOut,        ///< the MIDI leaving a device or rack; a tap's key, never an op's (#3798)
+    SwitchKeyTap,        ///< a track's MIDI with its switch keys, for who takes them (#3922)
+    SwitchKeyGate,       ///< the track's MIDI without its switch keys
 };
 
 // The four things that identify a fade, packed into OpKey::index, low bits
@@ -556,6 +558,9 @@ struct PlanOp {
 
     /// The channel a MidiNoteGate rewrites what it passes to, 1-16, or 0 to leave it (#2209).
     std::uint8_t noteGateChannel = 0;
+
+    /// The notes inside that range a MidiNoteGate still keeps out: a track's switch keys (#3922).
+    std::bitset<128> noteGateOut;
 
     /// A MidiZoneSplit's zones, one per output port and in port order, at most
     /// kMaxZoneRoutes. Topology for the same reason a note gate's range is.

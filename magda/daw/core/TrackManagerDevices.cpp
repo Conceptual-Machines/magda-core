@@ -1944,8 +1944,12 @@ void TrackManager::setDeviceParameterValue(const ChainNodePath& devicePath, int 
     if (auto* device = getDeviceInChainByPath(devicePath)) {
         if (auto* stored = device->findParameterByIndex(paramIndex)) {
             stored->currentValue = value.value;
+            const bool held = holdTargetFollowsValue(devicePath, *stored, value);
             // Use granular notification - only sync this one parameter, not all 543
             notifyDeviceParameterChanged(devicePath, paramIndex, value.value);
+            // Last: the panels it refreshes read the value back.
+            if (held)
+                notifyDeviceModifiersChanged(devicePath.trackId);
         }
     }
 }

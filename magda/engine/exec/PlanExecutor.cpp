@@ -2788,7 +2788,7 @@ void PlanExecutor::renderOpUntimed(OpId id, const OpValue& published, const Bloc
                 }
 
                 const int note = message.getNoteNumber();
-                if (note < low || note > high)
+                if (note < low || note > high || op.noteGateOut[static_cast<std::size_t>(note)])
                     continue;
 
                 // Clamped rather than dropped. A transposed note past the end of
@@ -2801,7 +2801,8 @@ void PlanExecutor::renderOpUntimed(OpId id, const OpValue& published, const Bloc
             }
 
             for (const auto& entry : fractionsIn(op.inputs[0]).entries())
-                if (entry.note >= low && entry.note <= high)
+                if (entry.note >= low && entry.note <= high &&
+                    !op.noteGateOut[static_cast<std::size_t>(entry.note)])
                     fractions.add(entry.sample, channel != 0 ? channel : entry.channel,
                                   std::clamp(entry.note + transpose, 0, 127), entry.fraction);
 

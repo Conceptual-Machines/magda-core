@@ -5,6 +5,8 @@
 
 #include <mutex>
 
+#include "ArticulationModulator.hpp"
+
 namespace magda {
 
 namespace {
@@ -12,6 +14,11 @@ namespace {
 struct Registry {
     std::mutex mutex;
     std::vector<std::unique_ptr<ModulatorTypeSpec>> types;
+
+    /// Core's own types come first, whatever order the static initialisers run in.
+    Registry() {
+        types.push_back(std::make_unique<ModulatorTypeSpec>(articulation_modulator::typeSpec()));
+    }
 };
 
 Registry& registry() {

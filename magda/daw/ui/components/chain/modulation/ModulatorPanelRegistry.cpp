@@ -5,13 +5,17 @@
 
 #include <map>
 
+#include "ArticulationsPanel.hpp"
+
 namespace magda::daw::ui {
 
 namespace {
 
 // Registered before main and read on the message thread, so it needs no lock.
 std::map<juce::String, ModulatorPanelFactory>& factories() {
-    static std::map<juce::String, ModulatorPanelFactory> instance;
+    static std::map<juce::String, ModulatorPanelFactory> instance{
+        {magda::articulation_modulator::kTypeId,
+         [](const magda::ModInfo&) { return std::make_unique<ArticulationsPanel>(); }}};
     return instance;
 }
 

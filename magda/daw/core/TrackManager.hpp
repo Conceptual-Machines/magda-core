@@ -1265,6 +1265,11 @@ class TrackManager : public daw::audio::DeviceIdAllocator, public daw::audio::De
     void setModVelocityCurve(const ChainNodePath& path, int modIndex, float curve);
     /// An Extension modulator's state, as its type reads it (#3638). Ignored on other kinds.
     void setModExtensionState(const ChainNodePath& path, int modIndex, const juce::var& state);
+    /// Run @p change on an Articulations modulator, and show its picked targets (#3922).
+    void editModArticulations(const ChainNodePath& path, int modIndex,
+                              const std::function<void(ModInfo&)>& change);
+    /// Pick a state of an Articulations modulator, as its key would.
+    void pickModArticulation(const ChainNodePath& path, int modIndex, int state);
     void setModTriggerMode(const ChainNodePath& path, int modIndex, LFOTriggerMode mode);
 
     /// What starts a device's own level curve (ModInfo::sampleAccurate).
@@ -1650,6 +1655,12 @@ class TrackManager : public daw::audio::DeviceIdAllocator, public daw::audio::De
                                  float value);
     void notifyModParameterChanged(TrackId trackId, const ChainNodePath& devicePath, ModId modId,
                                    int paramIndex, float value);
+
+    /// Show the picked state's targets of an Articulations modulator as its parameters' values.
+    void showHeldTargets(const ModInfo& mod);
+    /// @p parameter is set to @p value: so is the picked state's target of a link holding it.
+    bool holdTargetFollowsValue(const ChainNodePath& devicePath, const ParameterInfo& parameter,
+                                ParameterModelValue value);
 
     void syncMultiOutChildOutputsForSource(TrackId sourceTrackId);
 

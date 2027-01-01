@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <functional>
 #include <vector>
 
 #include "AutomationStateCapture.hpp"
@@ -454,6 +455,30 @@ class SetModCurveCommand : public UndoableCommand {
     std::vector<CurvePointData> beforePoints_;
     CurvePreset afterPreset_ = CurvePreset::Custom;
     std::vector<CurvePointData> afterPoints_;
+    juce::String description_;
+};
+
+/** @brief An edit of an Articulations modulator's keys, names or states (#3922). */
+class EditModArticulationsCommand : public UndoableCommand {
+  public:
+    using Change = std::function<void(ModInfo&)>;
+
+    /// @p change and @p undo each take the modulator as it is then, so a target set in between
+    /// by turning a knob stays.
+    EditModArticulationsCommand(ChainNodePath ownerPath, int modIndex, Change change, Change undo,
+                                juce::String description);
+
+    void execute() override;
+    void undo() override;
+    juce::String getDescription() const override {
+        return description_;
+    }
+
+  private:
+    ChainNodePath ownerPath_;
+    int modIndex_ = -1;
+    Change change_;
+    Change undo_;
     juce::String description_;
 };
 

@@ -831,6 +831,8 @@ bool ModRuntime::hasReading(const ParamModifier& modifier, int reading) {
         case kLfoPhase:
         case kLfoTriggers:
             return lfo;
+        case kModulatorReading:
+            return modifier.program != nullptr;
         default:
             return false;
     }
@@ -878,6 +880,8 @@ float ModRuntime::reading(int index, const ParamTable& table, int reading) const
         case kLfoTriggers:
             // A float counts exactly to 2^24.
             return static_cast<float>(at->triggers & 0xFFFFFFU);
+        case kModulatorReading:
+            return at->voice != nullptr ? at->voice->reading() : 0.0f;
         default:
             return 0.0f;
     }

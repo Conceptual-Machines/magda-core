@@ -380,6 +380,8 @@ class ModMatrixContent : public juce::Component, public juce::TooltipClient {
         float amount = 0.0f;
         bool bipolar = false;
         bool enabled = true;
+        /// An Articulations link, whose amount is what the picked state sets (#3922).
+        bool held = false;
     };
 
     void setLinks(const std::vector<LinkRow>& links);

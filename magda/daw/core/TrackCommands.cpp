@@ -1694,6 +1694,23 @@ std::optional<EditForm> SetModCurveCommand::editForm() const {
                       curve(beforePreset_, beforePoints_));
 }
 
+EditModArticulationsCommand::EditModArticulationsCommand(ChainNodePath ownerPath, int modIndex,
+                                                         Change change, Change undo,
+                                                         juce::String description)
+    : ownerPath_(std::move(ownerPath)),
+      modIndex_(modIndex),
+      change_(std::move(change)),
+      undo_(std::move(undo)),
+      description_(std::move(description)) {}
+
+void EditModArticulationsCommand::execute() {
+    TrackManager::getInstance().editModArticulations(ownerPath_, modIndex_, change_);
+}
+
+void EditModArticulationsCommand::undo() {
+    TrackManager::getInstance().editModArticulations(ownerPath_, modIndex_, undo_);
+}
+
 void SetModNameCommand::applyName(const juce::String& name) {
     if (!valid_)
         return;

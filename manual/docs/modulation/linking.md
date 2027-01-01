@@ -30,6 +30,7 @@ Each link has the following properties:
 
 - **Amount** — How much the source affects the target. A modulator's link can be negative, from −100% to +100%
 - **Bipolar** — When enabled, modulation swings both above and below the parameter's current value. When disabled, modulation only adds to the current value
+- **Value per key** — A link from an [Articulations](modulators.md#articulations) modulator has no amount. Its slider sets the value the parameter takes on the picked key, in the parameter's own units
 - **On** / **Off** — A modulator's link can be switched off without removing it
 
 Edit a source's links on the **Links** tab of its [modulator editor](modulators.md#the-modulator-editor), or in the macro editor. To see everything driving one parameter, hover over it and hold ++alt++: a popover lists each link with its source, an amount you can drag, a **BI** / **UNI** switch, and a button that removes the link.

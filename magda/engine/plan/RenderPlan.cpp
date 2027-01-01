@@ -190,6 +190,10 @@ const char* toString(OpRole role) {
             return "sendTap";
         case OpRole::ModulationTap:
             return "modulationTap";
+        case OpRole::SwitchKeyTap:
+            return "switchKeyTap";
+        case OpRole::SwitchKeyGate:
+            return "switchKeyGate";
         case OpRole::InsertSend:
             return "insertSend";
         case OpRole::InsertReturn:
@@ -424,7 +428,7 @@ std::uint64_t planFingerprint(const RenderPlan& plan) {
         mix(static_cast<std::uint64_t>(op.noteGateHigh));
         mix(static_cast<std::uint64_t>(static_cast<std::uint8_t>(op.noteGateTranspose)));
         mix(static_cast<std::uint64_t>(op.noteGateChannel));
-        for (const auto* notes : {&op.chokeOwn, &op.chokedBy})
+        for (const auto* notes : {&op.chokeOwn, &op.chokedBy, &op.noteGateOut})
             for (std::size_t word = 0; word < 2; ++word)
                 mix(((*notes >> (word * 64)) & std::bitset<128>(~0ULL)).to_ullong());
         mix(op.hitRoutes.size());

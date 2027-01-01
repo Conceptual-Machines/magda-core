@@ -250,6 +250,10 @@ struct ModLink {
     bool bipolar = false;  // true: LFO 0-1 maps to -1..+1; false: stays 0..+1
     bool enabled = true;   // false: keep the link/amount stored but do not apply it
 
+    /// An Articulations link's value per state, 0 to 1; amount mirrors the picked state's
+    /// (#3922). Empty until the parameter's value is known, and the link then does nothing.
+    std::vector<float> stateTargets = {};
+
     bool isValid() const {
         return target.isValid();
     }
@@ -261,6 +265,7 @@ struct ModLiveValue {
     int envStage = 0;                ///< An envelope's AdsrStage ordinal.
     float phase = 0.0f;              ///< An LFO's place in its cycle, 0 to 1.
     std::uint32_t triggerCount = 0;  ///< Triggers an LFO has taken.
+    float reading = 0.0f;            ///< A registered type's ModulatorVoice::reading.
 };
 
 /**
@@ -397,6 +402,11 @@ struct ModInfo {
     /// extension wrote it. A type no extension provides keeps both and leaves its links inert.
     juce::String extensionType;
     juce::var extensionState;
+
+    /// The Articulations state picked now and how many times the panel has picked one, so the
+    /// engine's answer to an older pick is told apart. Not saved.
+    int pickedState = 0;
+    std::uint32_t statePicks = 0;
 
     std::vector<ModLink> links;  // All parameter links for this mod
 

@@ -158,6 +158,8 @@ juce::String ModKnobComponent::typeTag() const {
         case magda::ModType::Follower:
             return "FOL";
         case magda::ModType::Extension: {
+            if (magda::articulation_modulator::isArticulations(currentMod_))
+                return "KEYS";
             const auto* type = magda::findModulatorType(currentMod_.extensionType);
             return type != nullptr ? type->displayName.toUpperCase() : juce::String("EXT");
         }

@@ -208,7 +208,8 @@ void ModsPanelComponent::ensureSlotCount(int count) {
             }
         };
 
-        addButton->setTooltip("Add a modulator: LFO, Curve, Envelope, Random or Follower.");
+        addButton->setTooltip(
+            "Add a modulator: LFO, Curve, Envelope, Random, Follower or Articulations.");
         addChildComponent(*addButton);  // Hidden by default
         addButtons_.push_back(std::move(addButton));
     }

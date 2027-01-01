@@ -9,6 +9,7 @@
 #include <functional>
 #include <map>
 
+#include "core/ArticulationModulator.hpp"
 #include "core/LinkModeManager.hpp"
 #include "core/ModInfo.hpp"
 #include "core/ModulatorEngine.hpp"
@@ -16,6 +17,7 @@
 #include "ui/components/common/SvgButton.hpp"
 #include "ui/components/common/TextSlider.hpp"
 #include "ui/themes/ActiveTheme.hpp"
+#include "ui/themes/FontManager.hpp"
 
 namespace magda::daw::ui {
 
@@ -54,6 +56,10 @@ class MiniWaveformDisplay : public juce::Component, private juce::Timer {
         // A graph well with a faint quarter grid, as the device graphs have.
         g.setColour(ActiveTheme::getColour(ActiveTheme::DEVICE_GRAPH_BG));
         g.fillRoundedRectangle(bounds, 3.0f);
+        if (magda::articulation_modulator::isArticulations(*mod_)) {
+            paintPickedState(g, *mod_);
+            return;
+        }
         g.setColour(ActiveTheme::getColour(ActiveTheme::DEVICE_GRAPH_GRID));
         for (int i = 1; i < 4; ++i)
             g.fillRect(juce::Rectangle<float>(bounds.getX() + width * static_cast<float>(i) / 4.0f,
@@ -106,6 +112,22 @@ class MiniWaveformDisplay : public juce::Component, private juce::Timer {
     }
 
   private:
+    /// An Articulations modulator has no shape: its card shows the picked key and its name.
+    void paintPickedState(juce::Graphics& g, const magda::ModInfo& mod) const {
+        const auto states = magda::articulation_modulator::statesOf(mod);
+        const int picked = magda::articulation_modulator::pickedState(mod);
+        auto& fonts = FontManager::getInstance();
+        auto area = getLocalBounds().reduced(4, 2);
+        g.setColour(ActiveTheme::getColour(ActiveTheme::ACCENT_ATTENTION));
+        g.setFont(fonts.getMonoFont(10.5f));
+        g.drawText(juce::MidiMessage::getMidiNoteName(states.firstKey + picked, true, true, 3),
+                   area.removeFromTop(area.getHeight() / 2), juce::Justification::centred, false);
+        g.setColour(ActiveTheme::getColour(ActiveTheme::DEVICE_VALUE_TEXT));
+        g.setFont(fonts.getUIFont(9.0f));
+        g.drawText(states.names[static_cast<std::size_t>(picked)], area,
+                   juce::Justification::centred, true);
+    }
+
     // Compact ADSR shape with a dot where the engine has the envelope
     // (TrackManager::setModLiveValue).
     void paintEnvelope(juce::Graphics& g, juce::Rectangle<float> bounds) {

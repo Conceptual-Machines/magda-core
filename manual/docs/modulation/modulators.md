@@ -2,7 +2,7 @@
 
 Modulators are signal generators that modulate device parameters over time. A track's modulators can target any parameter on any device in the track's chain; racks and devices have modulators of their own too (see [Hierarchical Scope](overview.md#hierarchical-scope)).
 
-Open a track's modulators with the **Track modulators** button in the track chain header, or a rack's or device's with the **Mods** button in its header. They also appear in the [Inspector](../panels/inspector.md#mods-and-macros). Click **+ Add mod** in the next free slot and pick **LFO**, **Curve**, **Envelope**, **Random**, or **Follower**. Modulators fill the slots in order; click **+** in the panel's header to add another page of slots, and right-click the header to **Remove last page**.
+Open a track's modulators with the **Track modulators** button in the track chain header, or a rack's or device's with the **Mods** button in its header. They also appear in the [Inspector](../panels/inspector.md#mods-and-macros). Click **+ Add mod** in the next free slot and pick **LFO**, **Curve**, **Envelope**, **Random**, **Follower**, or **Articulations**. Modulators fill the slots in order; click **+** in the panel's header to add another page of slots, and right-click the header to **Remove last page**.
 
 <div class="magda-ui mc" markdown="span">
 <span class="mc-panels">
@@ -25,7 +25,7 @@ Click a modulator's card to open its editor beside the panel; click the card aga
 - **The modulator's name** — the first tab, over the modulator's controls. Double-click the name to rename it.
 - **Links** — how many parameters the modulator drives, over a list of its links. Each row shows the target parameter, the link amount (drag across the row to change it, from −100% to +100%), **BI** / **UN** for bipolar or unipolar, **ON** / **OFF**, and **x** to remove the link.
 
-Every modulator except the follower ends on its **TRIG** row: **Free** (runs continuously), **Transport** (restarts when playback starts), **MIDI** (restarts on incoming notes), or **Audio** (restarts on incoming audio). For **MIDI** and **Audio** on a device or rack modulator, the settings button beside it picks what triggers it: the track itself or another track.
+Every modulator except the follower and [Articulations](#articulations) ends on its **TRIG** row: **Free** (runs continuously), **Transport** (restarts when playback starts), **MIDI** (restarts on incoming notes), or **Audio** (restarts on incoming audio). For **MIDI** and **Audio** on a device or rack modulator, the settings button beside it picks what triggers it: the track itself or another track.
 
 The LFO, Curve, and Random modulators share a rate row: the **Free** / **Sync** button switches between a rate in Hz and a tempo-synced division (such as 1 Bar, 1/4, or 1/8), and the field beside it sets the value.
 
@@ -121,3 +121,22 @@ Cutoffs from 1 kHz up read in kHz.
 ### Audio source
 
 Click the **Audio Source** button at the bottom to choose what the follower listens to — the track's own audio, or another track's audio routed in as a sidechain.
+
+## Articulations
+
+Switches parameters between sets of values with keys. Each key is a *state* that holds a value for every parameter linked to the modulator. Press a key and all of them jump to that key's values; the last key pressed stays picked. Use it to give one sound a soft and a hard version, or to switch between playing styles.
+
+- **First key** — The key that picks the first state. The keys above it pick the next ones
+- **The list** — One row per state, with its key. Click a row to pick it, double-click its name to rename it, and click **x** to remove it
+- **+ Add state** — Adds a state on the next key, starting from the picked state's values. A modulator has up to 32
+
+Link parameters as with any other modulator (see [Linking Parameters](linking.md)). A new link starts at the value the parameter has, for every key. To set a key's values, press the key or click its row, then turn the linked knobs. The sliders in link mode and on the **Links** tab set the same value.
+
+The switch keys are silent: they are taken out at the start of the track, so no device on the track plays them, wherever the modulator is. They are still recorded into clips. Two modulators that use the same keys switch together.
+
+Before a key is pressed, the first state is picked. Automation of a linked parameter wins over the key's value, and other modulators add to it.
+
+With an Articulations modulator on a device, its states can be picked by name from the [Articulation lane](../panels/piano-roll.md): choose the device as the track's articulation source.
+
+!!! note
+    Turning a knob in a plug-in's own window does not set the key's value. Use the parameter's slot in the device, or the link's slider.

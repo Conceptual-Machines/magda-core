@@ -6,8 +6,11 @@
 #include <magda/sdk/lockfree/SidechainTriggerBus.hpp>
 #include <set>
 
+#include "ArticulationModulator.hpp"
+#include "AutomationManager.hpp"
 #include "ModulatorEngine.hpp"
 #include "ModulatorType.hpp"
+#include "ParameterUtils.hpp"
 #include "RackInfo.hpp"
 #include "TrackManager.hpp"
 
@@ -207,6 +210,15 @@ template <typename Array> bool indexInRange(const Array* arr, int idx) {
     return arr != nullptr && idx >= 0 && idx < static_cast<int>(arr->size());
 }
 
+/// Start the links of an Articulations modulator that have no targets yet where their parameters
+/// are. A hosted plugin's value is known only once the engine mirrors it, so such a link may wait.
+void fillHeldTargets(ModInfo& mod) {
+    for (auto& link : mod.links)
+        if (link.stateTargets.empty())
+            if (const auto value = AutomationManager::getCurrentTargetValue(link.target))
+                articulation_modulator::fillTargets(mod, link, static_cast<float>(*value));
+}
+
 }  // namespace
 
 // ----------------------------------------------------------------------------
@@ -398,8 +410,11 @@ void TrackManager::setModTarget(const ChainNodePath& path, int modIndex,
         return;
     auto& mod = (*node.mods)[modIndex];
 
-    if (target.isValid() && mod.getLink(target) == nullptr)
+    if (target.isValid() && mod.getLink(target) == nullptr) {
         mod.addLink(target, 1.0f);
+        if (articulation_modulator::isArticulations(mod))
+            fillHeldTargets(mod);
+    }
     notifyDeviceModifiersChanged(path.trackId);
 }
 
@@ -409,7 +424,16 @@ void TrackManager::setModLinkAmount(const ChainNodePath& path, int modIndex,
     if (!indexInRange(node.mods, modIndex))
         return;
     auto& mod = (*node.mods)[modIndex];
-    if (auto* link = mod.getLink(target)) {
+    auto* link = mod.getLink(target);
+    if (articulation_modulator::isArticulations(mod)) {
+        // A new link starts where the parameter is, whatever amount the caller starts others at.
+        if (link == nullptr)
+            mod.links.emplace_back(target);
+        fillHeldTargets(mod);
+        if (link != nullptr)
+            articulation_modulator::setTarget(mod, *link, amount);
+        showHeldTargets(mod);
+    } else if (link != nullptr) {
         link->amount = amount;
     } else {
         mod.links.push_back({target, amount});
@@ -554,8 +578,78 @@ void TrackManager::setModExtensionState(const ChainNodePath& path, int modIndex,
     auto& mod = (*node.mods)[modIndex];
     if (mod.type != ModType::Extension)
         return;
-    mod.extensionState = state.clone();
+    if (articulation_modulator::isArticulations(mod))
+        articulation_modulator::setStates(mod, articulation_modulator::States::fromVar(state));
+    else
+        mod.extensionState = state.clone();
     notifyDeviceModifiersChanged(path.trackId);
+}
+
+void TrackManager::editModArticulations(const ChainNodePath& path, int modIndex,
+                                        const std::function<void(ModInfo&)>& change) {
+    auto node = resolveChainNode(path);
+    if (!indexInRange(node.mods, modIndex))
+        return;
+    auto& mod = (*node.mods)[modIndex];
+    if (!articulation_modulator::isArticulations(mod))
+        return;
+    fillHeldTargets(mod);
+    change(mod);
+    showHeldTargets(mod);
+    notifyDeviceModifiersChanged(path.trackId);
+}
+
+void TrackManager::pickModArticulation(const ChainNodePath& path, int modIndex, int state) {
+    editModArticulations(path, modIndex,
+                         [state](ModInfo& mod) { articulation_modulator::pick(mod, state); });
+}
+
+void TrackManager::showHeldTargets(const ModInfo& mod) {
+    // Copied: a listener may rebuild the modulator's owner.
+    const auto links = mod.links;
+    for (const auto& link : links) {
+        if (!link.enabled || link.stateTargets.empty() ||
+            link.target.kind != ControlTarget::Kind::PluginParam)
+            continue;
+        auto* device = getDeviceInChainByPath(link.target.devicePath);
+        auto* stored =
+            device != nullptr ? device->findParameterByIndex(link.target.paramIndex) : nullptr;
+        if (stored == nullptr)
+            continue;
+        const float value =
+            ParameterUtils::normalizedToModelValue(ParameterNormalizedValue{link.amount}, *stored)
+                .value;
+        if (value == stored->currentValue)
+            continue;
+        stored->currentValue = value;
+        notifyDeviceParameterChanged(link.target.devicePath, link.target.paramIndex, value);
+    }
+}
+
+bool TrackManager::holdTargetFollowsValue(const ChainNodePath& devicePath,
+                                          const ParameterInfo& parameter,
+                                          ParameterModelValue value) {
+    const auto target = ControlTarget::pluginParam(devicePath, parameter.paramIndex);
+    const float position = ParameterUtils::modelToNormalizedValue(value, parameter).value;
+    bool held = false;
+    const auto follow = [&](ModArray* mods) {
+        if (mods == nullptr)
+            return;
+        for (auto& mod : *mods)
+            if (articulation_modulator::isArticulations(mod))
+                if (auto* link = mod.getLink(target); link != nullptr && link->enabled) {
+                    fillHeldTargets(mod);
+                    articulation_modulator::setTarget(mod, *link, position);
+                    held = true;
+                }
+    };
+    // The scopes that can link to the device: its own, the racks around it, and the track.
+    for (auto path = devicePath; !path.steps.empty(); path = path.parent())
+        follow(resolveChainNode(path).mods);
+    if (devicePath.topLevelDeviceId != INVALID_DEVICE_ID)
+        follow(resolveChainNode(devicePath).mods);
+    follow(resolveChainNode(ChainNodePath::trackLevel(devicePath.trackId)).mods);
+    return held;
 }
 
 void TrackManager::setModOneShot(const ChainNodePath& path, int modIndex, bool oneShot) {
@@ -732,6 +826,11 @@ void TrackManager::setModLiveValue(const ChainNodePath& path, ModId modId, ModTy
     if (node.mods == nullptr)
         return;
     const auto mod = std::ranges::find(*node.mods, modId, &ModInfo::id);
+    if (mod != node.mods->end() && articulation_modulator::isArticulations(*mod)) {
+        if (articulation_modulator::followEngine(*mod, live.reading))
+            showHeldTargets(*mod);
+        return;
+    }
     if (mod == node.mods->end() || mod->type != type || !mod->followsEngine())
         return;
     mod->value = live.value;

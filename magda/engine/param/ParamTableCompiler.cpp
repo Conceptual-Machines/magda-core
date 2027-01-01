@@ -11,6 +11,7 @@
 #include <queue>
 #include <set>
 
+#include "core/ArticulationModulator.hpp"
 #include "core/ChainWalk.hpp"
 #include "core/ClipLaneFlattener.hpp"
 #include "core/RackInfo.hpp"
@@ -453,6 +454,7 @@ void Builder::allocateMods(const Node& node) {
             } else {
                 modifier.extensionType = mod.extensionType;
                 modifier.outputs = static_cast<int>(mod.links.size());
+                modifier.hearsSwitchKeys = static_cast<bool>(extension->switchKeys);
             }
         }
 
@@ -514,7 +516,8 @@ void Builder::allocateMods(const Node& node) {
             const auto& link = mod.links[i];
             // A link the model keeps but does not apply. Not a diagnostic: it
             // is a stored amount waiting to be switched back on.
-            if (!link.enabled)
+            if (!link.enabled ||
+                (magda::articulation_modulator::isArticulations(mod) && link.stateTargets.empty()))
                 continue;
 
             PendingLink pending{ParamSourceRef{ParamSourceRef::Kind::Modifier, index},

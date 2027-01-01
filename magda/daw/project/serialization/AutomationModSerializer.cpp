@@ -642,6 +642,12 @@ juce::var ProjectSerializer::serializeModLink(const ModLink& data) {
     SER(amount);
     SER(bipolar);
     SER(enabled);
+    if (!data.stateTargets.empty()) {
+        juce::Array<juce::var> targets;
+        for (const float value : data.stateTargets)
+            targets.add(value);
+        obj->setProperty("stateTargets", targets);
+    }
     return {obj};
 }
 
@@ -651,6 +657,10 @@ void ProjectSerializer::read(const ser::ObjectReader& in, ModLink& data) {
     DESER(amount);
     DESER(bipolar);
     DESER_OPT(enabled);
+    const auto targets = in.get("stateTargets");
+    if (const auto* list = targets.getArray())
+        for (const auto& value : *list)
+            data.stateTargets.push_back(static_cast<float>(value));
 }
 
 // ============================================================================
