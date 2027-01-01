@@ -12,6 +12,7 @@
 #include "plugins/DeviceServices.hpp"
 #include "plugins/FaustInstrumentPlugin.hpp"
 #include "plugins/FaustPlugin.hpp"
+#include "plugins/GainEnvelopePlugin.hpp"
 #include "plugins/InternalPluginRegistry.hpp"
 #include "plugins/KeysPlugin.hpp"
 #include "plugins/LevelsPlugin.hpp"
@@ -24,7 +25,6 @@
 #include "plugins/MonitorCorrectionPlugin.hpp"
 #include "plugins/OscilloscopePlugin.hpp"
 #include "plugins/PolyStepSequencerPlugin.hpp"
-#include "plugins/SidechainPlugin.hpp"
 #include "plugins/SpectralFxPlugin.hpp"
 #include "plugins/SpectrumAnalyzerPlugin.hpp"
 #include "plugins/StepSequencerPlugin.hpp"
@@ -76,7 +76,7 @@ constexpr const char* kMeterAliases[] = {"meter", "levelmeter"};
 constexpr const char* kOscilloscopeAliases[] = {"scope"};
 constexpr const char* kSpectrumAliases[] = {"spectrum", "analyzer"};
 constexpr const char* kLevelsAliases[] = {"loudness", "lufs"};
-constexpr const char* kSidechainAliases[] = {"duck", "pump", "volumeshaper"};
+constexpr const char* kSidechainAliases[] = {"duck", "pump", "volumeshaper", "gainenvelope"};
 // 0.17 shipped the runtime Faust devices as "faust" / "faustinstrument". The
 // ids are persisted in project state, so the old spellings stay registered as
 // load aliases: a project saved before the rename still resolves its device.
@@ -99,7 +99,7 @@ constexpr const char* kStepSequencerTags[] = {"step-sequencer", "midi-generator"
                                               "expandable-faceplate"};
 constexpr const char* kPolyStepSequencerTags[] = {"poly-step-sequencer", "midi-generator",
                                                   "expandable-faceplate"};
-constexpr const char* kSidechainTags[] = {"sidechain"};
+constexpr const char* kSidechainTags[] = {"sidechain", "expandable-faceplate"};
 constexpr const char* kSpectralFxTags[] = {"spectral"};
 constexpr const char* kConvolutionTags[] = {"convolution", "impulse-response"};
 
@@ -272,19 +272,20 @@ void registerNativeDevices(InternalPluginRegistry& registry) {
          .tags = kPolyStepSequencerTags,
          .tagCount = static_cast<int>(std::size(kPolyStepSequencerTags)),
          .createDevice = createDevice<PolyStepSequencerPlugin>});
-    add(registry, {.pluginId = SidechainPlugin::xmlTypeName,
-                   .displayName = "Sidechain",
+    add(registry, {.pluginId = GainEnvelopePlugin::xmlTypeName,
+                   .displayName = GainEnvelopePlugin::getPluginName(),
                    .browserCategory = "Dynamics",
-                   .description = "MIDI-triggered volume shaper: ducks its own gain with a "
-                                  "retriggerable curve keyed from a chosen source track's notes.",
+                   .description = "Moves the gain of the track along a curve you draw, from "
+                                  "silence to 0 dB. Notes or audio, from this track or "
+                                  "another, start the curve.",
                    .createMode = InternalPluginCreateMode::SavedStateOrFresh,
                    .loadAliases = kSidechainAliases,
                    .loadAliasCount = static_cast<int>(std::size(kSidechainAliases)),
                    .showInBrowser = true,
                    .tags = kSidechainTags,
                    .tagCount = static_cast<int>(std::size(kSidechainTags)),
-                   .defaultModulationParamIndex = SidechainPlugin::kGainParamIndex,
-                   .createDevice = createDevice<SidechainPlugin>});
+                   .defaultModulationParamIndex = GainEnvelopePlugin::kGainParamIndex,
+                   .createDevice = createDevice<GainEnvelopePlugin>});
     add(registry, {.pluginId = SpectralFxPlugin::xmlTypeName,
                    .displayName = SpectralFxPlugin::getPluginName(),
                    .browserCategory = "Spectral",

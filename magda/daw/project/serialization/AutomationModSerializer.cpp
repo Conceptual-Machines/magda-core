@@ -340,6 +340,15 @@ juce::var ProjectSerializer::serializeModInfo(const ModInfo& mod) {
         SER(velocityDepth);
     if (mod.velocityCurve != 0.0f)
         SER(velocityCurve);
+    if (mod.playsThrough)
+        SER(playsThrough);
+    if (!mod.retrigger)
+        SER(retrigger);
+    if (mod.sampleAccurate) {
+        SER(sampleAccurate);
+        SER(audioThresholdDb);
+        SER(audioHoldMs);
+    }
 
     // ADSR envelope generator (type == Envelope)
     SER(envAttackMs);
@@ -435,6 +444,16 @@ void ProjectSerializer::read(const ser::ObjectReader& in, ModInfo& data) {
     if (DESER_OPT(velocityCurve))
         data.velocityCurve =
             std::isfinite(data.velocityCurve) ? std::clamp(data.velocityCurve, -0.5f, 0.5f) : 0.0f;
+    DESER_OPT(playsThrough);
+    DESER_OPT(retrigger);
+    DESER_OPT(sampleAccurate);
+    if (DESER_OPT(audioThresholdDb))
+        data.audioThresholdDb = std::isfinite(data.audioThresholdDb)
+                                    ? std::clamp(data.audioThresholdDb, -60.0f, 0.0f)
+                                    : -20.0f;
+    if (DESER_OPT(audioHoldMs))
+        data.audioHoldMs =
+            std::isfinite(data.audioHoldMs) ? std::clamp(data.audioHoldMs, 0.0f, 1000.0f) : 50.0f;
 
     // Each type's own fields arrived after the mod itself did.
     DESER_OPT(envAttackMs);

@@ -222,7 +222,7 @@ set(TEST_SOURCES
     clips/test_record_take_undo.cpp
     clips/test_recorded_audio_clip_creation.cpp
     devices/test_sidechain_triggers.cpp
-    devices/test_sidechain_device.cpp
+    devices/test_gain_envelope_device.cpp
     devices/test_spectral_fx.cpp
     automation/test_curve_editor_preview.cpp
     automation/test_automation_curve_simplifier.cpp
@@ -770,6 +770,7 @@ set(TEST_SOURCES
     # is the corpus's question, in magda_juce_tests.
     list(APPEND TEST_SOURCES engine/test_engine_device_layer.cpp)
     list(APPEND TEST_SOURCES engine/test_device_state_native.cpp)
+    list(APPEND TEST_SOURCES devices/test_gain_envelope_triggers.cpp)
     list(APPEND TEST_SOURCES devices/test_convolution_device.cpp)
     list(APPEND TEST_SOURCES devices/test_monitor_correction.cpp)
     list(APPEND TEST_SOURCES devices/test_device_param_schema_native.cpp)
@@ -778,6 +779,7 @@ set(TEST_SOURCES
     list(APPEND TEST_SOURCES dsp/test_faust_sidechain.cpp)
     list(APPEND TEST_SOURCES dsp/test_filter_spectrum_taps.cpp)
     list(APPEND TEST_SOURCES dsp/test_multiband_upward.cpp)
+    list(APPEND TEST_SOURCES dsp/test_transient.cpp)
     list(APPEND TEST_SOURCES dsp/test_eq_slopes.cpp)
     list(APPEND TEST_SOURCES dsp/test_device_readings.cpp)
     # The shared oversampling wrapper for compiled effects (#2276)

@@ -176,14 +176,14 @@ TEST_CASE("The envelope keys parameters and links by stable id", "[preset-envelo
     CHECK(text.contains("\"stableId\": \"" + first + "\""));
 }
 
-TEST_CASE("The Sidechain device keeps its curve", "[preset-envelope]") {
+TEST_CASE("The Gain Envelope keeps its curve", "[preset-envelope]") {
     ScratchPresets scratch;
     DeviceInfo device;
     device.id = 7;
     device.name = "Sidechain";
     device.format = PluginFormat::Internal;
     device.pluginId = "sidechain";
-    TrackManager::seedSidechainModIfMissing(device, ChainNodePath::topLevelDevice(1, 7));
+    TrackManager::seedGainEnvelopeModIfMissing(device, ChainNodePath::topLevelDevice(1, 7));
     daw::audio::applyDeviceDeclaration(device);
     REQUIRE(device.mods.size() == 1);
     REQUIRE_FALSE(device.mods[0].curvePoints.empty());
@@ -194,7 +194,7 @@ TEST_CASE("The Sidechain device keeps its curve", "[preset-envelope]") {
     REQUIRE(loaded.mods.size() == 1);
     CHECK(loaded.mods[0].curvePoints.size() == device.mods[0].curvePoints.size());
     CHECK(loaded.mods[0].invertOutput);
-    // Its trigger is MIDI from another track, so it declares no port, and a load keeps that.
+    // The audio key a trigger can listen to.
     CHECK(loaded.sidechainPort == device.sidechainPort);
 }
 

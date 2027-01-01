@@ -18,6 +18,7 @@
 #include "audio/DeviceMeters.hpp"
 #include "audio/plugins/ArpeggiatorPlugin.hpp"
 #include "audio/plugins/DrumGridRoles.hpp"
+#include "audio/plugins/GainEnvelopePlugin.hpp"
 #include "audio/plugins/InternalPluginRegistry.hpp"
 #include "audio/plugins/LevelsPlugin.hpp"
 #include "audio/plugins/MagdaConvolutionPlugin.hpp"
@@ -27,7 +28,6 @@
 #include "audio/plugins/MidiStrumPlugin.hpp"
 #include "audio/plugins/OscilloscopePlugin.hpp"
 #include "audio/plugins/PolyStepSequencerPlugin.hpp"
-#include "audio/plugins/SidechainPlugin.hpp"
 #include "audio/plugins/SpectralFxPlugin.hpp"
 #include "audio/plugins/SpectrumAnalyzerPlugin.hpp"
 #include "audio/plugins/StepSequencerPlugin.hpp"
@@ -53,6 +53,7 @@
 #include "core/UndoManager.hpp"
 #include "custom_ui/DeviceTelemetrySources.hpp"
 #include "custom_ui/FMUI.hpp"
+#include "custom_ui/GainEnvelopeUI.hpp"
 #include "custom_ui/HaloUI.hpp"
 #include "custom_ui/ImpulseResponseUI.hpp"
 #include "custom_ui/LevelsUI.hpp"
@@ -63,11 +64,11 @@
 #include "custom_ui/PolyStepSequencerUI.hpp"
 #include "custom_ui/PolySynthUI.hpp"
 #include "custom_ui/SamplerUI.hpp"
-#include "custom_ui/SidechainUI.hpp"
 #include "custom_ui/SpectralFxUI.hpp"
 #include "custom_ui/SpectrumAnalyzerUI.hpp"
 #include "custom_ui/StepSequencerUI.hpp"
 #include "custom_ui/StruckInstrumentUI.hpp"
+#include "custom_ui/TransientUI.hpp"
 #include "drum_grid/DrumGridUI.hpp"
 #include "engine/AudioEngine.hpp"
 #include "engine/PluginService.hpp"
@@ -461,8 +462,8 @@ juce::Component* DeviceCustomUIManager::getActiveUI() const {
         return nimbusUI_.get();
     if (struckUI_)
         return struckUI_.get();
-    if (sidechainUI_)
-        return sidechainUI_.get();
+    if (gainEnvelopeUI_)
+        return gainEnvelopeUI_.get();
     if (spectralFxUI_)
         return spectralFxUI_.get();
     if (impulseResponseUI_)
@@ -495,8 +496,8 @@ std::vector<LinkableTextSlider*> DeviceCustomUIManager::getLinkableSliders() con
         return nimbusUI_->getLinkableSliders();
     if (struckUI_)
         return struckUI_->getLinkableSliders();
-    if (sidechainUI_)
-        return sidechainUI_->getLinkableSliders();
+    if (gainEnvelopeUI_)
+        return gainEnvelopeUI_->getLinkableSliders();
     if (spectralFxUI_)
         return spectralFxUI_->getLinkableSliders();
     if (impulseResponseUI_)
@@ -512,7 +513,7 @@ std::vector<LinkableTextSlider*> DeviceCustomUIManager::getLinkableSliders() con
 
 bool DeviceCustomUIManager::hasAnyUI() const {
     return faceplate_ || samplerUI_ || drumGridUI_ || polySynthUI_ || fmUI_ || materiaUI_ ||
-           nimbusUI_ || struckUI_ || impulseResponseUI_ || sidechainUI_ || spectralFxUI_ ||
+           nimbusUI_ || struckUI_ || impulseResponseUI_ || gainEnvelopeUI_ || spectralFxUI_ ||
            chordEngineUI_ || stepSequencerUI_ || polyStepSequencerUI_ || oscilloscopeUI_ ||
            spectrumAnalyzerUI_ || levelsUI_;
 }
@@ -534,8 +535,8 @@ int DeviceCustomUIManager::getPreferredContentWidth(int drumGridFallback) const 
         return nimbusUI_->preferredWidth();
     if (struckUI_)
         return struckUI_->preferredContentWidth();
-    if (sidechainUI_)
-        return 500;  // curve editor + depth/sync/mode/atk/rel control row
+    if (gainEnvelopeUI_)
+        return gainEnvelopeUI_->preferredWidth();
     if (spectralFxUI_)
         return 520;  // spectrogram + six-control row
     if (impulseResponseUI_)
@@ -879,8 +880,9 @@ void DeviceCustomUIManager::refreshParameterValues(const magda::DeviceInfo& devi
         materiaUI_->updateFromParameters(device.parameters);
     if (nimbusUI_ && device.pluginId.equalsIgnoreCase("magda_clouds"))
         nimbusUI_->updateFromParameters(device.parameters);
-    if (sidechainUI_ && device.pluginId.equalsIgnoreCase(daw::audio::SidechainPlugin::xmlTypeName))
-        sidechainUI_->updateFromParameters(device.parameters);
+    if (gainEnvelopeUI_ &&
+        device.pluginId.equalsIgnoreCase(daw::audio::GainEnvelopePlugin::xmlTypeName))
+        gainEnvelopeUI_->updateFromParameters(device.parameters);
     if (spectralFxUI_ &&
         device.pluginId.equalsIgnoreCase(daw::audio::SpectralFxPlugin::xmlTypeName))
         spectralFxUI_->updateFromParameters(device.parameters);
@@ -1211,12 +1213,24 @@ void registerBuiltInFaceplates() {
         registerDeviceFaceplate(MonitorCorrectionUI::kPluginId, [](const magda::DeviceInfo&) {
             return std::make_unique<MonitorCorrectionUI>();
         });
+        registerDeviceFaceplate(TransientUI::kPluginId, [](const magda::DeviceInfo&) {
+            return std::make_unique<TransientUI>();
+        });
         return true;
     }();
     juce::ignoreUnused(registered);
 }
 
 }  // namespace
+
+RenderedDeviceQuery DeviceCustomUIManager::queryRenderedDevice() const {
+    return queryFollowing(
+        renderedPath_,
+        [](const magda::ChainNodePath& path) -> std::shared_ptr<daw::audio::MagdaDevice> {
+            auto* engine = magda::TrackManager::getInstance().getAudioEngine();
+            return engine != nullptr ? engine->renderedDevice(path) : nullptr;
+        });
+}
 
 bool DeviceCustomUIManager::createRegisteredFaceplate(const magda::DeviceInfo& device,
                                                       juce::Component& parent,
@@ -1229,12 +1243,7 @@ bool DeviceCustomUIManager::createRegisteredFaceplate(const magda::DeviceInfo& d
     faceplate_->onSettingsChanged = [this](const juce::NamedValueSet& settings) {
         writeDeviceSettings(devicePath_, settings);
     };
-    faceplate_->renderedDevice = queryFollowing(
-        renderedPath_,
-        [](const magda::ChainNodePath& path) -> std::shared_ptr<daw::audio::MagdaDevice> {
-            auto* engine = magda::TrackManager::getInstance().getAudioEngine();
-            return engine != nullptr ? engine->renderedDevice(path) : nullptr;
-        });
+    faceplate_->renderedDevice = queryRenderedDevice();
     parent.addAndMakeVisible(*faceplate_);
     update(device);
     return true;
@@ -1292,13 +1301,13 @@ bool DeviceCustomUIManager::createCustomInstrumentUI(const magda::DeviceInfo& de
 bool DeviceCustomUIManager::createSimpleEffectUI(const magda::DeviceInfo& device,
                                                  juce::Component& parent,
                                                  const Callbacks& callbacks) {
-    if (device.pluginId.equalsIgnoreCase(daw::audio::SidechainPlugin::xmlTypeName)) {
-        sidechainUI_ = std::make_unique<SidechainUI>();
-        forwardParameterChanges(*sidechainUI_, callbacks);
-        // The curve editor / depth / source picker address the live model by
-        // path, so hand through the slot's live path getter.
-        sidechainUI_->getNodePath = callbacks.getNodePath;
-        parent.addAndMakeVisible(*sidechainUI_);
+    if (device.pluginId.equalsIgnoreCase(daw::audio::GainEnvelopePlugin::xmlTypeName)) {
+        gainEnvelopeUI_ = std::make_unique<GainEnvelopeUI>();
+        forwardParameterChanges(*gainEnvelopeUI_, callbacks);
+        // The curve and its controls address the live model by path.
+        gainEnvelopeUI_->getNodePath = callbacks.getNodePath;
+        gainEnvelopeUI_->renderedDevice = queryRenderedDevice();
+        parent.addAndMakeVisible(*gainEnvelopeUI_);
         update(device);
         return true;
     }
@@ -2105,8 +2114,8 @@ void DeviceCustomUIManager::setDevicePath(const magda::ChainNodePath& path) {
 
     // Same create-before-path situation for the Sidechain faceplate: its curve
     // editor binds to the live model through the path, so rebind now.
-    if (sidechainUI_ && devicePath_.isValid())
-        sidechainUI_->refreshFromModel();
+    if (gainEnvelopeUI_ && devicePath_.isValid())
+        gainEnvelopeUI_->refreshFromModel();
 }
 
 void DeviceCustomUIManager::refreshLivePluginBindings() {
@@ -2308,8 +2317,9 @@ void DeviceCustomUIManager::update(const magda::DeviceInfo& device) {
         }
     }
 
-    if (sidechainUI_ && device.pluginId.equalsIgnoreCase(daw::audio::SidechainPlugin::xmlTypeName))
-        sidechainUI_->updateFromDevice(device);
+    if (gainEnvelopeUI_ &&
+        device.pluginId.equalsIgnoreCase(daw::audio::GainEnvelopePlugin::xmlTypeName))
+        gainEnvelopeUI_->updateFromDevice(device);
 
     if (samplerUI_ &&
         device.pluginId.containsIgnoreCase(daw::audio::MagdaSamplerPlugin::xmlTypeName))

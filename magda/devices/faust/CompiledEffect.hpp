@@ -225,6 +225,11 @@ class CompiledEffect : public sdk::Device {
     float* zoneForIdx(int engineIndex, int idx) const;
     int engineInputCount(int engineIndex) const;
     int engineOutputCount(int engineIndex) const;
+    /// Audio thread, after compute(): the dsp's output @p channel, which past the host's channels
+    /// is a signal only the device reads.
+    const float* engineOutput(int channel) const {
+        return outPtrs_[static_cast<size_t>(channel)];
+    }
     /// Cached when the table is built: the audio thread converts through it without allocating.
     const sdk::ParameterDomain& domainForSlot(int slotIndex) const;
     void computeEngine(int engineIndex, sdk::ProcessContext& context);

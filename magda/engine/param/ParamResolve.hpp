@@ -175,6 +175,16 @@ void resolveParamSteps(const ParamTable& table, ResolvedParams& out,
                        const BlockInfo& block, ModRuntime* mods, std::span<const ParamStep> order,
                        std::span<const ParamStep> movingOrder);
 
+/**
+ * @brief Resolves again the parameters modifier @p modifier drives among the @p count from
+ *        @p first, after it was played again inside the block.
+ *
+ * Its scratch is on the stack: device ops call this from any thread, each for its own parameters.
+ */
+void resolveParamsDrivenBy(int modifier, const ParamTable& table, ResolvedParams& out,
+                           const ModRuntime& mods, const BlockInfo& block, ParamId first,
+                           int count);
+
 /// Timeline-locked generators need a distinct phase at each destination
 /// latency. Triggered voices and free-running modulators advance only once.
 struct InputModulation {

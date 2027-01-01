@@ -489,6 +489,7 @@ void PlanExecutor::reset() {
     modTaps_.clear();
     unboundTaps_.clear();
     paramWindowForOp_.clear();
+    levelCurveForOp_.clear();
     runSide_.clear();
     guarded_ = false;
     handoffs_.reset();
@@ -572,6 +573,7 @@ std::vector<std::string> PlanExecutor::prepare(const RenderPlan& plan, const Pla
     midiTapForOp_.assign(numOps, nullptr);
     midiOutTapsForOp_.assign(numOps, {});
     paramWindowForOp_.assign(numOps, ParamTable::DeviceWindow{});
+    levelCurveForOp_.assign(numOps, -1);
     runSide_.assign(numOps, 0);
     for (std::size_t i = 0; i < numOps; ++i)
         runSide_[i] = runsAtCallback(plan.ops[i]) ? 1 : 0;
@@ -710,6 +712,15 @@ std::vector<std::string> PlanExecutor::prepare(const RenderPlan& plan, const Pla
             const auto& op = plan.ops[i];
             if (op.kind == OpKind::Device || readsInsertControls(op)) {
                 paramWindowForOp_[i] = params->windowFor(op.key.deviceKey());
+                const auto curve =
+                    std::ranges::find_if(params->modifiers, [&op](const ParamModifier& modifier) {
+                        return modifier.key.scope == ParamKey::Scope::Device &&
+                               modifier.key.device == op.key.deviceKey() &&
+                               modifier.kind == ModKind::Lfo && modifier.lfo.invertOutput;
+                    });
+                if (curve != params->modifiers.end())
+                    levelCurveForOp_[i] =
+                        static_cast<int>(std::distance(params->modifiers.begin(), curve));
                 continue;
             }
 
@@ -1884,6 +1895,10 @@ void PlanExecutor::renderModSource(OpId id, const BlockInfo& block) {
         if (table.modifiers[static_cast<std::size_t>(index)].tap != point)
             continue;
 
+        // The device's own op hears its key (playLevelCurve).
+        if (table.modifiers[static_cast<std::size_t>(index)].sampleAccurate)
+            continue;
+
         // A follower wants the samples; a trigger wants the edge. Both listen
         // to the same track and neither is the other's fallback.
         if (table.modifiers[static_cast<std::size_t>(index)].kind == ModKind::Follower) {
@@ -1896,6 +1911,26 @@ void PlanExecutor::renderModSource(OpId id, const BlockInfo& block) {
         else if (falling)
             sideOfOp(static_cast<std::size_t>(id)).mods.setGated(index, table, true);
     }
+}
+
+magda::CurveClock PlanExecutor::playLevelCurve(OpId id,
+                                               const juce::dsp::AudioBlock<const float>& input,
+                                               const juce::dsp::AudioBlock<const float>& sidechain,
+                                               const BlockInfo& block, int numSamples) {
+    const auto i = static_cast<std::size_t>(id);
+    const auto curve = levelCurveForOp_[i];
+    const auto* table = tableFor(i);
+    if (curve < 0 || table == nullptr)
+        return {};
+
+    auto& side = sideOfOp(i);
+    const auto& key = ModRuntime::drivenFromElsewhere(curve, *table) ? sidechain : input;
+    if (side.mods.playWithKey(curve, *table, key, numSamples)) {
+        const auto& window = paramWindowForOp_[i];
+        resolveParamsDrivenBy(curve, *table, side.values, side.mods, block, window.first,
+                              window.count);
+    }
+    return side.mods.curveClock(curve, *table);
 }
 
 void PlanExecutor::resolveParameters(const PlanValues& values, const BlockInfo& block, int only) {
@@ -2939,6 +2974,12 @@ void PlanExecutor::renderOpUntimed(OpId id, const OpValue& published, const Bloc
                     deviceMidi = &release->midi;
                 }
             }
+            const auto key =
+                op.inputs[2].valid()
+                    ? juce::dsp::AudioBlock<const float>{audioIn(op.inputs[2], numSamples)}
+                    : juce::dsp::AudioBlock<const float>{};
+            const auto curve = playLevelCurve(id, audio, key, inputTime, numSamples);
+
             DeviceBlock deviceBlock{
                 .audio = audio.getSubsetChannelBlock(0, blockWidth),
                 .midiIn = deviceMidi,
@@ -2958,14 +2999,13 @@ void PlanExecutor::renderOpUntimed(OpId id, const OpValue& published, const Bloc
                 .midiInAllNotesOff = block.owesPanic() || midiInPanic(op.inputs[1]) || rerouted,
                 .midiOut = deviceMidiOut,
                 .midiOutFractions = producesMidi ? &fractionsOut(id, 1) : nullptr,
-                .sidechain = {},
+                .sidechain = key,
                 .params = deviceParams(i, window),
                 .block = inputTime,
-                .bypassed = value.bypassed};
+                .bypassed = value.bypassed,
+                .curve = curve};
             if (discontinuousAhead_ && runSide_[i] == 0)
                 deviceBlock.block.continuous = false;
-            if (op.inputs[2].valid())
-                deviceBlock.sidechain = audioIn(op.inputs[2], numSamples);
 
             // The pair blocks are gathered on the stack rather than on the
             // executor: the parallel executor runs Device ops on any thread it
@@ -2995,7 +3035,6 @@ void PlanExecutor::renderOpUntimed(OpId id, const OpValue& published, const Bloc
             // device's own smoothing and metering carry on and switching back
             // is not a click; an unconnected key monitors silence.
             if (value.listensToSidechain) {
-                const auto key = deviceBlock.sidechain;
                 for (std::size_t channel = 0; channel < audio.getNumChannels(); ++channel) {
                     auto side = audio.getSingleChannelBlock(channel);
                     if (key.getNumChannels() == 0)

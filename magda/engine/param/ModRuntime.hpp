@@ -3,12 +3,16 @@
 
 #pragma once
 
+#include <juce_dsp/juce_dsp.h>
+
 #include <array>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <span>
 #include <vector>
 
+#include "core/CurveClock.hpp"
 #include "core/ModulatorType.hpp"
 #include "exec/RenderContext.hpp"
 #include "param/ModBridge.hpp"
@@ -141,6 +145,14 @@ struct ModState {
 
     /// The last note's velocity, 0 to 1, which scales the output until the next note (#3532).
     float velocity = 1.0f;
+
+    /// The LFO as this block found it, so a trigger heard later in the block can play it again.
+    LfoState blockStart;
+    LfoRate blockRate;
+    /// Where this block's triggers restarted it.
+    magda::CurveRestarts restarts;
+    /// How long its key has been under the trigger threshold.
+    std::int64_t quietSamples = std::numeric_limits<std::int64_t>::max();
 
     /// An extension modulator's voice, and the rate it was built for.
     std::shared_ptr<magda::ModulatorVoice> voice;
@@ -328,6 +340,18 @@ class ModRuntime {
     /// Shut or open the gate directly, as an audio trigger does between
     /// hits. Ignored by kinds with no gate.
     void setGated(int index, const ParamTable& table, bool gated);
+
+    /**
+     * @brief Audio thread, after advance(): triggers a sample-accurate modifier where @p key
+     *        crosses its threshold and plays the block again from those samples.
+     *
+     * @return whether its output changed, so what it drives has to resolve again.
+     */
+    bool playWithKey(int index, const ParamTable& table,
+                     const juce::dsp::AudioBlock<const float>& key, int numSamples);
+
+    /// Where LFO @p index's cycle was over the block it last advanced.
+    magda::CurveClock curveClock(int index, const ParamTable& table) const;
 
   private:
     ModState* mutableState(int index);

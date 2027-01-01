@@ -4,19 +4,19 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include "../../magda/daw/audio/plugins/GainEnvelopePlugin.hpp"
 #include "../../magda/daw/audio/plugins/InternalPluginRegistry.hpp"
-#include "../../magda/daw/audio/plugins/SidechainPlugin.hpp"
 #include "../../magda/daw/core/TrackManager.hpp"
 #include "../../magda/daw/project/serialization/ProjectSerializer.hpp"
 
 using namespace magda;
 
 // ============================================================================
-// Sidechain device (issue #1591) - registration + creation-time mod seeding
+// Gain Envelope (#1591, #3720) - registration + creation-time mod seeding
 // ============================================================================
 
-TEST_CASE("Sidechain device - classification and registry", "[sidechain][device]") {
-    SECTION("pluginId resolves to the Sidechain registration") {
+TEST_CASE("Gain Envelope - classification and registry", "[gain-envelope][device]") {
+    SECTION("the saved name resolves to the Gain Envelope") {
         REQUIRE(daw::audio::internalPluginHasTag("sidechain", "sidechain"));
         REQUIRE(daw::audio::internalPluginHasTag("SIDECHAIN", "sidechain"));
     }
@@ -29,7 +29,7 @@ TEST_CASE("Sidechain device - classification and registry", "[sidechain][device]
     SECTION("metadata present") {
         const auto* metadata = daw::audio::findInternalPluginSpec("sidechain");
         REQUIRE(metadata != nullptr);
-        REQUIRE(juce::String(metadata->displayName) == "Sidechain");
+        REQUIRE(juce::String(metadata->displayName) == "Gain Envelope");
         REQUIRE(juce::String(metadata->browserCategory) == "Dynamics");
     }
 
@@ -54,7 +54,7 @@ TEST_CASE("Sidechain device - classification and registry", "[sidechain][device]
     }
 }
 
-TEST_CASE("Sidechain device - creation-time mod seeding", "[sidechain][device]") {
+TEST_CASE("Gain Envelope - creation-time mod seeding", "[gain-envelope][device]") {
     const auto path = ChainNodePath::topLevelDevice(3, 42);
 
     DeviceInfo device;
@@ -62,8 +62,8 @@ TEST_CASE("Sidechain device - creation-time mod seeding", "[sidechain][device]")
     device.pluginId = "sidechain";
     device.format = PluginFormat::Internal;
 
-    SECTION("seeds the duck curve modulator with a full-depth gain link") {
-        TrackManager::seedSidechainModIfMissing(device, path);
+    SECTION("seeds the curve with a full-depth link to gain") {
+        TrackManager::seedGainEnvelopeModIfMissing(device, path);
 
         REQUIRE(device.mods.size() == 1);
         const auto& mod = device.mods[0];
@@ -76,16 +76,14 @@ TEST_CASE("Sidechain device - creation-time mod seeding", "[sidechain][device]")
         REQUIRE(mod.syncDivision == SyncDivision::Quarter);
         REQUIRE(mod.oneShot);
 
-        // The drawn curve is the audible gain envelope: ducked at note-on,
-        // recovering to full level. invertOutput makes the applied output the
-        // duck amount (1 - curve), so the one-shot hold at end value 1 and an
-        // inactive modifier (output 0) both mean unity gain.
         REQUIRE(mod.invertOutput);
         REQUIRE(mod.curvePoints.size() == 2);
         REQUIRE(mod.curvePoints.front().phase == Catch::Approx(0.0f));
         REQUIRE(mod.curvePoints.front().value == Catch::Approx(0.0f));
         REQUIRE(mod.curvePoints.back().phase == Catch::Approx(1.0f));
         REQUIRE(mod.curvePoints.back().value == Catch::Approx(1.0f));
+        REQUIRE(mod.sampleAccurate);
+        REQUIRE(mod.playsThrough);
 
         REQUIRE(mod.links.size() == 1);
         const auto& link = mod.links[0];
@@ -93,15 +91,15 @@ TEST_CASE("Sidechain device - creation-time mod seeding", "[sidechain][device]")
         REQUIRE_FALSE(link.bipolar);
         REQUIRE(link.amount == Catch::Approx(-1.0f));
         const auto expected =
-            ControlTarget::pluginParam(path, daw::audio::SidechainPlugin::kGainParamIndex);
+            ControlTarget::pluginParam(path, daw::audio::GainEnvelopePlugin::kGainParamIndex);
         REQUIRE(link.target == expected);
     }
 
     SECTION("does not reseed when mods already exist (duplication keeps the curve)") {
-        TrackManager::seedSidechainModIfMissing(device, path);
+        TrackManager::seedGainEnvelopeModIfMissing(device, path);
         device.mods[0].curvePoints[0].value = 0.5f;
 
-        TrackManager::seedSidechainModIfMissing(device, path);
+        TrackManager::seedGainEnvelopeModIfMissing(device, path);
         REQUIRE(device.mods.size() == 1);
         REQUIRE(device.mods[0].curvePoints[0].value == Catch::Approx(0.5f));
     }
@@ -110,12 +108,12 @@ TEST_CASE("Sidechain device - creation-time mod seeding", "[sidechain][device]")
         DeviceInfo other;
         other.id = 7;
         other.pluginId = "reverb";
-        TrackManager::seedSidechainModIfMissing(other, ChainNodePath::topLevelDevice(3, 7));
+        TrackManager::seedGainEnvelopeModIfMissing(other, ChainNodePath::topLevelDevice(3, 7));
         REQUIRE(other.mods.empty());
     }
 }
 
-TEST_CASE("Sidechain device - supported locations", "[sidechain][device]") {
+TEST_CASE("Gain Envelope - supported locations", "[gain-envelope][device]") {
     auto& tm = TrackManager::getInstance();
     tm.clearAllTracks();
 
@@ -141,9 +139,9 @@ TEST_CASE("Sidechain device - supported locations", "[sidechain][device]") {
         REQUIRE(inserted != nullptr);
         REQUIRE(appended->mods.size() == 1);
         REQUIRE(inserted->mods.size() == 1);
-        REQUIRE(
-            appended->mods.front().links.front().target ==
-            ControlTarget::pluginParam(appendedPath, daw::audio::SidechainPlugin::kGainParamIndex));
+        REQUIRE(appended->mods.front().links.front().target ==
+                ControlTarget::pluginParam(appendedPath,
+                                           daw::audio::GainEnvelopePlugin::kGainParamIndex));
 
         tm.setSidechainSource(appendedId, sourceTrack, SidechainConfig::Type::MIDI);
         appended = tm.getDeviceInChainByPath(appendedPath);
@@ -170,15 +168,15 @@ TEST_CASE("Sidechain device - supported locations", "[sidechain][device]") {
     }
 }
 
-TEST_CASE("Sidechain device - state survives a serialization round-trip",
-          "[sidechain][device][serialization]") {
+TEST_CASE("Gain Envelope - state survives a serialization round-trip",
+          "[gain-envelope][device][serialization]") {
     const auto path = ChainNodePath::topLevelDevice(3, 42);
 
     DeviceInfo device;
     device.id = 42;
     device.pluginId = "sidechain";
     device.format = PluginFormat::Internal;
-    TrackManager::seedSidechainModIfMissing(device, path);
+    TrackManager::seedGainEnvelopeModIfMissing(device, path);
     device.sidechain.type = SidechainConfig::Type::MIDI;
     device.sidechain.sourceTrackId = 7;
 
@@ -199,8 +197,40 @@ TEST_CASE("Sidechain device - state survives a serialization round-trip",
     REQUIRE(mod.triggerMode == LFOTriggerMode::MIDI);
     REQUIRE(mod.tempoSync);
     REQUIRE(mod.curvePoints.size() == 2);
+    REQUIRE(mod.sampleAccurate);
     REQUIRE(mod.links.size() == 1);
     REQUIRE(mod.links[0].amount == Catch::Approx(-1.0f));
     REQUIRE(mod.links[0].target ==
-            ControlTarget::pluginParam(path, daw::audio::SidechainPlugin::kGainParamIndex));
+            ControlTarget::pluginParam(path, daw::audio::GainEnvelopePlugin::kGainParamIndex));
+}
+
+TEST_CASE("Gain Envelope - an old Sidechain loads with its own curve",
+          "[gain-envelope][device][serialization]") {
+    const auto path = ChainNodePath::topLevelDevice(3, 42);
+    DeviceInfo old;
+    old.id = 42;
+    old.pluginId = "sidechain";
+    old.name = "Sidechain";
+    old.format = PluginFormat::Internal;
+    ModInfo mod(0);
+    mod.waveform = LFOWaveform::Custom;
+    mod.invertOutput = true;
+    mod.oneShot = true;
+    mod.triggerMode = LFOTriggerMode::MIDI;
+    mod.curvePoints = {{0.0f, 0.1f, 1.0f}, {0.4f, 0.8f}, {1.0f, 1.0f}};
+    mod.addLink(ControlTarget::pluginParam(path, 0), -0.7f);
+    old.mods = {mod};
+
+    DeviceInfo loaded;
+    REQUIRE(ProjectSerializer::deserializeDeviceInfo(ProjectSerializer::serializeDeviceInfo(old),
+                                                     loaded));
+    CHECK(loaded.name == "Gain Envelope");
+    REQUIRE(loaded.mods.size() == 1);
+    const auto& now = loaded.mods[0];
+    CHECK(now.curvePoints == mod.curvePoints);
+    REQUIRE(now.links.size() == 1);
+    CHECK(now.links[0].amount == Catch::Approx(-0.7f));
+    // Its triggers keep the timing they had.
+    CHECK_FALSE(now.sampleAccurate);
+    CHECK_FALSE(now.playsThrough);
 }

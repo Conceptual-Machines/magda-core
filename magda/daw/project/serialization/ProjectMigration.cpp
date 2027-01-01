@@ -541,7 +541,23 @@ ser::ObjectReader upgradeDevice(const ser::ObjectReader& device) {
     return finish(device, edit);
 }
 
+/// The Sidechain is the Gain Envelope (#3720), and its Attack and Release are Fall and Rise. A
+/// project saves the names.
+void renameSidechain(DeviceInfo& device) {
+    if (!device.pluginId.equalsIgnoreCase("sidechain"))
+        return;
+    if (device.name == "Sidechain")
+        device.name = "Gain Envelope";
+    for (auto& parameter : device.parameters) {
+        if (parameter.paramIndex == 1 && parameter.name == "Attack")
+            parameter.name = "Fall";
+        else if (parameter.paramIndex == 2 && parameter.name == "Release")
+            parameter.name = "Rise";
+    }
+}
+
 void migrateDevice(DeviceInfo& device) {
+    renameSidechain(device);
     migrateUtilityWidthToPercent(device);
     foldUtilitySlotGainIntoGain(device);
     // A project saved before pads moved into the model (#2207) still carries them inside

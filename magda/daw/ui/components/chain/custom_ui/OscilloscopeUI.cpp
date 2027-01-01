@@ -11,6 +11,7 @@
 
 #include "AnalyzerColours.hpp"
 #include "AnalyzerWindow.hpp"
+#include "ScopeScale.hpp"
 #include "core/Config.hpp"
 #include "ui/components/chain/layout/NodeHeaderStyles.hpp"
 #include "ui/components/common/SvgButton.hpp"
@@ -433,17 +434,14 @@ void OscilloscopeUI::paint(juce::Graphics& g) {
     g.setColour(ActiveTheme::getColour(ActiveTheme::DEVICE_GRAPH_BG));
     g.fillRoundedRectangle(area, 4.0f);
 
-    const float midY = area.getCentreY();
-    const float halfH = area.getHeight() * 0.5f;
+    const ScopeScale scale(area);
 
-    // dBFS amplitude reference lines (symmetric about the centre) + labels on the
-    // left. The trace stays linear; these just mark levels (0 dBFS = full scale), at steps that
-    // land evenly on it rather than bunching at the centre.
+    // dBFS reference lines on both sides of the centre, labelled on the left.
     g.setFont(FontManager::getInstance().getUIFont(9.0f));
-    for (float dbfs : {0.0f, -3.0f, -6.0f, -12.0f}) {
-        const float amp = std::pow(10.0f, dbfs / 20.0f) * 0.9f;  // 0.9 = trace headroom
-        const float yTop = midY - amp * halfH;
-        const float yBot = midY + amp * halfH;
+    for (float dbfs : ScopeScale::kMarksDb) {
+        const float amp = juce::Decibels::decibelsToGain(dbfs);
+        const float yTop = scale.yOf(amp);
+        const float yBot = scale.yOf(-amp);
         g.setColour(ActiveTheme::getColour(ActiveTheme::DEVICE_GRAPH_GRID));
         g.drawHorizontalLine(static_cast<int>(yTop), area.getX(), area.getRight());
         g.drawHorizontalLine(static_cast<int>(yBot), area.getX(), area.getRight());
@@ -456,7 +454,7 @@ void OscilloscopeUI::paint(juce::Graphics& g) {
     }
     // Centre line (0 reference / silence).
     g.setColour(ActiveTheme::getColour(ActiveTheme::DEVICE_GRAPH_GRID));
-    g.drawHorizontalLine(static_cast<int>(midY), area.getX(), area.getRight());
+    g.drawHorizontalLine(static_cast<int>(scale.centre), area.getX(), area.getRight());
 
     drawTrace(g, area);
 
@@ -490,9 +488,7 @@ void OscilloscopeUI::drawTrace(juce::Graphics& g, juce::Rectangle<float> area) {
         return;
 
     const float* samples = window_.data();
-    const float midY = area.getCentreY();
-    const float scale = area.getHeight() * 0.5f * 0.9f;
-    auto yOf = [&](float s) { return midY - juce::jlimit(-1.0f, 1.0f, s) * scale; };
+    auto yOf = [scale = ScopeScale(area)](float s) { return scale.yOf(s); };
     const float w = area.getWidth();
     const int cols = juce::jmax(1, static_cast<int>(w));
     const double samplesPerPixel = static_cast<double>(span_.displaySamples) / w;

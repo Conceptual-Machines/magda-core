@@ -313,6 +313,17 @@ struct ModInfo {
     // drawn curve.
     bool invertOutput = false;
 
+    /// A one-shot started by a note runs to its end when the note is released early.
+    bool playsThrough = false;
+    /// Whether a trigger restarts a one-shot that has not ended.
+    bool retrigger = true;
+    /// Triggers reach this modifier's own device at their sample, and audio ones are detected on
+    /// the device's own key, by the two settings below.
+    bool sampleAccurate = false;
+    float audioThresholdDb = -20.0f;
+    /// How long the key has to stay under the threshold before it can trigger again.
+    float audioHoldMs = 50.0f;
+
     // MSEG loop region (for Custom waveform)
     bool useLoopRegion = false;  // Enable loop between loopStart and loopEnd
     float loopStart = 0.0f;      // Loop region start phase (0-1)

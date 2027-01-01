@@ -48,7 +48,8 @@ struct CompiledPluginSpec {
     // still worded the way the retired device was named.
     const char* const* loadAliases = nullptr;
     int loadAliasCount = 0;
-    bool isInstrument = false;  // synth/MIDI instrument vs effect (browser + placement)
+    bool isInstrument = false;         // synth/MIDI instrument vs effect (browser + placement)
+    bool expandableFaceplate = false;  // the slot offers to lend its faceplate to the arrangement
 };
 
 /// All compiled-plugin specs known to the current host, in stable iteration order.

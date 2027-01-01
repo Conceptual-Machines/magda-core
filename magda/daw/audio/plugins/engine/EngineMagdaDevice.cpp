@@ -289,6 +289,27 @@ void EngineMagdaDevice::writeParameters(const magda::engine::DeviceParams& param
         if (values.empty())
             continue;
 
+        if (values.numSegments() > 1) {
+            std::array<sdk::ParameterSegment,
+                       magda::engine::ResolvedParams::kDefaultSegmentCapacity>
+                segments;
+            const auto normalized = [&](float position) {
+                return magda::ParameterUtils::realToNormalized(
+                    magda::ParameterUtils::normalizedToReal(position, values.domain()),
+                    mapping.info);
+            };
+            const auto count =
+                std::min(segments.size(), static_cast<std::size_t>(values.numSegments()));
+            for (std::size_t i = 0; i < count; ++i) {
+                const auto& from = values.segments()[i];
+                segments[i] = {from.startSample, normalized(from.startValue),
+                               normalized(from.endValue)};
+            }
+            device_->setParameterSegments(slot, std::span{segments}.first(count));
+            mapping.written = std::numeric_limits<float>::quiet_NaN();
+            continue;
+        }
+
         const auto position = values.segments().front().startValue;
         if (position != mapping.position || values.domain() != mapping.domain) {
             mapping.position = position;
@@ -310,6 +331,7 @@ void EngineMagdaDevice::writeParameters(const magda::engine::DeviceParams& param
 void EngineMagdaDevice::process(magda::engine::DeviceBlock& block) {
     writeParameters(block.params);
     device_->setBypassed(block.bypassed);
+    device_->setCurveClock(block.curve);
 
     const auto numSamples = static_cast<int>(block.audio.getNumSamples());
     const auto numChannels =

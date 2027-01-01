@@ -64,6 +64,8 @@ void rearmOneShotIfNeeded(ModInfo& mod, bool triggerRequested) {
 bool canRetrigger(const ModInfo& mod) {
     if (!mod.oneShot)
         return true;
+    if (!mod.retrigger)
+        return false;
 
     switch (mod.triggerMode) {
         case LFOTriggerMode::MIDI:
@@ -581,7 +583,39 @@ void TrackManager::setModTriggerMode(const ChainNodePath& path, int modIndex, LF
     auto node = resolveChainNode(path);
     if (!indexInRange(node.mods, modIndex))
         return;
+    if (const auto& mod = (*node.mods)[modIndex]; mod.sampleAccurate) {
+        setModCurveTrigger(path, modIndex,
+                           {.mode = mode,
+                            .retrigger = mod.retrigger,
+                            .thresholdDb = mod.audioThresholdDb,
+                            .holdMs = mod.audioHoldMs});
+        return;
+    }
     (*node.mods)[modIndex].triggerMode = mode;
+    notifyDeviceModifiersChanged(path.trackId);
+}
+
+void TrackManager::setModCurveTrigger(const ChainNodePath& path, int modIndex,
+                                      const ModCurveTrigger& trigger) {
+    auto node = resolveChainNode(path);
+    if (!indexInRange(node.mods, modIndex))
+        return;
+    auto& mod = (*node.mods)[modIndex];
+    mod.triggerMode = trigger.mode;
+    mod.retrigger = trigger.retrigger;
+    mod.audioThresholdDb = std::clamp(trigger.thresholdDb, -60.0f, 0.0f);
+    mod.audioHoldMs = std::clamp(trigger.holdMs, 0.0f, 1000.0f);
+    mod.sampleAccurate = true;
+
+    // The source track stays when the trigger moves between its notes and its audio.
+    if (auto* device = getDeviceInChainByPath(path);
+        device != nullptr && device->sidechain.isActive() &&
+        (trigger.mode == LFOTriggerMode::MIDI || trigger.mode == LFOTriggerMode::Audio)) {
+        const auto type = trigger.mode == LFOTriggerMode::Audio ? SidechainConfig::Type::Audio
+                                                                : SidechainConfig::Type::MIDI;
+        if (device->sidechain.type != type)
+            setSidechainSource(device->id, device->sidechain.sourceTrackId, type);
+    }
     notifyDeviceModifiersChanged(path.trackId);
 }
 

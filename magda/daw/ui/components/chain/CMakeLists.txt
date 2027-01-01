@@ -97,7 +97,7 @@ target_sources(magda_daw_app PRIVATE
     custom_ui/SamplerZoneList.cpp
     custom_ui/SamplerZoneEditor.cpp
     custom_ui/SamplerZoneRow.cpp
-    custom_ui/SidechainUI.cpp
+    custom_ui/GainEnvelopeUI.cpp
     custom_ui/ImpulseResponseUI.cpp
     custom_ui/MonitorCorrectionUI.cpp
     custom_ui/FaustMeterPanel.cpp
@@ -111,6 +111,7 @@ target_sources(magda_daw_app PRIVATE
     custom_ui/HaloUI.cpp
     custom_ui/NimbusUI.cpp
     custom_ui/SpectralFxUI.cpp
+    custom_ui/TransientUI.cpp
     custom_ui/StruckInstrumentUI.cpp
     custom_ui/AdsrGraph.cpp
     custom_ui/SequencerFaceplate.cpp
@@ -242,6 +243,7 @@ target_sources(magda_daw_app PRIVATE
     custom_ui/HaloUI.hpp
     custom_ui/NimbusUI.hpp
     custom_ui/SpectralFxUI.hpp
+    custom_ui/TransientUI.hpp
     custom_ui/DeviceTelemetrySources.hpp
     custom_ui/RenderedDeviceQuery.hpp
     custom_ui/SequencerFaceplate.hpp

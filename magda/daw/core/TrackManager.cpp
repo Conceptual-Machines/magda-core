@@ -2284,7 +2284,7 @@ void TrackManager::stampDefaultKitIfMissing(DeviceInfo& dev) {
     dev.kitRows = PluginPreferences::getInstance().defaultKitRows(identifier);
 }
 
-void TrackManager::seedSidechainModIfMissing(DeviceInfo& dev, const ChainNodePath& devicePath) {
+void TrackManager::seedGainEnvelopeModIfMissing(DeviceInfo& dev, const ChainNodePath& devicePath) {
     const auto* spec = daw::audio::findInternalPluginSpec(dev.pluginId);
     if (spec == nullptr || !daw::audio::internalPluginHasTag(*spec, "sidechain") ||
         spec->defaultModulationParamIndex < 0)
@@ -2293,13 +2293,10 @@ void TrackManager::seedSidechainModIfMissing(DeviceInfo& dev, const ChainNodePat
         return;
 
     ModInfo mod(0);
-    mod.name = "Duck";
+    mod.name = "Gain Curve";
     mod.waveform = LFOWaveform::Custom;
     mod.curvePreset = CurvePreset::Custom;
-    // The drawn curve is the audible gain envelope: 0 at note-on (fully
-    // ducked) easing back up to 1 (full level) over one cycle - the classic
-    // sidechain shape. Positive tension keeps it low early and steepens into
-    // the recovery. One-shot holds the end value (full level) between notes.
+    // The drawn curve is the gain: silence at the trigger, easing back to 0 dB at the top.
     CurvePointData start;
     start.phase = 0.0f;
     start.value = 0.0f;
@@ -2308,16 +2305,15 @@ void TrackManager::seedSidechainModIfMissing(DeviceInfo& dev, const ChainNodePat
     end.phase = 1.0f;
     end.value = 1.0f;
     mod.curvePoints = {start, end};
-    // Applied output is (1 - curve): the engine receives duck amount, so an
-    // inactive modifier (untriggered/gated forces output 0) means unity gain.
+    // Inverted, so an inactive modifier, which outputs 0, means unity gain.
     mod.invertOutput = true;
     mod.triggerMode = LFOTriggerMode::MIDI;
     mod.tempoSync = true;
     mod.syncDivision = SyncDivision::Quarter;
     mod.oneShot = true;
-    // Full negative depth on the duck output: gain = 1 - depth * (1 - curve),
-    // i.e. at full depth the gain follows the drawn curve exactly. The
-    // faceplate's depth control edits this link amount.
+    mod.playsThrough = true;
+    mod.sampleAccurate = true;
+    // At full amount the gain is the curve. The faceplate's Depth edits this.
     mod.addLink(ControlTarget::pluginParam(devicePath, spec->defaultModulationParamIndex), -1.0f);
     dev.mods.push_back(mod);
 }
@@ -2342,7 +2338,8 @@ DeviceId TrackManager::addDeviceToTrack(TrackId trackId, const DeviceInfo& devic
                                   ChainNodePath::topLevelDevice(trackId, newDevice.id));
         if (ranOutOfIds(savedIds))
             return INVALID_DEVICE_ID;
-        seedSidechainModIfMissing(newDevice, ChainNodePath::topLevelDevice(trackId, newDevice.id));
+        seedGainEnvelopeModIfMissing(newDevice,
+                                     ChainNodePath::topLevelDevice(trackId, newDevice.id));
         track->chain.fxChainElements.push_back(makeDeviceElement(newDevice));
         notifyTrackDevicesChanged(trackId);
         notifyDeviceAdded(ChainNodePath::topLevelDevice(trackId, newDevice.id), newDevice);
@@ -2374,7 +2371,8 @@ DeviceId TrackManager::addDeviceToTrack(TrackId trackId, const DeviceInfo& devic
                                   ChainNodePath::topLevelDevice(trackId, newDevice.id));
         if (ranOutOfIds(savedIds))
             return INVALID_DEVICE_ID;
-        seedSidechainModIfMissing(newDevice, ChainNodePath::topLevelDevice(trackId, newDevice.id));
+        seedGainEnvelopeModIfMissing(newDevice,
+                                     ChainNodePath::topLevelDevice(trackId, newDevice.id));
 
         // Clamp insert index to valid range
         int maxIndex = static_cast<int>(track->chain.fxChainElements.size());
@@ -2424,11 +2422,11 @@ DeviceId TrackManager::addDeviceToPostFx(TrackId trackId, const DeviceInfo& devi
         return INVALID_DEVICE_ID;
     }
 
-    // The Sidechain device cannot work post-fader: device mods only sync for
-    // main-chain devices, so its bundled duck modulator would never run (and
+    // The Gain Envelope cannot work post-fader: device mods only sync for
+    // main-chain devices, so its bundled curve would never run (and
     // this path does not seed it). Reject instead of creating a dead insert.
     if (daw::audio::internalPluginHasTag(device.pluginId, "sidechain")) {
-        DBG("Cannot add Sidechain device to post-fx chain");
+        DBG("Cannot add Gain Envelope to post-fx chain");
         return INVALID_DEVICE_ID;
     }
 

@@ -10,6 +10,7 @@
 #include <magda/sdk/device/Device.hpp>
 #include <ranges>
 
+#include "core/CurveClock.hpp"
 #include "core/ParameterDescriptorAdapter.hpp"
 #include "core/ParameterInfo.hpp"
 #include "core/SidechainPort.hpp"
@@ -56,6 +57,9 @@ class MagdaDevice : public sdk::Device {
      *        itself because it is part of the output stage (#3831). Audio thread.
      */
     virtual void setBypassed(bool /*bypassed*/) {}
+
+    /// Where the device's own level curve is over the next block. Audio thread.
+    virtual void setCurveClock(const CurveClock& /*clock*/) {}
 
     /// Whether latencySamples() may move between prepares, and is safe to read at any time.
     virtual bool latencyMovesWhilePrepared() const {

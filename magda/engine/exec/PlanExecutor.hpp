@@ -1231,6 +1231,11 @@ class PlanExecutor {
                                           table->drivenIn(window));
     }
 
+    /// Play device op @p id's level curve against its key, and say where the curve is.
+    magda::CurveClock playLevelCurve(OpId id, const juce::dsp::AudioBlock<const float>& input,
+                                     const juce::dsp::AudioBlock<const float>& sidechain,
+                                     const BlockInfo& block, int numSamples);
+
     /// Read one modulation tap: hand the source's level to the followers
     /// listening to it, and its rises and falls to the triggered ones.
     void renderModSource(OpId id, const BlockInfo& block);
@@ -1284,6 +1289,9 @@ class PlanExecutor {
     /// once here so the audio thread never hashes a DeviceKey. Cached from
     /// one table's layout, which is what paramLayout_ below is for.
     std::vector<ParamTable::DeviceWindow> paramWindowForOp_;
+
+    /// Per Device op, the level curve among the device's own modifiers, or -1.
+    std::vector<int> levelCurveForOp_;
 
     /// Identity of the layout those windows were cached from. A table with
     /// another one puts different parameters at the same indices, and the

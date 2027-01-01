@@ -14,6 +14,7 @@
 #include "core/DeviceInfo.hpp"
 #include "core/DeviceUiContext.hpp"
 #include "core/SelectionManager.hpp"
+#include "custom_ui/RenderedDeviceQuery.hpp"
 
 namespace magda::daw::audio {
 class ArpeggiatorPlugin;
@@ -45,7 +46,7 @@ class StruckInstrumentUI;
 class SpectrumAnalyzerUI;
 class SpectrumTelemetrySource;
 class SamplerUI;
-class SidechainUI;
+class GainEnvelopeUI;
 class SpectralFxUI;
 class SpectralFxTelemetrySource;
 class StepSequencerUI;
@@ -276,6 +277,8 @@ class DeviceCustomUIManager {
     // inside the slot's own plugin override. Empty for a hosted external plugin.
     std::shared_ptr<daw::audio::MagdaDevice> liveDevice() const;
     /// The faceplate registered for the device's plugin id, if one is (#3535).
+    /// The device the engine renders at this slot, following its path.
+    RenderedDeviceQuery queryRenderedDevice() const;
     bool createRegisteredFaceplate(const magda::DeviceInfo& device, juce::Component& parent,
                                    const Callbacks& callbacks);
     bool createSamplerUI(const magda::DeviceInfo& device, juce::Component& parent,
@@ -326,7 +329,7 @@ class DeviceCustomUIManager {
     std::unique_ptr<MateriaUI> materiaUI_;
     std::unique_ptr<NimbusUI> nimbusUI_;
     std::unique_ptr<StruckInstrumentUI> struckUI_;
-    std::unique_ptr<SidechainUI> sidechainUI_;
+    std::unique_ptr<GainEnvelopeUI> gainEnvelopeUI_;
     std::unique_ptr<SpectralFxUI> spectralFxUI_;
     std::unique_ptr<ImpulseResponseUI> impulseResponseUI_;
     std::unique_ptr<ChordPanelContent> chordEngineUI_;

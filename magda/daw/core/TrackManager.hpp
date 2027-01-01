@@ -672,7 +672,7 @@ class TrackManager : public daw::audio::DeviceIdAllocator, public daw::audio::De
     // (after prepareNewDevice assigns the id), not inside prepareNewDevice.
     // No-op for other devices or when mods already exist (duplication keeps
     // the user's curve). Deserialized projects never pass through here.
-    static void seedSidechainModIfMissing(DeviceInfo& dev, const ChainNodePath& devicePath);
+    static void seedGainEnvelopeModIfMissing(DeviceInfo& dev, const ChainNodePath& devicePath);
 
     /**
      * @brief Give a device added fresh its plugin's default preset (#3311).
@@ -1258,6 +1258,16 @@ class TrackManager : public daw::audio::DeviceIdAllocator, public daw::audio::De
     /// An Extension modulator's state, as its type reads it (#3638). Ignored on other kinds.
     void setModExtensionState(const ChainNodePath& path, int modIndex, const juce::var& state);
     void setModTriggerMode(const ChainNodePath& path, int modIndex, LFOTriggerMode mode);
+
+    /// What starts a device's own level curve (ModInfo::sampleAccurate).
+    struct ModCurveTrigger {
+        LFOTriggerMode mode = LFOTriggerMode::MIDI;
+        bool retrigger = true;
+        float thresholdDb = -20.0f;
+        float holdMs = 50.0f;
+    };
+    void setModCurveTrigger(const ChainNodePath& path, int modIndex,
+                            const ModCurveTrigger& trigger);
 
     /// Where in the source track's chain this modifier listens. Only means
     /// anything for one that listens to audio: a follower, or a level trigger.

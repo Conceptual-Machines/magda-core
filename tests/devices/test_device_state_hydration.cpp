@@ -7,9 +7,9 @@
 #include "../../magda/daw/audio/plugins/ArpeggiatorPlugin.hpp"
 #include "../../magda/daw/audio/plugins/DevicePluginHandle.hpp"
 #include "../../magda/daw/audio/plugins/DeviceStateHydration.hpp"
+#include "../../magda/daw/audio/plugins/GainEnvelopePlugin.hpp"
 #include "../../magda/daw/audio/plugins/InternalPluginRegistry.hpp"
 #include "../../magda/daw/audio/plugins/MagdaDevice.hpp"
-#include "../../magda/daw/audio/plugins/SidechainPlugin.hpp"
 #include "../../magda/daw/audio/plugins/compiled/CompiledPluginRegistry.hpp"
 #include "../../magda/daw/core/DeviceParamMigrations.hpp"
 #include "../../magda/daw/core/DeviceState.hpp"
@@ -125,49 +125,49 @@ TEST_CASE("Unmarked two-era sidechain documents resolve released-state-first",
     // The sidechain was wrapped before the marker existed, so its unmarked
     // documents have two eras. Any value outside [0, 1] proves the display era.
     SECTION("a 0.19 display document is identified by its out-of-range value") {
-        auto device = internalDevice(daw::audio::SidechainPlugin::xmlTypeName);
+        auto device = internalDevice(daw::audio::GainEnvelopePlugin::xmlTypeName);
 
         ds::Doc doc;
         doc.deviceType = device.pluginId;
-        doc.params.push_back({daw::audio::SidechainPlugin::kGainParamIndex, "gain", 0.8f});
-        doc.params.push_back({daw::audio::SidechainPlugin::kReleaseParamIndex, "release", 15.0f});
+        doc.params.push_back({daw::audio::GainEnvelopePlugin::kGainParamIndex, "gain", 0.8f});
+        doc.params.push_back({daw::audio::GainEnvelopePlugin::kRiseParamIndex, "release", 15.0f});
         device.pluginState = ds::encode(doc);
 
         REQUIRE(hydration::hydrateParametersFromDeviceState(device));
-        CHECK(paramAt(device, daw::audio::SidechainPlugin::kReleaseParamIndex)->currentValue ==
+        CHECK(paramAt(device, daw::audio::GainEnvelopePlugin::kRiseParamIndex)->currentValue ==
               Catch::Approx(15.0f));
-        CHECK(paramAt(device, daw::audio::SidechainPlugin::kGainParamIndex)->currentValue ==
+        CHECK(paramAt(device, daw::audio::GainEnvelopePlugin::kGainParamIndex)->currentValue ==
               Catch::Approx(0.8f));
     }
 
     SECTION("the all-unit-interval residue reads as normalised") {
-        auto device = internalDevice(daw::audio::SidechainPlugin::xmlTypeName);
+        auto device = internalDevice(daw::audio::GainEnvelopePlugin::xmlTypeName);
 
         ds::Doc doc;
         doc.deviceType = device.pluginId;
-        doc.params.push_back({daw::audio::SidechainPlugin::kAttackParamIndex, "attack", 0.5f});
+        doc.params.push_back({daw::audio::GainEnvelopePlugin::kFallParamIndex, "attack", 0.5f});
         device.pluginState = ds::encode(doc);
 
         REQUIRE(hydration::hydrateParametersFromDeviceState(device));
 
         const auto info =
-            slotMetadata(device.pluginId, daw::audio::SidechainPlugin::kAttackParamIndex);
+            slotMetadata(device.pluginId, daw::audio::GainEnvelopePlugin::kFallParamIndex);
         const auto expected = ParameterUtils::normalizedToReal(0.5f, info);
-        CHECK(paramAt(device, daw::audio::SidechainPlugin::kAttackParamIndex)->currentValue ==
+        CHECK(paramAt(device, daw::audio::GainEnvelopePlugin::kFallParamIndex)->currentValue ==
               Catch::Approx(expected).margin(1.0e-3));
     }
 
     SECTION("pre-0.20 provenance overrides the residue rule") {
-        auto device = internalDevice(daw::audio::SidechainPlugin::xmlTypeName);
+        auto device = internalDevice(daw::audio::GainEnvelopePlugin::xmlTypeName);
 
         ds::Doc doc;
         doc.deviceType = device.pluginId;
-        doc.params.push_back({daw::audio::SidechainPlugin::kAttackParamIndex, "attack", 0.5f});
+        doc.params.push_back({daw::audio::GainEnvelopePlugin::kFallParamIndex, "attack", 0.5f});
         device.pluginState = ds::encode(doc);
 
         REQUIRE(hydration::hydrateParametersFromDeviceState(
             device, hydration::provenanceFromMagdaVersion("0.19.2")));
-        CHECK(paramAt(device, daw::audio::SidechainPlugin::kAttackParamIndex)->currentValue ==
+        CHECK(paramAt(device, daw::audio::GainEnvelopePlugin::kFallParamIndex)->currentValue ==
               Catch::Approx(0.5f));
     }
 }

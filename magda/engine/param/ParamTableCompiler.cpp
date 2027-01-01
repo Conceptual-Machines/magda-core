@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <magda/sdk/curve/AutomationCurve.hpp>
 #include <map>
 #include <queue>
@@ -304,6 +305,7 @@ class Builder {
     void resolveLinks();
     void orderAndBreakCycles();
     void flattenLinks();
+    void markSegmentAccurate();
     void markDriven();
     void orderMoving();
 
@@ -423,6 +425,16 @@ void Builder::allocateMods(const Node& node) {
         modifier.startDelay = mod.startDelay;
         modifier.velocityDepth = mod.velocityDepth;
         modifier.velocityCurve = mod.velocityCurve;
+        modifier.retrigger = mod.retrigger;
+        modifier.sampleAccurate = mod.sampleAccurate && mod.type == magda::ModType::LFO &&
+                                  node.scope.scope == ParamKey::Scope::Device;
+        modifier.triggerThreshold = std::pow(10.0f, mod.audioThresholdDb / 20.0f);
+        modifier.triggerHoldSeconds = mod.audioHoldMs * 0.001f;
+        if (mod.playsThrough && mod.oneShot && mod.triggerMode == magda::LFOTriggerMode::MIDI) {
+            modifier.playsThrough = true;
+            modifier.lfo.gateOnTrigger = false;
+            modifier.lfo.startGated = true;
+        }
         modifier.random = randomSettingsOf(mod);
         modifier.follower = followerSettingsOf(mod);
 
@@ -1149,6 +1161,15 @@ void Builder::flattenLinks() {
     }
 }
 
+/// A parameter a sample-accurate modifier drives is read inside the block.
+void Builder::markSegmentAccurate() {
+    for (ParamId param = 0; param < static_cast<ParamId>(table_.keys.size()); ++param)
+        for (const auto& link : table_.linksFor(param))
+            if (link.source.kind == ParamSourceRef::Kind::Modifier &&
+                table_.modifiers[static_cast<std::size_t>(link.source.index)].sampleAccurate)
+                table_.specs[static_cast<std::size_t>(param)].segmentAccurate = true;
+}
+
 /// After the lanes and links are flattened, since it is read off both (#2629).
 void Builder::markDriven() {
     for (ParamId param = 0; param < static_cast<ParamId>(table_.keys.size()); ++param)
@@ -1187,6 +1208,7 @@ ParamTable Builder::run(const RenderPlan& plan, const std::vector<magda::TrackIn
     orderAndBreakCycles();
     flattenLinks();
     flattenCurves();
+    markSegmentAccurate();
     markDriven();
     orderMoving();
 

@@ -855,7 +855,7 @@ void NodeComponent::setHeaderSubtitle(const juce::String& text,
     if (text == headerSubtitle_.getText() &&
         shade == headerSubtitle_.findColour(juce::Label::textColourId))
         return;
-    const bool relayout = text.isEmpty() != headerSubtitle_.getText().isEmpty();
+    const bool relayout = text != headerSubtitle_.getText();
     headerSubtitle_.setText(text, juce::dontSendNotification);
     headerSubtitle_.setColour(juce::Label::textColourId, shade);
     if (relayout)

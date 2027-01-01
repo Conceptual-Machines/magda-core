@@ -36,6 +36,7 @@ add_library(magda_portable_devices STATIC
     faust/effects/Reverb.cpp
     faust/effects/RingMod.cpp
     faust/effects/Saturator.cpp
+    faust/effects/Transient.cpp
     faust/effects/Utility.cpp
     keys/Keys.cpp
     keys/KeysModel.cpp

@@ -584,6 +584,20 @@ void resolveParamSteps(const ParamTable& table, ResolvedParams& out,
     out.markResolved(table.serial);
 }
 
+void resolveParamsDrivenBy(int modifier, const ParamTable& table, ResolvedParams& out,
+                           const ModRuntime& mods, const BlockInfo& block, ParamId first,
+                           int count) {
+    std::array<ModContribution, 64> links;
+    std::array<ParamSegment, ResolvedParams::kDefaultSegmentCapacity> segments;
+    const int end = std::min(first + count, table.size());
+    for (ParamId param = std::max(first, 0); param < end; ++param)
+        if (std::ranges::any_of(table.linksFor(param), [modifier](const ParamLink& link) {
+                return link.source.kind == ParamSourceRef::Kind::Modifier &&
+                       link.source.index == modifier;
+            }))
+            resolveOneParam(table, out, &mods, links, segments, block, param);
+}
+
 void resolveInputParams(const ParamTable& table, ResolvedParams& out, ResolvedParams& scratch,
                         std::span<ModContribution> links, std::span<ParamSegment> segments,
                         const BlockInfo& block, const ModRuntime& mods,
