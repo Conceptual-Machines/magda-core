@@ -3,6 +3,8 @@
 
 #include "custom_ui/SamplerZoneList.hpp"
 
+#include <algorithm>
+
 #include "ui/themes/ActiveTheme.hpp"
 #include "ui/themes/FontManager.hpp"
 
@@ -45,6 +47,14 @@ void SamplerZoneList::setZones(const std::vector<Zone>& zones, int selected) {
     }
     for (size_t i = 0; i < zones.size(); ++i)
         rows_[i]->setZone(zones[i], static_cast<int>(i), static_cast<int>(i) == selected);
+
+    // One column past the last in use, so a click can start the next variation.
+    constexpr int kMinColumns = 4, kMaxColumns = 16;
+    int last = 0;
+    for (const auto& zone : zones)
+        last = std::max(last, zone.variation);
+    for (auto& row : rows_)
+        row->setVariationColumns(std::clamp(last + 1, kMinColumns, kMaxColumns));
     resized();
 }
 
@@ -56,7 +66,7 @@ int SamplerZoneList::rowAt(juce::Point<int> position) const {
 }
 
 juce::Rectangle<int> SamplerZoneList::tabBounds(SamplerZoneRow::View view) const {
-    const int width = getWidth() / 3;
+    const int width = getWidth() / 4;
     return juce::Rectangle<int>(width * static_cast<int>(view), 0, width, kTabsHeight);
 }
 
@@ -81,8 +91,8 @@ void SamplerZoneList::resized() {
 }
 
 void SamplerZoneList::mouseDown(const juce::MouseEvent& e) {
-    for (const auto view :
-         {SamplerZoneRow::View::Mix, SamplerZoneRow::View::Key, SamplerZoneRow::View::Velocity})
+    for (const auto view : {SamplerZoneRow::View::Mix, SamplerZoneRow::View::Key,
+                            SamplerZoneRow::View::Velocity, SamplerZoneRow::View::Variation})
         if (tabBounds(view).contains(e.getPosition())) {
             view_ = view;
             resized();
@@ -99,6 +109,8 @@ juce::String SamplerZoneList::getTooltip() {
         return "Key: show the range of notes that plays each zone";
     if (tabBounds(SamplerZoneRow::View::Velocity).contains(mouse))
         return "Velocity: show the range of velocities that plays each zone";
+    if (tabBounds(SamplerZoneRow::View::Variation).contains(mouse))
+        return "Variation: show the turn each zone plays in. Click a column to choose it";
     return "Zones: drop samples here to add them";
 }
 
@@ -107,7 +119,8 @@ void SamplerZoneList::paint(juce::Graphics& g) {
     g.setFont(FontManager::getInstance().getMonoFont(10.0f).withExtraKerningFactor(0.08f));
     for (const auto& [view, name] :
          {std::pair{SamplerZoneRow::View::Mix, "MIX"}, std::pair{SamplerZoneRow::View::Key, "KEY"},
-          std::pair{SamplerZoneRow::View::Velocity, "VEL"}}) {
+          std::pair{SamplerZoneRow::View::Velocity, "VEL"},
+          std::pair{SamplerZoneRow::View::Variation, "VAR"}}) {
         const auto tab = tabBounds(view);
         const bool active = view == view_;
         g.setColour(ActiveTheme::getColour(active ? ActiveTheme::DEVICE_VALUE_TEXT

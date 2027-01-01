@@ -54,6 +54,7 @@ SamplerZoneRow::SamplerZoneRow() {
         styleVariation();
         if (!dragging_)
             edit(zone_);
+        repaint();
     };
     variationLabel_.setTooltip("Variation: a note plays one variation, then the next note the "
                                "next. Zones with no number always play");
@@ -112,9 +113,9 @@ void SamplerZoneRow::setView(View view) {
     const bool mix = view == View::Mix;
     gainLabel_.setVisible(mix);
     removeButton_.setVisible(mix);
-    zoneBar_.setVisible(!mix);
+    zoneBar_.setVisible(view == View::Key || view == View::Velocity);
     zoneBar_.setAxis(view == View::Key ? ZoneBar::Axis::Key : ZoneBar::Axis::Velocity);
-    variationLabel_.setVisible(view == View::Velocity);
+    variationLabel_.setVisible(view == View::Variation);
     resized();
     repaint();
 }
@@ -166,6 +167,31 @@ void SamplerZoneRow::paint(juce::Graphics& g) {
 
     if (view_ == View::Mix)
         device_shell::paintGainSlider(g, gainLabel_.getBounds(), gainLabel_.getValue(), kMinGainDb);
+    else if (view_ == View::Variation)
+        paintColumns(g);
+}
+
+void SamplerZoneRow::setVariationColumns(int columns) {
+    columns_ = columns;
+    repaint();
+}
+
+juce::Rectangle<float> SamplerZoneRow::columnBounds(int variation) const {
+    const auto area = columnArea_.toFloat();
+    const float width = area.getWidth() / static_cast<float>(columns_);
+    return {area.getX() + width * static_cast<float>(variation - 1), area.getY(), width - 2.0f,
+            area.getHeight()};
+}
+
+// The variation the zone plays in is lit; one without a number plays in all of them.
+void SamplerZoneRow::paintColumns(juce::Graphics& g) const {
+    for (int variation = 1; variation <= columns_; ++variation) {
+        const bool lit = variation == zone_.variation;
+        const auto colour = ActiveTheme::getColour(
+            lit || zone_.variation == 0 ? ActiveTheme::DEVICE_BLUE : ActiveTheme::DEVICE_GRAPH_BG);
+        g.setColour(zone_.variation == 0 ? colour.withAlpha(0.35f) : colour);
+        g.fillRoundedRectangle(columnBounds(variation), 2.0f);
+    }
 }
 
 void SamplerZoneRow::resized() {
@@ -181,9 +207,11 @@ void SamplerZoneRow::resized() {
         return;
     }
 
-    if (view_ == View::Velocity) {
+    if (view_ == View::Variation) {
         variationLabel_.setBounds(area.removeFromRight(28).withSizeKeepingCentre(28, 20));
         area.removeFromRight(4);
+        columnArea_ = area.withSizeKeepingCentre(area.getWidth(), 20);
+        return;
     }
     zoneBar_.setBounds(area);
 }
@@ -204,7 +232,17 @@ void SamplerZoneRow::mouseExit(const juce::MouseEvent&) {
 }
 
 void SamplerZoneRow::mouseUp(const juce::MouseEvent& event) {
-    if (event.eventComponent == this && contains(event.getPosition()) && onSelect)
+    if (event.eventComponent != this || !contains(event.getPosition()))
+        return;
+    if (view_ == View::Variation)
+        for (int variation = 1; variation <= columns_; ++variation)
+            if (columnBounds(variation).contains(event.position)) {
+                auto zone = zone_;
+                zone.variation = variation == zone.variation ? 0 : variation;
+                edit(zone);
+                return;
+            }
+    if (onSelect)
         onSelect(index_);
 }
 
