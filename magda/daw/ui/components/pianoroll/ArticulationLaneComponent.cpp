@@ -168,10 +168,8 @@ juce::String ArticulationLaneComponent::headerText() const {
     const auto* owner = track();
     if (owner == nullptr)
         return "No track";
-    const auto source = articulations::sourceDevice(*owner);
-    for (const auto& device : articulations::stateDevices(*owner))
-        if (device.id == source)
-            return device.name;
+    if (const auto source = articulations::sourceOf(*owner))
+        return source->name;
     if (owner->articulationSet.articulations.empty())
         return "Set up...";
     return owner->articulationSet.name.isNotEmpty() ? owner->articulationSet.name
@@ -461,25 +459,25 @@ void ArticulationLaneComponent::addSetupItems(juce::PopupMenu& menu) {
             safeThis->openEditor();
     });
 
-    const auto devices = articulations::stateDevices(*owner);
-    if (devices.empty())
+    const auto sources = articulations::stateSources(*owner);
+    if (sources.empty())
         return;
-    const auto source = articulations::sourceDevice(*owner);
+    const auto current = articulations::sourceOf(*owner);
     const auto trackId = owner->id;
-    juce::PopupMenu sources;
-    sources.addItem("The Track's Set", !owner->frozen, source == INVALID_DEVICE_ID,
-                    [trackId] { articulations::setTrackSource(trackId, INVALID_DEVICE_ID); });
-    for (const auto& device : devices)
-        sources.addItem(device.name, !owner->frozen, source == device.id,
-                        [trackId, id = device.id] { articulations::setTrackSource(trackId, id); });
-    menu.addSubMenu("Choose From", sources);
+    juce::PopupMenu choices;
+    choices.addItem("The Track's Set", !owner->frozen, !current,
+                    [trackId] { articulations::setTrackSource(trackId); });
+    for (const auto& source : sources)
+        choices.addItem(source.name, !owner->frozen, current && current->sameAs(source),
+                        [trackId, source] { articulations::setTrackSource(trackId, source); });
+    menu.addSubMenu("Choose From", choices);
 }
 
 void ArticulationLaneComponent::headerClicked(juce::Rectangle<int> area) {
     const auto* owner = track();
     if (owner == nullptr || owner->frozen)
         return;
-    if (articulations::stateDevices(*owner).empty()) {
+    if (articulations::stateSources(*owner).empty()) {
         openEditor();
         return;
     }

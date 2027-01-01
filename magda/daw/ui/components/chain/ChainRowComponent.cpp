@@ -16,6 +16,7 @@
 #include "core/ParameterUtils.hpp"
 #include "core/SelectionManager.hpp"
 #include "core/TrackCommands.hpp"
+#include "core/UndoManager.hpp"
 #include "layout/DeviceShellPainter.hpp"
 #include "layout/NodeHeaderStyles.hpp"
 #include "ui/components/common/MasterSpeakerButton.hpp"
@@ -49,7 +50,15 @@ ChainRowComponent::ChainRowComponent(RackComponent& owner, magda::TrackId trackI
     nameLabel_.onSelect = [this](const juce::MouseEvent& e) { applySelectionForClick(e.mods); };
     nameLabel_.onTextChange = [this]() {
         auto& tm = magda::TrackManager::getInstance();
-        tm.setChainName(trackId_, rackId_, chainId_, nameLabel_.getText());
+        const auto name = nameLabel_.getText().trim();
+        if (const auto* chain = tm.getChain(trackId_, rackId_, chainId_);
+            chain != nullptr && name.isNotEmpty() && name != chain->name) {
+            magda::ChainPropertyPatch patch;
+            patch.name = name;
+            magda::UndoManager::getInstance().executeCommand(
+                std::make_unique<magda::SetChainPropertiesByPathCommand>(
+                    magda::ChainNodePath::chain(trackId_, rackId_, chainId_), patch));
+        }
         // Re-sync from the model in case the edit was rejected (empty/unchanged),
         // so the label never shows a name the model didn't accept.
         if (const auto* chain = tm.getChain(trackId_, rackId_, chainId_))

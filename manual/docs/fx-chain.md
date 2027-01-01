@@ -181,6 +181,8 @@ Over the chains:
 
 - **Keys** - click to choose variations from the keyboard. The box sets the key of variation 1, **C-2** at first, and the keys above it pick the next ones. Each key's name stands over its number, and the one that is playing is lit. These keys play no sound. While **Keys** is on there are no turns: notes play the variation of the last key you played until you play another, starting with variation 1, and **Order** reads **As Played**. Click **Keys** again to turn them off
 
+The piano roll's [Articulation lane](panels/piano-roll.md#articulations) can choose the variations too, by the names of their chains, whether **Keys** is on or off. Its choice stays until the next articulation, a switch key, or the next time the transport starts.
+
 Projects that used the **VEL** tab's **RR** switch open with those chains numbered in the same order.
 
 ### Use Cases

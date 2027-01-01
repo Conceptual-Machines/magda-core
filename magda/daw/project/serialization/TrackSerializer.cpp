@@ -174,6 +174,8 @@ juce::var ProjectSerializer::serializeTrackInfo(const TrackInfo& track) {
         obj->setProperty("articulationSet", track.articulationSet.toVar());
     if (track.articulationDevice != INVALID_DEVICE_ID)
         obj->setProperty("articulationDevice", track.articulationDevice);
+    if (track.articulationRack != INVALID_RACK_ID)
+        obj->setProperty("articulationRack", track.articulationRack);
     if (track.role != TrackRole::None)
         obj->setProperty("role", juce::String(std::string(trackRoleId(track.role))));
 
@@ -307,6 +309,7 @@ void ProjectSerializer::read(const ser::ObjectReader& in, TrackInfo& outTrack) {
     outTrack.articulationSet =
         ArticulationSet::fromVar(in.get("articulationSet")).value_or(ArticulationSet{});
     in.optional("articulationDevice", outTrack.articulationDevice);
+    in.optional("articulationRack", outTrack.articulationRack);
     // A role this build does not know reads as none (#3504).
     juce::String role;
     in.optional("role", role);

@@ -7,7 +7,8 @@
  *
  * Message thread only. A clip stores names: on its articulation lane, each held until the next
  * event, where an empty name holds nothing, and on a note that has one of its own. The track says
- * what a name means: its articulation set, or the named states of one device on it. A name the
+ * what a name means: its articulation set, the named states of one device on it, or the variations
+ * of one of its racks (#3921). A name the
  * track does not know sends nothing.
  */
 #pragma once
@@ -15,6 +16,7 @@
 #include <juce_core/juce_core.h>
 
 #include <map>
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -23,6 +25,7 @@
 #include "GeneratedMidiEvent.hpp"
 #include "TrackInfo.hpp"
 #include "TypeIds.hpp"
+#include "UndoManager.hpp"
 
 namespace magda::articulations {
 
@@ -36,17 +39,22 @@ struct Choice {
     juce::String detail;
 };
 
-/** @brief A device on the track whose named states the lane can use. */
-struct StateDevice {
-    DeviceId id = INVALID_DEVICE_ID;
+/** @brief A device whose named states, or a rack whose variations, the lane can use. */
+struct StateSource {
+    DeviceId device = INVALID_DEVICE_ID;
+    RackId rack = INVALID_RACK_ID;
     juce::String name;
+
+    bool sameAs(const StateSource& other) const {
+        return device == other.device && rack == other.rack;
+    }
 };
 
-/** @brief The devices in @p track's FX chain that publish named states. */
-std::vector<StateDevice> stateDevices(const TrackInfo& track);
+/** @brief The devices with named states and the racks with variations in @p track's FX chain. */
+std::vector<StateSource> stateSources(const TrackInfo& track);
 
-/** @brief The device whose states @p track's lane uses, or INVALID_DEVICE_ID for its set. */
-DeviceId sourceDevice(const TrackInfo& track);
+/** @brief The device or rack @p track's lane uses, or nothing for its set. */
+std::optional<StateSource> sourceOf(const TrackInfo& track);
 
 /** @brief What the lane offers on @p track, in the order the set or the device lists it. */
 std::vector<Choice> choicesFor(const TrackInfo& track);
@@ -96,7 +104,14 @@ bool setNotes(ClipId clipId, const std::vector<EventId>& noteIds, const juce::St
 bool setTrackSet(TrackId trackId, const ArticulationSet& set,
                  const std::map<juce::String, juce::String>& renames = {});
 
-/** @brief Has the lane use @p device's named states, or the set for INVALID_DEVICE_ID. */
-bool setTrackSource(TrackId trackId, DeviceId device);
+/** @brief Has the lane use the device or the rack of @p source, or the set for neither. */
+bool setTrackSource(TrackId trackId, const StateSource& source = {});
+
+/** @brief A command per clip on the track that uses an articulation in @p renames, to rename it. */
+std::vector<std::unique_ptr<UndoableCommand>> clipRenames(
+    TrackId trackId, const std::map<juce::String, juce::String>& renames);
+
+/** @brief Keeps playback and the lane up with the variations of the racks; call once at start. */
+void followRacks();
 
 }  // namespace magda::articulations

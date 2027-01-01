@@ -2421,6 +2421,7 @@ void PlanExecutor::renderHits(std::size_t i, const OpValue& value, const BlockIn
     HitRouter::Chains chains{.zones = op.zoneRoutes,
                              .routes = op.hitRoutes,
                              .rules = op.hitRules,
+                             .rack = op.key.rackId,
                              .playable = value.playableChains};
     if (const auto selector = chainSelectorFor(i, value); selector >= 0.0f)
         for (std::size_t port = 0; port < op.zoneRoutes.size(); ++port)

@@ -17,15 +17,23 @@ namespace magda {
  *
  * A SysEx under the non-commercial id 0x7D: F0 7D, the device id in four 7-bit bytes, the state,
  * F7. Eight bytes, because juce::MidiMessage allocates for anything longer. It never leaves the
- * app: hosted plug-ins and hardware outputs are not sent it.
+ * app: hosted plug-ins and hardware outputs are not sent it. A rack is addressed by rackTarget(),
+ * and its state is the variation its hits play, less one (#3921).
  */
 struct StateSelectMessage {
     static constexpr int kSize = 8;
     static constexpr int kMaxState = 127;
-    static constexpr DeviceId kMaxDevice = (1 << 28) - 1;
+    /// Set in the address of a rack, whose ids a device may share.
+    static constexpr DeviceId kRackBit = 1 << 27;
+    static constexpr DeviceId kMaxDevice = kRackBit - 1;
 
     DeviceId device = INVALID_DEVICE_ID;
     int state = 0;
+
+    /** @brief What @ref device holds for the rack @p rack. */
+    static constexpr DeviceId rackTarget(RackId rack) {
+        return kRackBit | rack;
+    }
 
     static constexpr bool canAddress(DeviceId device, int state) {
         return device >= 0 && device <= kMaxDevice && state >= 0 && state <= kMaxState;
