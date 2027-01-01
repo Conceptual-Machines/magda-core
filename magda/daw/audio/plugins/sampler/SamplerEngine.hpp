@@ -40,6 +40,10 @@ class SamplerEngine {
     void prepare(double sampleRate);
     /// Every voice silenced at once.
     void stopAll();
+    /// The variations' turns start again (#3916). Audio thread, before the block they start in.
+    void restartVariations() {
+        synth_.restartVariations();
+    }
 
     /**
      * @brief Render one block into @p audio, which it adds to.

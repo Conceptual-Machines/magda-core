@@ -31,7 +31,9 @@ struct SamplerStateIDs {
     static const juce::Identifier zone;
     static const juce::Identifier tune;
     static const juce::Identifier gain;
+    /// Saved before variations had numbers (#3916), and read only.
     static const juce::Identifier roundRobin;
+    static const juce::Identifier variation;
     static const juce::Identifier start;
     static const juce::Identifier end;
     static const juce::Identifier loopStart;
@@ -87,9 +89,11 @@ struct SamplerRegion {
 struct SamplerZoneSettings {
     juce::String source;
     int rootNote = 60;
-    /// Key and velocity ranges, their fades and round robin, as a rack chain's; the selector
-    /// fields are unused.
+    /// Key and velocity ranges and their fades, as a rack chain's; the selector fields are unused.
+    /// `roundRobin` asks numberVariations() for a number.
     magda::ChainZones zones;
+    /// Zones with a variation take turns, those of one number together; 0 always plays (#3916).
+    int variation = 0;
     float tuneCents = 0.0f;
     float gainDb = 0.0f;
     SamplerRegion region;
@@ -137,6 +141,14 @@ inline constexpr SamplerZoneField kSamplerZoneFields[] = {
     {"velocityFadeHigh", &magda::ChainZones::velocityFadeHigh, 0},
 };
 
+/**
+ * @brief Number the variations of the zones set to round robin without one (#3916).
+ *
+ * Each takes the number after the zones before it that it overlaps, which is the order round
+ * robin played them in.
+ */
+void numberVariations(std::vector<SamplerZoneSettings>& zones);
+
 struct SamplerZone {
     SamplerZoneSettings settings;
     std::shared_ptr<const SampleAudio> audio;
@@ -165,6 +177,9 @@ struct SamplerZoneMap {
     /// SamplerPlayback::publish().
     std::bitset<128> switchKeys;
     int firstSwitch = -1;
+    /// When each zone last took a turn, as VariationPicker stamps (#3916). Sized by
+    /// SamplerPlayback::publish(), then the audio thread's alone.
+    mutable std::vector<std::uint32_t> turns;
 
     void findSwitches();
     bool isSwitch(int key) const {

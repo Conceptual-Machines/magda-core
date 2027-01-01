@@ -85,14 +85,16 @@ Each voice runs its own filter. Pick the engine from the dropdown in the tab's h
 
 ## Voice tab
 
-The **VOICE** tab in the left panel holds two controls:
+The **VOICE** tab in the left panel holds four controls:
 
 - **Voice Mode** - **Poly** plays a voice per note. **Mono** plays one note at a time and retriggers on each new note. **Legato** also plays one note at a time, but overlapping notes slide to the new pitch without retriggering. In Mono and Legato, a note plays the first zone that answers it.
+- **Variation Order** - which [variation](#variations) the next note plays. **Forward** goes up the numbers, **Backward** goes down, and **Random** plays any but the last one.
 - **Glide** - portamento time in Mono and Legato, 0 to 2000 ms.
+- **Cut Repeats** - when **On**, a repeated note fades out the one before it in 3 ms, even while it is still releasing. Other notes keep ringing. It applies in **Poly**, and is **Off** by default.
 
 ## Zones
 
-A zone is a sample with its own root note, key and velocity ranges with fades, tune, gain, start and end markers, loop switch, and loop points, and a round-robin switch. Every zone a note's key and velocity fall into plays, scaled by its fades.
+A zone is a sample with its own root note, key and velocity ranges with fades, tune, gain, start and end markers, loop switch, and loop points, and a variation number. Every zone a note's key and velocity fall into plays, scaled by its fades, except that zones with a variation number [take turns](#variations).
 
 With a single sample, the Sampler is one zone whose markers are device parameters: you can automate **START**, **END**, **LOOP IN**, and **LOOP OUT** and link them to macros and modulators. Once there is a zone list, each zone keeps its own markers, root, and loop, and the faceplate edits the selected zone. Editing the list back down to one zone returns it to the single-sample form.
 
@@ -100,21 +102,28 @@ With a single sample, the Sampler is one zone whose markers are device parameter
 
 The **ZONES** tab lists the zones the way a rack lists its chains. Each row shows the zone's file name, or *Zone N* while it has no sample. Click a row to select it; the strip over the waveform then reads the file name with *zone N of M*.
 
-The list has three views:
+The list has four views:
 
 | View | What each row shows |
 |------|---------------------|
 | **MIX** | A gain slider (-48 to 12 dB) and a button to remove the zone |
 | **KEY** | The key range as a bar, with its fades on the shoulders |
-| **VEL** | The velocity range as a bar, and the **RR** switch |
+| **VEL** | The velocity range as a bar, with its fades on the shoulders |
+| **VAR** | The [variation](#variations) the zone plays in, as the lit number, or **All** |
 
 On a range bar, drag an end to set the range, the middle to move it, or a top corner to fade in or out. Double-click for the whole range.
 
 **Add zone** at the foot of the list adds an empty zone. Drop a sample on a zone's row to fill it; the zone keeps its ranges, tune, and gain. Dropping samples elsewhere on the list adds each as a new zone. With a zone list, loading a single sample, by the folder button or by dropping it on the waveform, fills the selected zone instead of replacing the map.
 
-### Round robin
+### Variations
 
-Zones with **RR** on take turns. Of the RR zones a note falls into, only one plays, and the next note plays the next one. Zones with **RR** off always play. Use it to alternate between several takes of the same hit.
+Use variations to alternate between several takes of the same hit. Give each take a number in the **VAR** view by clicking it in the zone's row, and click **+** to start the next variation. There is no count to set: it follows the highest number in use, up to 128. When the numbers don't fit, scroll sideways or drag the bar below the list. Of the numbered zones a note falls into, one variation plays, and the next note plays the next. Zones that share a number play together, such as the close and room microphones of one hit. Zones set to **All** play on every note.
+
+Each set of zones keeps its own turn. Soft and hard hits of a snare step through their own variations, and so does each drum of a kit and each [articulation](#articulations).
+
+**Variation Order** in the [Voice tab](#voice-tab) sets the order for the whole Sampler. The sequence starts again when the transport starts, and **Random** then plays the same sequence, so a render repeats exactly.
+
+Projects that used the earlier **RR** switch open with numbers in the order the zones played.
 
 ### Mapping by name
 
@@ -124,7 +133,7 @@ Each root's key range reaches halfway to its neighbours, and the lowest and high
 
 ### Zone map
 
-The device header's expand button opens the zone map over the selected zone's waveform. Along the top are the selected zone's **Root**, **Low key**, **High key**, **Low vel**, **High vel**, **Tune** (-1200 to 1200 cents), and **Gain** (-48 to 12 dB).
+The device header's expand button opens the zone map over the selected zone's waveform. Along the top are the selected zone's **Root**, **Low key**, **High key**, **Low vel**, **High vel**, **Tune** (-1200 to 1200 cents), **Gain** (-48 to 12 dB), and **Variation** (*Always* when it has no number).
 
 Below them is a grid of key across and velocity up, with each zone drawn as a box and its root as a tick on the box's floor. Drag a box's edges to change its ranges, or its middle to move it; the root moves with it. Right-click a zone for **Remove zone**, or select it and press ++backspace++ or ++delete++.
 
@@ -134,7 +143,7 @@ Drop one sample on the grid to add a zone on the key under the pointer, covering
 
 Drop or load an `.sfz`, `.dspreset` (DecentSampler), `.sf2`, or `.sf3` file to replace the Sampler's zones with the instrument's. The instrument's envelopes and filter go onto the device's own controls. A toast says how many zones came in and lists what the Sampler can't play under *Not imported*.
 
-Envelope, filter, and velocity settings the file doesn't set go back to their defaults, so the previous sound's filter doesn't carry over. **Level**, **Pitch**, **Fine**, **Voice Mode**, and **Glide** keep their values.
+Envelope, filter, and velocity settings the file doesn't set go back to their defaults, so the previous sound's filter doesn't carry over. **Level**, **Pitch**, **Fine**, **Voice Mode**, **Glide**, and **Cut Repeats** keep their values.
 
 ### SFZ
 
@@ -144,11 +153,11 @@ Settings inherit through `<control>`, `<global>`, `<master>`, `<group>`, and `<r
 - root note (`pitch_keycenter`), tune, and transpose. SFZ calls note 60 C4, where MAGDA calls it C3.
 - volume and amplitude, including the global, master, and group volumes
 - offset and end, and loop mode. When the SFZ sets no loop, a loop stored in the WAV file plays.
-- round robin from `seq_length`
+- its variation number, from `seq_position`, or from `lorand` and `hirand`, which also set **Variation Order** to **Random**. Random variations play equally often, whatever the size of their ranges. A file with both kinds plays them all in turn, and the toast says so.
 
 The amplitude, pitch, and filter envelopes, and the filter type, cutoff, resonance, key tracking, and velocity tracking, are device-wide on the Sampler, so they come from the first region. Regions that set them differently are listed in the toast.
 
-Layers switched by MIDI CC or MIDI program keep only what plays at load time: each CC at its `set_cc` value, and program 0. Other features the Sampler can't play are listed in the toast rather than imported, among them LFOs, CC modulation, choke groups, velocity curves, release triggers, and random round robin (which plays in turn).
+Layers switched by MIDI CC or MIDI program keep only what plays at load time: each CC at its `set_cc` value, and program 0. Other features the Sampler can't play are listed in the toast rather than imported, among them LFOs, CC modulation, choke groups, velocity curves, and release triggers.
 
 #### Articulations
 
@@ -163,7 +172,7 @@ Each articulation's samples come in as zones of their own, so the zone list show
 
 ### DecentSampler
 
-The same settings are read from a `.dspreset`'s groups and samples. Low-pass, band-pass, high-pass, and notch filter effects map onto the Sampler's filter; other effects are listed as not imported.
+The same settings are read from a `.dspreset`'s groups and samples, with `seqPosition` as the variation number and the random modes of `seqMode` as **Random**. Low-pass, band-pass, high-pass, and notch filter effects map onto the Sampler's filter; other effects are listed as not imported.
 
 ### SF2 and SF3
 

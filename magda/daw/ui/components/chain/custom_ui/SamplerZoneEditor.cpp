@@ -3,6 +3,7 @@
 
 #include "custom_ui/SamplerZoneEditor.hpp"
 
+#include "core/VariationPicker.hpp"
 #include "ui/themes/ActiveTheme.hpp"
 #include "ui/themes/FontManager.hpp"
 
@@ -37,7 +38,7 @@ SamplerZoneEditor::SamplerZoneEditor() {
     setWantsKeyboardFocus(true);
 
     static constexpr const char* kCaptions[] = {"Root",     "Low key", "High key", "Low vel",
-                                                "High vel", "Tune",    "Gain"};
+                                                "High vel", "Tune",    "Gain",     "Variation"};
     for (int i = 0; i < kFieldCount; ++i) {
         auto& label = labels_[static_cast<size_t>(i)];
         label.setText(kCaptions[i], juce::dontSendNotification);
@@ -84,6 +85,9 @@ SamplerZoneEditor::SamplerZoneEditor() {
                 case kGain:
                     zone.gainDb = static_cast<float>(value);
                     break;
+                case kVariation:
+                    zone.variation = whole;
+                    break;
                 default:
                     break;
             }
@@ -108,6 +112,10 @@ SamplerZoneEditor::SamplerZoneEditor() {
         [](double v) { return juce::String(juce::roundToInt(v)) + " ct"; });
     fields_[kGain].setRange(-48.0, 12.0, 0.1);
     fields_[kGain].setValueFormatter([](double v) { return juce::String(v, 1) + " dB"; });
+    fields_[kVariation].setRange(0.0, magda::VariationPicker::kMaxVariations, 1.0);
+    fields_[kVariation].setValueFormatter([](double v) {
+        return v < 0.5 ? juce::String("Always") : juce::String(juce::roundToInt(v));
+    });
 
     static constexpr const char* kHelp[] = {
         "Root: the note that plays the zone's sample at its original pitch",
@@ -116,7 +124,9 @@ SamplerZoneEditor::SamplerZoneEditor() {
         "Low vel: the lowest velocity that plays the zone",
         "High vel: the highest velocity that plays the zone",
         "Tune: shifts the pitch of the zone, in cents. 100 cents is one semitone",
-        "Gain: the level of the zone"};
+        "Gain: the level of the zone",
+        "Variation: a note plays one variation, then the next note the next. Zones set to Always "
+        "play on every note"};
     for (size_t i = 0; i < fields_.size(); ++i)
         fields_[i].setTooltip(kHelp[i]);
 
@@ -161,7 +171,7 @@ void SamplerZoneEditor::refreshFields() {
     const double values[] = {static_cast<double>(zone.rootNote), zone.zones.keyLow * 1.0,
                              zone.zones.keyHigh * 1.0,           zone.zones.velocityLow * 1.0,
                              zone.zones.velocityHigh * 1.0,      zone.tuneCents * 1.0,
-                             static_cast<double>(zone.gainDb)};
+                             static_cast<double>(zone.gainDb),   zone.variation * 1.0};
     for (size_t i = 0; i < fields_.size(); ++i)
         fields_[i].setValue(values[i], juce::dontSendNotification);
     fileLabel_.setText(juce::File(zone.source).getFileName() +

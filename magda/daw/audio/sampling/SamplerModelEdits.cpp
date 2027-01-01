@@ -61,6 +61,7 @@ Zone readZone(const device_state::Node& node) {
     for (const auto& field : daw::audio::kSamplerZoneFields)
         zone.zones.*field.member = static_cast<int>(number(field.key, field.fallback));
     zone.zones.roundRobin = static_cast<bool>(props[IDs::roundRobin]);
+    zone.variation = static_cast<int>(number(IDs::variation, 0));
     zone.tuneCents = static_cast<float>(number(IDs::tune, 0.0));
     zone.gainDb = static_cast<float>(number(IDs::gain, 0.0));
     zone.region.start = number(IDs::start, 0.0);
@@ -93,7 +94,8 @@ void writeZone(device_state::Node& node, const Zone& zone, bool isRoot) {
         set(field.key, zone.zones.*field.member, field.fallback);
     set(IDs::tune, zone.tuneCents, 0.0f);
     set(IDs::gain, zone.gainDb, 0.0f);
-    set(IDs::roundRobin, zone.zones.roundRobin, false);
+    props.remove(IDs::roundRobin);
+    set(IDs::variation, zone.variation, 0);
     for (const auto& [id, mask] :
          {std::pair{IDs::chokeGroups, zone.chokeGroups}, std::pair{IDs::chokedBy, zone.chokedBy}}) {
         if (mask == 0)
@@ -246,6 +248,7 @@ std::vector<Zone> zones(const ChainNodePath& devicePath) {
     for (const auto& child : doc->root.children)
         if (isZoneNode(child))
             found.push_back(readZone(child));
+    daw::audio::numberVariations(found);
     if (!found.empty() || doc->root.props[IDs::source].toString().isEmpty())
         return found;
 
@@ -255,7 +258,9 @@ std::vector<Zone> zones(const ChainNodePath& devicePath) {
     for (size_t i = 0; i < std::size(kMarkers); ++i)
         if (const auto* param = device->findParameterByIndex(layout->slot(kMarkers[i])))
             *markers[i] = param->currentValue;
-    return {zone};
+    found.push_back(zone);
+    daw::audio::numberVariations(found);
+    return found;
 }
 
 namespace {
@@ -271,8 +276,8 @@ bool writeZones(const ChainNodePath& devicePath, const std::vector<Zone>& zones,
             std::erase_if(doc.root.children, isZoneNode);
             if (list) {
                 for (const auto& id : {IDs::source, IDs::rootNote, IDs::loopEnabled, IDs::tune,
-                                       IDs::gain, IDs::roundRobin, IDs::chokeGroups, IDs::chokedBy,
-                                       IDs::switchLow, IDs::switchHigh})
+                                       IDs::gain, IDs::roundRobin, IDs::variation, IDs::chokeGroups,
+                                       IDs::chokedBy, IDs::switchLow, IDs::switchHigh})
                     doc.root.props.remove(id);
                 for (const auto& field : daw::audio::kSamplerZoneFields)
                     doc.root.props.remove(field.key);
@@ -375,7 +380,8 @@ sampler_import::Instrument importInstrument(const ChainNodePath& devicePath, con
                                  Sampler::kFilterResonance,  Sampler::kFilterKeyTrack,
                                  Sampler::kFilterVelocity,   Sampler::kFilterEnvAttack,
                                  Sampler::kFilterEnvDecay,   Sampler::kFilterEnvSustain,
-                                 Sampler::kFilterEnvRelease, Sampler::kFilterEnvAmount};
+                                 Sampler::kFilterEnvRelease, Sampler::kFilterEnvAmount,
+                                 Sampler::kVariationOrder};
     const auto* device = TrackManager::getInstance().getDeviceInChainByPath(devicePath);
     const auto* layout = layoutAt(devicePath);
     for (const int parameter : kImported) {

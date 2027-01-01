@@ -10,6 +10,7 @@
 #include <span>
 #include <vector>
 
+#include "core/VariationPicker.hpp"
 #include "devices/faust/effects/FilterEngines.hpp"
 #include "plugins/sampler/SamplerZones.hpp"
 
@@ -120,6 +121,9 @@ struct SamplerVoiceSettings {
     /// A SamplerSynth::VoiceMode.
     int voiceMode = 0;
     double glideSeconds = 0.0;
+    magda::VariationOrder variationOrder = magda::VariationOrder::Forward;
+    /// A hit on a note fades out what the note still plays (#3916). Poly only.
+    bool cutRepeats = false;
 };
 
 class SamplerSynth;
@@ -188,9 +192,11 @@ class SamplerVoice : public juce::SynthesiserVoice {
     void startNote(int midiNoteNumber, float velocity, juce::SynthesiserSound*,
                    int currentPitchWheelPosition) override;
     void stopNote(float velocity, bool allowTailOff) override;
-    /// Fades the note out over kChokeSeconds and ends it (#3534).
-    void choke();
+    /** @brief Fade the note out over @p seconds and end it (#3534). */
+    void choke(double seconds = kChokeSeconds);
     static constexpr double kChokeSeconds = 0.005;
+    /// How long a repeated note takes to cut the one before, as a rack's chains (#3915).
+    static constexpr double kCutSeconds = 0.003;
     void renderNextBlock(juce::AudioBuffer<float>& outputBuffer, int startSample,
                          int numSamples) override;
 
@@ -298,6 +304,11 @@ class SamplerSynth : public juce::Synthesiser {
         return switchKey_;
     }
 
+    /** @brief Start the variations' turns again (#3916). */
+    void restartVariations() {
+        variations_.restart();
+    }
+
     void noteOn(int midiChannel, int midiNoteNumber, float velocity) override;
     void noteOff(int midiChannel, int midiNoteNumber, float velocity, bool allowTailOff) override;
     void allNotesOff(int midiChannel, bool allowTailOff) override;
@@ -320,7 +331,7 @@ class SamplerSynth : public juce::Synthesiser {
 
   private:
     SamplerVoice* monoVoice();
-    /// The zones that answer @p note at @p velocity, taking round-robin turns, into @ref picked_.
+    /// The zones that answer @p note at @p velocity, one variation of them, into @ref picked_.
     void pickZones(int note, float velocity);
     /// The level @p zone answers a note at, 0 when it does not.
     float gainOf(const SamplerZone& zone, int note, int midiVelocity) const;
@@ -336,8 +347,9 @@ class SamplerSynth : public juce::Synthesiser {
     const SamplerZoneMap* zoneMap_ = nullptr;
     int switchKey_ = -1;
     std::vector<PickedZone> picked_;
-    /// Which round-robin zone the next note-on plays, counted across notes as a rack does.
-    std::uint32_t nextTurn_ = 0;
+    magda::VariationPicker variations_;
+    magda::VariationOrder variationOrder_ = magda::VariationOrder::Forward;
+    bool cutRepeats_ = false;
 
     std::span<const float> fractions_;
     std::size_t nextEvent_ = 0;

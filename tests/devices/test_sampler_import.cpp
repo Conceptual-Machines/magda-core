@@ -133,7 +133,7 @@ TEST_CASE("An SFZ's regions become zones with what their headers set", "[sampler
     CHECK(soft->zones.velocityHigh == 63);
     CHECK(soft->zones.velocityFadeLow == 10);
     CHECK(soft->gainDb == Catch::Approx(-6.0f));
-    CHECK_FALSE(soft->zones.roundRobin);
+    CHECK(soft->variation == 0);
 
     const auto* loud = zoneFor(instrument, "Piano C4 loud.wav");
     REQUIRE(loud != nullptr);
@@ -144,7 +144,7 @@ TEST_CASE("An SFZ's regions become zones with what their headers set", "[sampler
     CHECK(loud->tuneCents == Catch::Approx(80.0f));
     CHECK(loud->region.start == Catch::Approx(0.1));
     CHECK(loud->region.end == Catch::Approx(0.5));
-    CHECK(loud->zones.roundRobin);
+    CHECK(loud->variation == 1);
 
     const auto* c3 = zoneFor(instrument, "Piano C3.wav");
     REQUIRE(c3 != nullptr);
@@ -231,7 +231,7 @@ TEST_CASE("A DecentSampler preset's samples become zones", "[sampler][import][30
     CHECK(low->rootNote == 48);
     CHECK(low->zones.keyHigh == 59);
     CHECK(low->zones.velocityHigh == 100);
-    CHECK(low->zones.roundRobin);
+    CHECK(low->variation == 1);
     CHECK(low->tuneCents == Catch::Approx(50.0f));
     CHECK(low->gainDb == Catch::Approx(-3.0f));
     CHECK(low->region.loop);

@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <map>
 
+#include "core/VariationPicker.hpp"
+
 namespace magda::daw::audio {
 
 const juce::Identifier SamplerStateIDs::source("source");
@@ -15,6 +17,7 @@ const juce::Identifier SamplerStateIDs::zone("zone");
 const juce::Identifier SamplerStateIDs::tune("tune");
 const juce::Identifier SamplerStateIDs::gain("gain");
 const juce::Identifier SamplerStateIDs::roundRobin("roundRobin");
+const juce::Identifier SamplerStateIDs::variation("variation");
 const juce::Identifier SamplerStateIDs::start("start");
 const juce::Identifier SamplerStateIDs::end("end");
 const juce::Identifier SamplerStateIDs::loopStart("loopStart");
@@ -28,6 +31,36 @@ const juce::Identifier SamplerStateIDs::articulation("articulation");
 const juce::Identifier SamplerStateIDs::name("name");
 const juce::Identifier SamplerStateIDs::key("key");
 const juce::Identifier SamplerStateIDs::articulationKey("articulationKey");
+
+namespace {
+
+/// Whether some hit could play both, whatever the key switch.
+bool overlap(const SamplerZoneSettings& a, const SamplerZoneSettings& b) {
+    const auto meet = [](int low, int high, int otherLow, int otherHigh) {
+        return low <= otherHigh && otherLow <= high;
+    };
+    return meet(a.zones.keyLow, a.zones.keyHigh, b.zones.keyLow, b.zones.keyHigh) &&
+           meet(a.zones.velocityLow, a.zones.velocityHigh, b.zones.velocityLow,
+                b.zones.velocityHigh) &&
+           (!a.isSwitched() || !b.isSwitched() ||
+            meet(a.switchLow, a.switchHigh, b.switchLow, b.switchHigh));
+}
+
+}  // namespace
+
+void numberVariations(std::vector<SamplerZoneSettings>& zones) {
+    for (size_t i = 0; i < zones.size(); ++i) {
+        auto& zone = zones[i];
+        if (zone.zones.roundRobin && zone.variation == 0) {
+            int before = 0;
+            for (size_t j = 0; j < i; ++j)
+                if (zones[j].variation > before && overlap(zone, zones[j]))
+                    before = zones[j].variation;
+            zone.variation = std::min(before + 1, magda::VariationPicker::kMaxVariations);
+        }
+        zone.zones.roundRobin = false;
+    }
+}
 
 void SamplerZoneMap::findSwitches() {
     switchKeys.reset();
