@@ -65,7 +65,7 @@ std::vector<ActiveRemoteClient> activeRemoteClients(remote::RemoteApiHost& host)
 
 RemoteApiPopover::RemoteApiPopover() {
     setLookAndFeel(&daw::ui::DialogLookAndFeel::getInstance());
-    proposal_.onPresenceChanged = [this] { layoutToFit(); };
+    proposal_.onLayoutChanged = [this] { layoutToFit(); };
     addAndMakeVisible(proposal_);
 
     settings_.setButtonText(tr("footer.remote.open_clients"));
@@ -114,7 +114,7 @@ void RemoteApiPopover::layoutToFit() {
     const auto rows =
         static_cast<int>(transports_.size() + juce::jmax<std::size_t>(1, clients_.size()));
     const int height = kPad + kTitleHeight + rows * kLineHeight + kTitleHeight + kSectionGap * 3 +
-                       proposal_.getIdealHeight() + kButtonHeight + kPad;
+                       proposal_.getIdealHeight(kWidth - kPad * 2) + kButtonHeight + kPad;
     if (getWidth() != kWidth || getHeight() != height)
         setSize(kWidth, height);
     else
@@ -173,7 +173,7 @@ void RemoteApiPopover::resized() {
     settings_.setBounds(area.removeFromBottom(kButtonHeight)
                             .removeFromRight(settings_.getBestWidthForHeight(kButtonHeight) + 16));
     area.removeFromBottom(kSectionGap);
-    proposal_.setBounds(area.removeFromBottom(proposal_.getIdealHeight()));
+    proposal_.setBounds(area.removeFromBottom(proposal_.getIdealHeight(kWidth - kPad * 2)));
 }
 
 }  // namespace magda

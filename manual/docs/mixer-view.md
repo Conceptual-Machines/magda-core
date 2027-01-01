@@ -91,7 +91,7 @@ The **Analyze** button in the middle of the toggle rail runs a measured analysis
 - **Findings** — a per-track table of measured values (integrated loudness, loudness range, peak, peak-to-loudness ratio, stereo correlation and width, with a row for the master) followed by any detected **collisions**: frequency ranges where two tracks mask each other, with a severity rating.
 - **Re-run** the analysis after changes, or **Stop** a run in progress.
 
-The same measurements feed the [mixing agent](panels/ai-assistant.md#mixing-agent): once an analysis exists, the AI console in the mixer view picks it up as context, so you can ask for mix feedback grounded in real numbers rather than guesswork.
+The same measurements feed the [AI chat](panels/ai-assistant.md#drums-and-mixing): once an analysis exists, the chat picks it up as context, so you can ask for mix feedback grounded in real numbers rather than guesswork.
 
 ## I/O Routing
 

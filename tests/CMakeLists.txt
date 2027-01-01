@@ -347,6 +347,9 @@ set(TEST_SOURCES
     agents/test_conversation_store.cpp
     agents/test_fast_inference_policy.cpp
     agents/test_agent_tool_bridge.cpp
+    agents/test_chat_assistant.cpp
+    agents/test_chat_model_state.cpp
+    remote/test_remote_change_preview.cpp
     agents/test_console_agent_orchestrator.cpp
     agents/test_console_arrangement_notes.cpp
     agents/eval_console_arrangement.cpp

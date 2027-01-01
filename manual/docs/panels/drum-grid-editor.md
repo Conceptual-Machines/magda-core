@@ -76,7 +76,7 @@ Right-click a row to set both:
 - **Clear label** - remove the custom name.
 - **Clear role** - remove the role (leaving the pad unlabelled).
 
-Roles are also what the [Drummer agent](ai-assistant.md#drummer-agent) reads and writes, so labelling your pads lets the AI place hits on the right voices.
+Roles are also what the [AI chat](ai-assistant.md#drums-and-mixing) reads, so labelling your pads lets the AI place hits on the right voices.
 
 The available roles and their short tags:
 

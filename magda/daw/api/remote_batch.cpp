@@ -184,9 +184,20 @@ struct BatchPlan {
     std::vector<bool> deferred;
 };
 
+/// The operations a list of steps may name.
+enum class StepRange { Batch, AnyEdit };
+
+bool stepAllowed(const OperationDescriptor* operation, StepRange range) {
+    if (operation == nullptr)
+        return false;
+    if (range == StepRange::AnyEdit)
+        return operation->access == OperationAccess::Write && !operation->transportScoped;
+    return std::ranges::contains(batchStepOperations(), operation->name);
+}
+
 /// Every step checked as if sent alone, before anything is applied.
 std::optional<Error> planBatch(const juce::var& stepsVar, const RequestContext& context,
-                               BatchPlan& plan) {
+                               BatchPlan& plan, StepRange range = StepRange::Batch) {
     const auto& registry = OperationRegistry::instance();
     const auto& steps = *stepsVar.getArray();
     int midiEvents = 0;
@@ -194,7 +205,7 @@ std::optional<Error> planBatch(const juce::var& stepsVar, const RequestContext& 
     for (int index = 0; index < steps.size(); ++index) {
         const auto method = steps[index]["method"].toString();
         const auto* operation = registry.find(method);
-        if (operation == nullptr || !std::ranges::contains(batchStepOperations(), method))
+        if (!stepAllowed(operation, range))
             return stepError(index, method,
                              {ErrorCode::ValidationFailed, "not allowed in a batch"});
         if (!context.scopes.has(operation->requiredScope))
@@ -255,6 +266,26 @@ std::optional<Error> checkBatchSteps(const juce::var& steps, const RequestContex
     return planBatch(steps, context, plan);
 }
 
+std::optional<Error> checkEditSteps(const juce::var& steps, const RequestContext& context) {
+    BatchPlan plan;
+    return planBatch(steps, context, plan, StepRange::AnyEdit);
+}
+
+juce::var resolveStepReferences(const juce::var& params, const std::vector<juce::var>& results,
+                                juce::String& missing) {
+    auto resolve = [&](const juce::String& text) {
+        const auto reference = parseReference(text);
+        auto value =
+            reference && reference->step < static_cast<int>(results.size())
+                ? walk(results[static_cast<std::size_t>(reference->step)], reference->path, false)
+                : juce::var();
+        if (value.isVoid())
+            missing = text;
+        return value;
+    };
+    return substitute(params, resolve).value_or(juce::var());
+}
+
 HandlerResult batchApply(MagdaApi& api, const juce::var& input, const RequestContext& context) {
     const auto& steps = *input["steps"].getArray();
     BatchPlan plan;
@@ -270,15 +301,7 @@ HandlerResult batchApply(MagdaApi& api, const juce::var& input, const RequestCon
     };
     for (int index = 0; index < steps.size(); ++index) {
         juce::String missing;
-        auto resolve = [&](const juce::String& text) {
-            const auto reference = parseReference(text);
-            auto value =
-                walk(results[static_cast<std::size_t>(reference->step)], reference->path, false);
-            if (value.isVoid())
-                missing = text;
-            return value;
-        };
-        const auto params = substitute(steps[index]["params"], resolve).value_or(juce::var());
+        const auto params = resolveStepReferences(steps[index]["params"], results, missing);
         if (missing.isNotEmpty())
             return rollBack(index,
                             {ErrorCode::NotFound, "reference '" + missing + "' has no value"});

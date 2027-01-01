@@ -25,6 +25,8 @@ inline constexpr const char* LOCAL_SERVER = "local_server";
 // On-device tiny command model (magda/agents/command_model.*). Offline, instant,
 // free — no LLM call. Only meaningful for the COMMAND role.
 inline constexpr const char* FAST_INFERENCE = "fast_inference";
+// The chat has no model of its own: the console takes commands only (#3924). Only for role CHAT.
+inline constexpr const char* COMMANDS_ONLY = "commands_only";
 }  // namespace provider
 
 inline constexpr const char* DEFAULT_LOCAL_SERVER_URL = "http://localhost:11434/v1";
@@ -103,6 +105,7 @@ inline constexpr const char* LLAMA_70B = "meta-llama/llama-3.3-70b-instruct";
 namespace role {
 // Agent workload roles. They select an inference configuration; they are not
 // themselves tied to a particular model or inference implementation.
+inline constexpr const char* CHAT = "chat";  // the AI console's assistant
 inline constexpr const char* COMMAND = "command";
 inline constexpr const char* MUSIC = "music";
 inline constexpr const char* FAUST = "faust";
@@ -127,6 +130,18 @@ llm::Provider providerFromString(const std::string& s);
 juce::String defaultBaseUrl(const std::string& providerStr);
 llm::ProviderConfig toLLMProviderConfig(const Config::AgentLLMConfig& config,
                                         const std::string& agentName = {});
+
+/** @brief Whether @p providerId reaches a model that can call tools. */
+bool providerCallsTools(const std::string& providerId);
+
+/** @brief What the AI console can do with the saved settings (#3924). */
+enum class ChatModelState {
+    Ready,         ///< A chat model is set up.
+    CommandsOnly,  ///< No chat model, but the Command model takes commands.
+    NotSetUp       ///< Neither: the console offers the ways to set one up.
+};
+ChatModelState chatModelState(const Config& config = Config::getInstance());
+
 bool supportsOpenAICFG(const Config::AgentLLMConfig& config);
 
 using LLMClientProvider = std::function<std::unique_ptr<llm::LLMClient>(

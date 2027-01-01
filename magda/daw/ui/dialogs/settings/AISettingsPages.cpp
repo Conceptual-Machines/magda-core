@@ -1205,6 +1205,21 @@ class AISettingsPages::ConfigPage : public juce::Component {
                 "run.");
         serverRefreshBtn_.setTooltip("Ask the server for its list of models again.");
 
+        chatSectionLabel_.setText("Chat", juce::dontSendNotification);
+        daw::ui::SettingsLookAndFeel::markSectionHeader(chatSectionLabel_);
+        addAndMakeVisible(chatSectionLabel_);
+        applyEditsTitle_.setText("Apply edits without asking", juce::dontSendNotification);
+        styleLabel(applyEditsTitle_, 13.0f);
+        addAndMakeVisible(applyEditsTitle_);
+        addAndMakeVisible(applyEditsToggle_);
+        applyEditsHint_.setText("Off: the chat shows its edits on a card and waits for Apply.",
+                                juce::dontSendNotification);
+        applyEditsHint_.setFont(FontManager::getInstance().getUIFont(11.5f));
+        applyEditsHint_.setColour(juce::Label::textColourId,
+                                  ActiveTheme::getColour(ActiveTheme::TEXT_SECONDARY));
+        applyEditsHint_.setBorderSize({});
+        addAndMakeVisible(applyEditsHint_);
+
         mcpSectionLabel_.setText("Tools", juce::dontSendNotification);
         daw::ui::SettingsLookAndFeel::markSectionHeader(mcpSectionLabel_);
         addAndMakeVisible(mcpSectionLabel_);
@@ -1249,7 +1264,8 @@ class AISettingsPages::ConfigPage : public juce::Component {
                                      ActiveTheme::getColour(ActiveTheme::TEXT_SECONDARY));
         addAndMakeVisible(advancedHintLabel_);
 
-        static constexpr std::array<std::pair<const char*, const char*>, 7> kRoles = {{
+        static constexpr std::array<std::pair<const char*, const char*>, 8> kRoles = {{
+            {magda::role::CHAT, "Chat"},
             {magda::role::COMMAND, "Command"},
             {magda::role::MUSIC, "Music"},
             {magda::role::FAUST, "Faust"},
@@ -1305,6 +1321,13 @@ class AISettingsPages::ConfigPage : public juce::Component {
             layoutAdvanced(bounds);
         else
             layoutSimple(bounds);
+
+        bounds.removeFromTop(22);
+        chatSectionLabel_.setBounds(bounds.removeFromTop(kHeaderH));
+        auto editsRow = takeRow(bounds, 52);
+        applyEditsToggle_.setBounds(editsRow.removeFromRight(36).withSizeKeepingCentre(36, 22));
+        applyEditsTitle_.setBounds(editsRow.removeFromTop(26).withTrimmedTop(6));
+        applyEditsHint_.setBounds(editsRow.removeFromTop(18));
 
         bounds.removeFromTop(22);
         mcpSectionLabel_.setBounds(bounds.removeFromTop(kHeaderH));
@@ -1449,7 +1472,8 @@ class AISettingsPages::ConfigPage : public juce::Component {
     // Provider options offered in the Advanced grid: configured cloud
     // providers (from the Cloud tab) plus one Local group. The right-hand
     // combo chooses the specific local backend.
-    std::vector<std::pair<std::string, juce::String>> advancedProviderOptions() const {
+    std::vector<std::pair<std::string, juce::String>> advancedProviderOptions(
+        const std::string& role) const {
         std::vector<std::pair<std::string, juce::String>> opts;
         if (cloudPage) {
             for (const auto& pid : cloudPage->getConfiguredProviders())
@@ -1457,6 +1481,8 @@ class AISettingsPages::ConfigPage : public juce::Component {
                     opts.emplace_back(pid, juce::String(info->displayName));
         }
         opts.emplace_back(magda::provider::LLAMA_LOCAL, juce::String("Local"));
+        if (role == magda::role::CHAT)
+            opts.emplace_back(magda::provider::COMMANDS_ONLY, juce::String("Commands only"));
         return opts;
     }
 
@@ -1512,15 +1538,21 @@ class AISettingsPages::ConfigPage : public juce::Component {
                       const std::string& desiredProvider) {
         const auto providerGroupId = rowProviderGroupId(row);
         row.modelCombo.clear(juce::dontSendNotification);
+        if (providerGroupId == magda::provider::COMMANDS_ONLY) {
+            row.modelCombo.setEnabled(false);
+            return;
+        }
         if (providerGroupId == magda::provider::LLAMA_LOCAL) {
-            // Custom agents call tools, which the embedded model refuses.
-            if (row.role != magda::role::CUSTOM)
+            // These call tools, which the embedded model refuses.
+            const bool callsTools =
+                row.role == magda::role::CUSTOM || row.role == magda::role::CHAT;
+            if (!callsTools)
                 row.modelCombo.addItem("Embedded", 1);
             row.modelCombo.addItem("Server", 2);
             if (row.role == magda::role::COMMAND)
                 row.modelCombo.addItem("Fast Inference (Command)", 3);
 
-            int selectedId = row.role == magda::role::CUSTOM ? 2 : 1;
+            int selectedId = callsTools ? 2 : 1;
             if (desiredProvider == magda::provider::LOCAL_SERVER)
                 selectedId = 2;
             else if (row.role == magda::role::COMMAND &&
@@ -1560,8 +1592,8 @@ class AISettingsPages::ConfigPage : public juce::Component {
     // Rebuild every row's provider combo from the current configured
     // providers, preserving each row's provider + model selection.
     void refreshAgentProviderCombos() {
-        auto opts = advancedProviderOptions();
         for (auto& row : agentRows_) {
+            const auto opts = advancedProviderOptions(row.role);
             auto prevProvider = rowProviderId(row);
             auto prevModel = row.modelCombo.getText();
             row.providerCombo.clear(juce::dontSendNotification);
@@ -1646,6 +1678,9 @@ class AISettingsPages::ConfigPage : public juce::Component {
                 faustMcpEnabled = true;
         }
         faustMcpToggle_.setToggleState(faustMcpEnabled, juce::dontSendNotification);
+
+        applyEditsToggle_.setToggleState(config.getAIApplyEditsWithoutAsking(),
+                                         juce::dontSendNotification);
 
         const bool advanced = (presetId == magda::preset::ADVANCED);
         setupCombo_.setSelectedId(advanced ? 2 : 1, juce::dontSendNotification);
@@ -1768,6 +1803,7 @@ class AISettingsPages::ConfigPage : public juce::Component {
 
     void apply(Config& config) {
         applyMcp(config);
+        config.setAIApplyEditsWithoutAsking(applyEditsToggle_.getToggleState());
         if (setupCombo_.getSelectedId() == 2)
             applyAdvanced(config);
         else
@@ -1822,10 +1858,8 @@ class AISettingsPages::ConfigPage : public juce::Component {
             cfg.provider = pid;
             // Local providers carry no per-agent model - it resolves from the
             // loaded GGUF / shared local-server config at request time.
-            const bool isLocal =
-                (pid == magda::provider::LLAMA_LOCAL || pid == magda::provider::LOCAL_SERVER ||
-                 pid == magda::provider::FAST_INFERENCE);
-            cfg.model = isLocal ? std::string{} : model.toStdString();
+            const bool hasNoModel = isLocalProviderId(pid) || pid == magda::provider::COMMANDS_ONLY;
+            cfg.model = hasNoModel ? std::string{} : model.toStdString();
             // apiKey left empty - resolved from Cloud-tab credentials at request
             // time (per-agent key first, then per-provider credential).
             config.setAgentLLMConfig(row.role, cfg);
@@ -1860,7 +1894,7 @@ class AISettingsPages::ConfigPage : public juce::Component {
                 }
             }
         } else {
-            // Hybrid: music + controller are cloud; command is cloud for speed
+            // Hybrid: chat + music + controller are cloud; command is cloud for speed
             // and local for cost.
             //
             // NB this branch builds the configs itself rather than reading the
@@ -1872,6 +1906,7 @@ class AISettingsPages::ConfigPage : public juce::Component {
 
             out[magda::role::MUSIC] = makeCloudConfig(magda::role::MUSIC, presetId);
             out[magda::role::CONTROLLER] = makeCloudConfig(magda::role::CONTROLLER, presetId);
+            out[magda::role::CHAT] = out[magda::role::MUSIC];
             if (optimize == "Speed") {
                 // Command stays cloud even here: the on-device command model is
                 // brittle outside its template distribution (#1847), so it is
@@ -1994,7 +2029,12 @@ class AISettingsPages::ConfigPage : public juce::Component {
 
     // Advanced per-agent grid (AgentRow defined near the top of the class).
     juce::Label advancedHintLabel_;
-    std::array<AgentRow, 7> agentRows_;
+    std::array<AgentRow, 8> agentRows_;
+
+    juce::Label chatSectionLabel_;
+    juce::Label applyEditsTitle_;
+    juce::Label applyEditsHint_;
+    juce::ToggleButton applyEditsToggle_;
 
     // MCP Tools
     juce::Label mcpSectionLabel_;

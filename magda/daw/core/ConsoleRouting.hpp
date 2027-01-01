@@ -85,7 +85,6 @@ struct AgentSurface {
     std::vector<std::string> promptFragments;
     std::vector<AgentContextProvider> contextProviders;
     std::vector<std::string> toolAllowlist;
-    AgentRunPolicy runPolicy;
     AgentOutputPolicy outputPolicy;
     bool showsAnalyzeTrigger = false;
 };

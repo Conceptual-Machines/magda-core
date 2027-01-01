@@ -15,6 +15,7 @@
 
 #include "remote_api.hpp"
 #include "remote_audit.hpp"
+#include "remote_change_preview.hpp"
 #include "remote_changes.hpp"
 #include "remote_edit_stream.hpp"
 #include "remote_jobs.hpp"
@@ -109,9 +110,21 @@ class RemoteApiService {
     Response dispatchSync(const juce::String& operationName, const juce::var& input,
                           const RequestContext& context);
 
+    /**
+     * @brief Put an in-app agent's edits before the user, in place of its own waiting ones.
+     *
+     * Unlike `proposals.propose`, steps may name any edit (#3927). Fails with Conflict while
+     * another client's proposal waits. Message thread.
+     */
+    Response proposeEdits(const juce::String& name, const juce::var& steps,
+                          const RequestContext& client);
+    /// Why @p steps could not be applied now, or empty; message thread.
+    juce::String checkEdits(const juce::var& steps, const RequestContext& client) const;
     /// Run the waiting proposal as one undo step under its author; message thread (#3488).
     Response applyProposal();
     void declineProposal();
+    /// What the waiting steps would do to the project as it is now; message thread (#3927).
+    ChangePreview previewProposal(const juce::var& steps) const;
 
     /// Run @p operations as one undo step under @p author, or none of them if one fails (#3511).
     Response applyEditStep(const juce::String& name, const std::vector<EditOperation>& operations,
@@ -239,6 +252,8 @@ class RemoteApiService {
     void setEngineJobSource(std::shared_ptr<class EngineJobSource> source);
 
   private:
+    Response runProposedSteps(const juce::var& steps, const RequestContext& client);
+
     struct CachedResponse {
         juce::String key;
         Response response;

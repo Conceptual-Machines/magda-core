@@ -29,6 +29,7 @@ target_sources(magda_daw_app PRIVATE
     PreviewStretchSource.cpp
     ProposalControls.cpp
     NoteSlicePopup.hpp
+    MarkedText.hpp
     ProposalControls.hpp
     InternalFileDrag.hpp
     MasterSpeakerButton.hpp

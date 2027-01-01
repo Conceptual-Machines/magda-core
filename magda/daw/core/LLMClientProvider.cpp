@@ -175,6 +175,33 @@ llm::ProviderConfig toLLMProviderConfig(const Config::AgentLLMConfig& config,
     return pc;
 }
 
+bool providerCallsTools(const std::string& providerId) {
+    return !providerId.empty() && providerId != provider::LLAMA_LOCAL &&
+           providerId != provider::FAST_INFERENCE && providerId != provider::COMMANDS_ONLY;
+}
+
+namespace {
+
+bool providerIsSetUp(const Config& config, const Config::AgentLLMConfig& llm) {
+    if (llm.provider == provider::LLAMA_LOCAL)
+        return !config.getLocalModelPath().empty();
+    if (llm.provider == provider::FAST_INFERENCE || llm.provider == provider::LOCAL_SERVER)
+        return true;
+    // A base URL of the user's own may not need a key.
+    return !llm.baseUrl.empty() || toLLMProviderConfig(llm).apiKey.isNotEmpty();
+}
+
+}  // namespace
+
+ChatModelState chatModelState(const Config& config) {
+    const auto chat = config.getAgentLLMConfig(role::CHAT);
+    if (providerCallsTools(chat.provider))
+        return providerIsSetUp(config, chat) ? ChatModelState::Ready : ChatModelState::NotSetUp;
+    return providerIsSetUp(config, config.getAgentLLMConfig(role::COMMAND))
+               ? ChatModelState::CommandsOnly
+               : ChatModelState::NotSetUp;
+}
+
 bool supportsOpenAICFG(const Config::AgentLLMConfig& config) {
     auto pc = toLLMProviderConfig(config);
     return pc.provider == llm::Provider::OpenAIResponses && pc.model.startsWith("gpt-5");
