@@ -177,11 +177,14 @@ struct SamplerZoneMap {
     /// SamplerPlayback::publish().
     std::bitset<128> switchKeys;
     int firstSwitch = -1;
+    /// The highest variation number. Set by SamplerPlayback::publish().
+    int lastVariation = 0;
     /// When each zone last took a turn, as VariationPicker stamps (#3916). Sized by
     /// SamplerPlayback::publish(), then the audio thread's alone.
     mutable std::vector<std::uint32_t> turns;
 
     void findSwitches();
+    void findLastVariation();
     bool isSwitch(int key) const {
         return key >= 0 && key < 128 && switchKeys[static_cast<std::size_t>(key)];
     }

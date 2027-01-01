@@ -46,6 +46,9 @@ class VariationCells {
     int variationAt(juce::Point<int> position) const;
 
     void paint(juce::Graphics& g, int variation) const;
+    /** @brief Above the rows, in @p strip, name the key over each number (#3918). @p firstKey is
+     *         the key of variation 1, or -1 for none; @p picked the variation to light. */
+    void paintKeys(juce::Graphics& g, juce::Rectangle<int> strip, int firstKey, int picked) const;
     /// The tooltip at @p position for a row that is a @p what, or nothing.
     juce::String tooltipAt(juce::Point<int> position, const juce::String& what) const;
 

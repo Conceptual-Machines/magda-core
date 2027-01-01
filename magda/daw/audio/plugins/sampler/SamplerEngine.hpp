@@ -114,6 +114,12 @@ class SamplerEngine {
         return playbackZone_.load(std::memory_order_relaxed);
     }
 
+    /// The variation the last key picked, or 0 with the keys off (#3918), as the last block left
+    /// it.
+    int keyedVariation() const {
+        return keyedVariation_.load(std::memory_order_relaxed);
+    }
+
     SamplerSynth& synth() {
         return synth_;
     }
@@ -151,6 +157,7 @@ class SamplerEngine {
 
     std::atomic<double> playbackPosition_{0.0};
     std::atomic<int> playbackZone_{-1};
+    std::atomic<int> keyedVariation_{0};
 
     /// A key switch for the audio thread to take up, or -1, and the one it plays.
     std::atomic<int> requestedSwitch_{-1};

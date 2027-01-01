@@ -10,6 +10,7 @@
 #include <span>
 #include <vector>
 
+#include "core/VariationKeys.hpp"
 #include "core/VariationPicker.hpp"
 #include "devices/faust/effects/FilterEngines.hpp"
 #include "plugins/sampler/SamplerZones.hpp"
@@ -124,6 +125,9 @@ struct SamplerVoiceSettings {
     magda::VariationOrder variationOrder = magda::VariationOrder::Forward;
     /// A hit on a note fades out what the note still plays (#3916). Poly only.
     bool cutRepeats = false;
+    /// The key that picks variation 1, those above it the next (#3918). With kNoKey notes take
+    /// turns.
+    int variationKey = magda::VariationKeys::kNoKey;
 };
 
 class SamplerSynth;
@@ -309,6 +313,9 @@ class SamplerSynth : public juce::Synthesiser {
         variations_.restart();
     }
 
+    /** @brief The variation the last key picked, or 0 with the keys off (#3918). Audio thread. */
+    int keyedVariation() const;
+
     void noteOn(int midiChannel, int midiNoteNumber, float velocity) override;
     void noteOff(int midiChannel, int midiNoteNumber, float velocity, bool allowTailOff) override;
     void allNotesOff(int midiChannel, bool allowTailOff) override;
@@ -350,6 +357,12 @@ class SamplerSynth : public juce::Synthesiser {
     magda::VariationPicker variations_;
     magda::VariationOrder variationOrder_ = magda::VariationOrder::Forward;
     bool cutRepeats_ = false;
+    /// Holds @p note when it is a variation key; it is silent then.
+    bool pressVariationKey(int note);
+    /// The variation the hit plays of those offered, or 0.
+    int pickVariation();
+    magda::VariationKeys variationKeys_;
+    bool byKeys_ = false;
 
     std::span<const float> fractions_;
     std::size_t nextEvent_ = 0;

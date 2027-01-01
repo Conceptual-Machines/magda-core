@@ -498,6 +498,29 @@ SamplerUI::SamplerUI() {
     };
     setupSwitch(orderSlider_, orderChoice_, 31, {"Forward", "Backward", "Random"});
     setupSwitch(cutSlider_, cutChoice_, 32, {"Off", "On"});
+    orderSlider_.onValueChanged = [this](double value) {
+        showOrder();
+        if (onParameterChanged)
+            onParameterChanged(31, static_cast<float>(value));
+    };
+    orderChoice_.onChange = [this](int index) {
+        // By keys its one segment stands for no order, and the chosen one is kept.
+        if (keysSlider_.getValue() < 0.5)
+            orderSlider_.setValue(index, juce::sendNotificationSync);
+    };
+
+    keysSlider_.setRange(0.0, 1.0, 1.0);
+    keysSlider_.setValue(0.0, juce::dontSendNotification);
+    keysSlider_.setParamIndex(33);
+    keysSlider_.onValueChanged = [this](double value) {
+        showOrder();
+        if (onParameterChanged)
+            onParameterChanged(33, static_cast<float>(value));
+    };
+    addChildComponent(keysSlider_);
+    zoneListPanel_.keysChoice().onChange = [this](int index) {
+        keysSlider_.setValue(index, juce::sendNotificationSync);
+    };
 
     // --- The slice in frames: boxes drive the marker sliders, which stay as the link carriers.
     static constexpr const char* kFrameCaptions[] = {"START", "END", "LOOP IN", "LOOP OUT"};
@@ -601,6 +624,14 @@ SamplerUI::SamplerUI() {
         if (onEmptyZoneAdded)
             onEmptyZoneAdded();
     };
+    auto& keySlider = zoneListPanel_.variationKeySlider();
+    keySlider.setParamIndex(34);
+    keySlider.getSlider().setFont(FontManager::getInstance().getUIFontMedium(11.0f));
+    keySlider.onValueChanged = [this](double value) {
+        zoneListPanel_.repaint();
+        if (onParameterChanged)
+            onParameterChanged(34, static_cast<float>(value));
+    };
     addAndMakeVisible(zoneListPanel_);
     setHelpTexts();
 }
@@ -648,10 +679,7 @@ void SamplerUI::setHelpTexts() {
         {"Poly: plays several notes at the same time",
          "Mono: plays one note at a time. Each note restarts the envelopes",
          "Legato: plays one note at a time. Notes that overlap do not restart the envelopes"});
-    orderChoice_.setHelp("Variation order: which variation the next note plays",
-                         {"Forward: plays the variations from the lowest number up",
-                          "Backward: plays the variations from the highest number down",
-                          "Random: plays any variation but the last one"});
+    showOrder();
     cutChoice_.setHelp("Cut repeats: a repeated note stops the one before it",
                        {"Off: the note before rings through its release",
                         "On: the note before fades out in 3 ms. Other notes keep ringing"});
@@ -977,12 +1005,34 @@ void SamplerUI::updateParameters(float attack, float decay, float sustain, float
     repaint();
 }
 
-void SamplerUI::updateVariations(float order, float cut) {
-    for (auto [slider, choice, value] : {std::tuple{&orderSlider_, &orderChoice_, order},
-                                         std::tuple{&cutSlider_, &cutChoice_, cut}}) {
-        slider->setValue(std::round(value), juce::dontSendNotification);
-        choice->setSelectedIndex(juce::roundToInt(value));
+void SamplerUI::updateVariations(float order, float cut, float keys, float firstKey) {
+    if (auto& first = zoneListPanel_.variationKeySlider();
+        first.getValue() != std::round(firstKey)) {
+        first.setValue(std::round(firstKey), juce::dontSendNotification);
+        zoneListPanel_.repaint();
     }
+    orderSlider_.setValue(std::round(order), juce::dontSendNotification);
+    keysSlider_.setValue(std::round(keys), juce::dontSendNotification);
+    showOrder();
+    cutSlider_.setValue(std::round(cut), juce::dontSendNotification);
+    cutChoice_.setSelectedIndex(juce::roundToInt(cut));
+}
+
+void SamplerUI::showOrder() {
+    const bool byKeys = keysSlider_.getValue() >= 0.5;
+    zoneListPanel_.setKeysOn(byKeys);
+    orderChoice_.setOptions(byKeys ? juce::StringArray{"As Played"}
+                                   : juce::StringArray{"Forward", "Backward", "Random"});
+    orderChoice_.setSelectedIndex(byKeys ? 0 : juce::roundToInt(orderSlider_.getValue()));
+    if (byKeys)
+        orderChoice_.setHelp(
+            "As played: the last key you played picks the variation. Turn off Keys "
+            "in the VAR view to use an order");
+    else
+        orderChoice_.setHelp("Variation order: which variation the next note plays",
+                             {"Forward: plays the variations from the lowest number up",
+                              "Backward: plays the variations from the highest number down",
+                              "Random: plays any variation but the last one"});
 }
 
 std::array<LinkableTextSlider*, SamplerUI::kFilterSlotCount> SamplerUI::filterSliders() {
@@ -1215,11 +1265,14 @@ std::vector<LinkableTextSlider*> SamplerUI::getLinkableSliders() {
         &pitchSustainSlider_, &pitchReleaseSlider_, &pitchEnvAmountSlider_};
     for (auto* slider : filterSliders())
         sliders.push_back(slider);
-    sliders.insert(sliders.end(), {&orderSlider_, &cutSlider_});
+    sliders.insert(sliders.end(), {&orderSlider_, &cutSlider_, &keysSlider_,
+                                   &zoneListPanel_.variationKeySlider()});
     return sliders;
 }
 
 void SamplerUI::timerCallback() {
+    if (getKeyedVariation)
+        zoneListPanel_.setKeyedVariation(getKeyedVariation());
     if (getPlaybackPosition) {
         // The playhead shows on the zone it plays.
         const bool shown = !getPlaybackZone || getPlaybackZone() == selectedZone_;

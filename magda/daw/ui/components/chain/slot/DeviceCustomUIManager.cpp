@@ -863,7 +863,9 @@ void DeviceCustomUIManager::updateSamplerUI(const magda::DeviceInfo& device) {
         samplerUI_->updateFilter(filter);
         samplerUI_->updateVariations(
             device.parameters[daw::audio::MagdaSamplerPlugin::kVariationOrder].currentValue,
-            device.parameters[daw::audio::MagdaSamplerPlugin::kVariationCut].currentValue);
+            device.parameters[daw::audio::MagdaSamplerPlugin::kVariationCut].currentValue,
+            device.parameters[daw::audio::MagdaSamplerPlugin::kVariationKeys].currentValue,
+            device.parameters[daw::audio::MagdaSamplerPlugin::kVariationKey].currentValue);
     }
 }
 
@@ -980,7 +982,8 @@ void pushSamplerParameters(SamplerUI& ui, const daw::audio::MagdaSamplerPlugin& 
     for (int i = 0; i < SamplerUI::kFilterSlotCount; ++i)
         filter[static_cast<size_t>(i)] = slot(Sampler::kFilterType + i);
     ui.updateFilter(filter);
-    ui.updateVariations(slot(Sampler::kVariationOrder), slot(Sampler::kVariationCut));
+    ui.updateVariations(slot(Sampler::kVariationOrder), slot(Sampler::kVariationCut),
+                        slot(Sampler::kVariationKeys), slot(Sampler::kVariationKey));
 }
 
 }  // namespace
@@ -1014,6 +1017,12 @@ bool DeviceCustomUIManager::createSamplerUI(const magda::DeviceInfo& device,
             edited && sampler != nullptr && samplerUI_ != nullptr)
             pushSamplerZones(*samplerUI_, *sampler);
     };
+    samplerUI_->getKeyedVariation = [this]() {
+        auto device = liveDevice();
+        const auto* sampler = dynamic_cast<daw::audio::MagdaSamplerPlugin*>(device.get());
+        return sampler != nullptr ? sampler->getKeyedVariation() : 0;
+    };
+
     samplerUI_->getPlaybackZone = [this]() {
         auto device = liveDevice();
         auto* sampler = dynamic_cast<daw::audio::MagdaSamplerPlugin*>(device.get());

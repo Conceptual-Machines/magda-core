@@ -75,6 +75,12 @@ void SamplerZoneMap::findSwitches() {
             firstSwitch = key;
 }
 
+void SamplerZoneMap::findLastVariation() {
+    lastVariation = 0;
+    for (const auto& zone : zones)
+        lastVariation = std::max(lastVariation, zone.settings.variation);
+}
+
 std::unique_ptr<juce::AudioFormatReader> createSamplerReader(const juce::File& file) {
     // One manager per read: a static one outlives JUCE's leak counters and trips the detector.
     juce::AudioFormatManager formats;

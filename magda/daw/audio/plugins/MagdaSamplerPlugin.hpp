@@ -81,6 +81,8 @@ class MagdaSamplerPlugin : public MagdaDevice {
         kFilterEnvAmount,
         kVariationOrder,
         kVariationCut,
+        kVariationKeys,
+        kVariationKey,
         kNumParams,
     };
 
@@ -200,6 +202,10 @@ class MagdaSamplerPlugin : public MagdaDevice {
     /// The zone that voice plays, or -1 when none sounds.
     int getPlaybackZone() const {
         return engine_.playbackZone();
+    }
+    /// The variation the last key picked, or 0 with the keys off (#3918).
+    int getKeyedVariation() const {
+        return engine_.keyedVariation();
     }
 
   private:

@@ -3,27 +3,27 @@
 
 #pragma once
 
-#include <algorithm>
-#include <array>
+#include <bitset>
 #include <cstddef>
-#include <cstdint>
 
 namespace magda {
 
 /**
- * @brief The keys that pick a variation while they are held (#3918).
+ * @brief The keys that pick a variation (#3918), which stays until another of them is pressed.
  *
  * The first key picks variation 1 and each key above it the next, up to the highest variation the
- * caller has. Of several held keys the last pressed counts. Never allocates, so it runs on the
+ * caller has. Variation 1 is picked until a key is pressed. Never allocates, so it runs on the
  * audio thread.
  */
 class VariationKeys {
   public:
     static constexpr int kNoKey = -1;
 
-    /** @brief The key of variation 1, or kNoKey. Keys already held are still released. */
+    /** @brief The key of variation 1; kNoKey turns the keys off and forgets the one picked. */
     void setFirst(int key) {
         first_ = key;
+        if (key == kNoKey)
+            picked_ = 1;
     }
 
     /** @brief The variation @p note picks out of @p variations, or 0 when it is an ordinary note.
@@ -35,37 +35,40 @@ class VariationKeys {
         return variation <= variations ? variation : 0;
     }
 
-    /** @brief Hold @p note if it picks a variation; true then, and the note is not to sound. */
+    /** @brief Pick the variation of @p note if it has one; true then, and it is not to sound. */
     bool press(int note, int variations) {
-        if (variationOf(note, variations) == 0)
+        const int variation = variationOf(note, variations);
+        if (variation == 0)
             return false;
-        release(note);
-        held_[size_++] = static_cast<std::uint8_t>(note);
+        picked_ = variation;
+        down_.set(static_cast<std::size_t>(note));
         return true;
     }
 
-    /** @brief Let @p note go; true when it was held here, and so never sounded. */
+    /** @brief Let @p note go; true when it was pressed here, and so never sounded. */
     bool release(int note) {
-        const auto end = held_.begin() + static_cast<std::ptrdiff_t>(size_);
-        const auto kept = std::remove(held_.begin(), end, static_cast<std::uint8_t>(note));
-        const bool was = kept != end;
-        size_ = static_cast<std::size_t>(kept - held_.begin());
-        return was;
+        if (note < 0 || note > 127 || !down_[static_cast<std::size_t>(note)])
+            return false;
+        down_.reset(static_cast<std::size_t>(note));
+        return true;
     }
 
-    /** @brief The variation of the last key pressed that is still held, or 0. */
-    int held(int variations) const {
-        return size_ == 0 ? 0 : variationOf(held_[size_ - 1], variations);
+    /** @brief The variation picked out of @p variations, or 0 with the keys off. */
+    int picked(int variations) const {
+        if (first_ < 0 || variations < 1)
+            return 0;
+        return picked_ <= variations ? picked_ : 1;
     }
 
-    void clear() {
-        size_ = 0;
+    /** @brief Every key is up; the variation picked stays. */
+    void releaseAll() {
+        down_.reset();
     }
 
   private:
     int first_ = kNoKey;
-    std::array<std::uint8_t, 128> held_{};  // the last pressed at the end
-    std::size_t size_ = 0;
+    int picked_ = 1;
+    std::bitset<128> down_;
 };
 
 }  // namespace magda

@@ -26,8 +26,26 @@ SamplerZoneList::SamplerZoneList() {
             row->variationCells().setFirst(first);
             row->repaint();
         }
+        repaint(keyRow_);
     };
     addChildComponent(cellBar_);
+
+    keysChoice_.setToggle("Keys");
+    keysChoice_.setHelp("Keys: play a key to choose the variation, until you play another. Those "
+                        "keys make no sound, and notes stop taking turns");
+    addChildComponent(keysChoice_);
+    keySlider_.setRange(0.0, 127.0, 1.0);
+    keySlider_.setValue(0.0, juce::dontSendNotification);
+    keySlider_.setValueFormatter([](double value) {
+        return juce::MidiMessage::getMidiNoteName(juce::roundToInt(value), true, true, 3);
+    });
+    keySlider_.setValueParser([](const juce::String& text) {
+        return static_cast<double>(daw::audio::noteFromFileName(text.trim()).value_or(0));
+    });
+    keySlider_.setTooltip("First key: the key that picks variation 1. The keys above it pick the "
+                          "next ones");
+    setKeysOn(false);
+    addChildComponent(keySlider_);
 }
 
 void SamplerZoneList::setZones(const std::vector<Zone>& zones, int selected) {
@@ -95,6 +113,16 @@ void SamplerZoneList::resized() {
         static_cast<int>(rows_.size()) * (SamplerZoneRow::kHeight + kGap) + kAddHeight;
     for (auto& row : rows_)
         row->variationCells().setCount(variations_);
+    constexpr int kToggleWidth = 40, kKeyWidth = 40;
+    const bool keys = view_ == SamplerZoneRow::View::Variation;
+    keyRow_ = keys ? area.removeFromTop(18) : juce::Rectangle<int>();
+    keySlider_.setVisible(keys);
+    keysChoice_.setVisible(keys);
+    if (keys) {
+        keysChoice_.setBounds(keyRow_.withWidth(kToggleWidth));
+        keySlider_.setBounds(keyRow_.withTrimmedLeft(kToggleWidth + 4).withWidth(kKeyWidth));
+        area.removeFromTop(4);
+    }
     const auto full = area;
     const auto needsBar = [&] {
         if (view_ != SamplerZoneRow::View::Variation || rows_.empty())
@@ -169,6 +197,27 @@ void SamplerZoneList::paint(juce::Graphics& g) {
     }
     g.setColour(ActiveTheme::getColour(ActiveTheme::DEVICE_LINE));
     g.fillRect(getLocalBounds().withHeight(kTabsHeight).withTop(kTabsHeight - 1));
+
+    if (keyRow_.isEmpty())
+        return;
+    if (keysOn_ && !rows_.empty())
+        rows_.front()->variationCells().paintKeys(
+            g, keyRow_, juce::roundToInt(keySlider_.getValue()), keyedVariation_);
+}
+
+void SamplerZoneList::setKeysOn(bool on) {
+    keysOn_ = on;
+    keysChoice_.setSelectedIndex(on ? 1 : 0);
+    keySlider_.setEnabled(on);
+    keySlider_.setAlpha(on ? 1.0f : 0.4f);
+    repaint(keyRow_);
+}
+
+void SamplerZoneList::setKeyedVariation(int variation) {
+    if (variation == keyedVariation_)
+        return;
+    keyedVariation_ = variation;
+    repaint(keyRow_);
 }
 
 }  // namespace magda::daw::ui

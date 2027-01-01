@@ -64,8 +64,9 @@ class SamplerUI : public juce::Component,
                           const juce::String& sampleName, int rootNote, float voiceMode,
                           float glide);
     /** @brief The order the zones' variations play in, and whether a repeated note is cut (#3916).
-     */
-    void updateVariations(float order, float cut);
+     *         @p keys is whether keys pick the variation, from
+     *         @p firstKey up (#3918). */
+    void updateVariations(float order, float cut, float keys, float firstKey);
 
     /// The pitch envelope's stages and its depth in semitones (#3096).
     void updatePitchEnvelope(float attack, float decay, float sustain, float release, float amount);
@@ -153,6 +154,8 @@ class SamplerUI : public juce::Component,
     int preferredWidth() const;
     /// The zone the playhead belongs to, or -1.
     std::function<int()> getPlaybackZone;
+    /// The variation the last key picked, or 0 with the keys off.
+    std::function<int()> getKeyedVariation;
 
     /// Whether the header's button has the zones or the sample to expand.
     bool isExpandable() const;
@@ -316,7 +319,10 @@ class SamplerUI : public juce::Component,
     juce::Label voiceModeLabel_;
     LinkableTextSlider voiceModeSlider_{TextSlider::Format::Decimal};
     magda::SegmentedChoice orderChoice_, cutChoice_;
+    /// Shows the order, or that the variation keys stand in for it.
+    void showOrder();
     juce::Label orderLabel_, cutLabel_;
+    LinkableTextSlider keysSlider_{TextSlider::Format::Decimal};
     LinkableTextSlider orderSlider_{TextSlider::Format::Decimal},
         cutSlider_{TextSlider::Format::Decimal};
     LinkableTextSlider glideSlider_{TextSlider::Format::Decimal};

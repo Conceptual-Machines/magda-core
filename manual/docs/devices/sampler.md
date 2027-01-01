@@ -121,6 +121,8 @@ Use variations to alternate between several takes of the same hit. Give each tak
 
 Each set of zones keeps its own turn. Soft and hard hits of a snare step through their own variations, and so does each drum of a kit and each [articulation](#articulations).
 
+To choose a variation yourself, turn on **Keys** at the top of the **VAR** view and set the first key beside it. That key picks variation 1, and the keys above it pick 2, 3, and so on. The variation you pick stays until you play another of these keys, and its key lights over the list. Before the first one, notes play variation 1. A sound without the chosen variation plays its lowest one. While **Keys** is on, **Variation Order** shows **As Played** and has no effect, and these keys make no sound, so choose ones you don't play. A key that switches an [articulation](#articulations) keeps doing that. Turn **Keys** off to play those keys as notes and go back to the order you had.
+
 **Variation Order** in the [Voice tab](#voice-tab) sets the order for the whole Sampler. The sequence starts again when the transport starts, and **Random** then plays the same sequence, so a render repeats exactly.
 
 Projects that used the earlier **RR** switch open with numbers in the order the zones played.
@@ -143,7 +145,7 @@ Drop one sample on the grid to add a zone on the key under the pointer, covering
 
 Drop or load an `.sfz`, `.dspreset` (DecentSampler), `.sf2`, or `.sf3` file to replace the Sampler's zones with the instrument's. The instrument's envelopes and filter go onto the device's own controls. A toast says how many zones came in and lists what the Sampler can't play under *Not imported*.
 
-Envelope, filter, and velocity settings the file doesn't set go back to their defaults, so the previous sound's filter doesn't carry over. **Level**, **Pitch**, **Fine**, **Voice Mode**, **Glide**, and **Cut Repeats** keep their values.
+Envelope, filter, and velocity settings the file doesn't set go back to their defaults, so the previous sound's filter doesn't carry over. **Level**, **Pitch**, **Fine**, **Voice Mode**, **Glide**, **Cut Repeats**, and **Keys** keep their values.
 
 ### SFZ
 
