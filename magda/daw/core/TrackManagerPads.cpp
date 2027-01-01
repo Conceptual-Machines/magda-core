@@ -212,7 +212,7 @@ DeviceId TrackManager::addDeviceToPad(const ChainNodePath& gridPath, ChainId pad
     adoptDefaultPresetIfFresh(device, newDevice, devicePath);
     if (ranOutOfIds(savedIds))
         return INVALID_DEVICE_ID;
-    seedSidechainModIfMissing(newDevice, devicePath);
+    seedGainEnvelopeModIfMissing(newDevice, devicePath);
 
     const auto at = insertIndex < 0
                         ? static_cast<int>(pad->elements.size())

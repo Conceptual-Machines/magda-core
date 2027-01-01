@@ -182,6 +182,11 @@ magda_compile_faust_dsp(
     VECTORIZE
 )
 magda_compile_faust_dsp(
+    "${CMAKE_CURRENT_SOURCE_DIR}/faust_dsp/compiled/dynamics/magda_transient.dsp"
+    MagdaTransientDsp
+    MAGDA_TRANSIENT_GENERATED_CPP
+)
+magda_compile_faust_dsp(
     "${CMAKE_CURRENT_SOURCE_DIR}/faust_dsp/compiled/distortion/magda_clipper.dsp"
     MagdaClipperDsp
     MAGDA_CLIPPER_GENERATED_CPP
@@ -275,6 +280,7 @@ add_custom_target(magda_compiled_dsps
         "${MAGDA_RING_MOD_GENERATED_CPP}"
         "${MAGDA_FREQ_SHIFT_GENERATED_CPP}"
         "${MAGDA_GATE_EXPANDER_GENERATED_CPP}"
+        "${MAGDA_TRANSIENT_GENERATED_CPP}"
         "${MAGDA_CLIPPER_GENERATED_CPP}"
         "${MAGDA_REVERB_PLATE_GENERATED_CPP}"
         "${MAGDA_REVERB_HALL_GENERATED_CPP}"
@@ -404,8 +410,8 @@ set(_magda_neutral_base_device_sources
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/FaustParamPool.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/FaustPlugin.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/FaustPlugin.hpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/plugins/SidechainPlugin.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/plugins/SidechainPlugin.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/plugins/GainEnvelopePlugin.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/plugins/GainEnvelopePlugin.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/SpectralFxPlugin.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/StepSequencerPlugin.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins/StepSequencerPlugin.hpp"
@@ -432,7 +438,7 @@ foreach(_magda_neutral_device IN ITEMS
         Bell Clap Djembe FM Hat Kick Marimba Pianoforte PolySynth Snare Tom
         Bitcrusher Chorus Clipper Compressor Delay Dimension Filter Flanger
         FreqShift GateExpander GrainDelay Grit Mod Phaser Pitch Reverb RingMod
-        Eq Limiter Multiband Saturator Utility)
+        Eq Limiter Multiband Saturator Transient Utility)
     list(APPEND _magda_neutral_base_device_sources
         "${CMAKE_CURRENT_SOURCE_DIR}/plugins/compiled/Magda${_magda_neutral_device}CompiledPlugin.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/plugins/compiled/Magda${_magda_neutral_device}CompiledPlugin.hpp"

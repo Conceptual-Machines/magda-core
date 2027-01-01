@@ -424,7 +424,7 @@ DeviceId TrackManager::addDeviceToChain(TrackId trackId, RackId rackId, ChainId 
             device, newDevice, ChainNodePath::chainDevice(trackId, rackId, chainId, newDevice.id));
         if (ranOutOfIds(savedIds))
             return INVALID_DEVICE_ID;
-        seedSidechainModIfMissing(
+        seedGainEnvelopeModIfMissing(
             newDevice, ChainNodePath::chainDevice(trackId, rackId, chainId, newDevice.id));
         chain->elements.push_back(makeDeviceElement(newDevice));
         notifyTrackDevicesChanged(trackId);
@@ -459,7 +459,7 @@ DeviceId TrackManager::addDeviceToChainByPath(const ChainNodePath& chainPath,
     adoptDefaultPresetIfFresh(device, newDevice, chainPath.withDevice(newDevice.id));
     if (ranOutOfIds(savedIds))
         return INVALID_DEVICE_ID;
-    seedSidechainModIfMissing(newDevice, chainPath.withDevice(newDevice.id));
+    seedGainEnvelopeModIfMissing(newDevice, chainPath.withDevice(newDevice.id));
 
     insertIndex = std::clamp(insertIndex, 0, static_cast<int>(chain->elements.size()));
     chain->elements.insert(chain->elements.begin() + insertIndex, makeDeviceElement(newDevice));

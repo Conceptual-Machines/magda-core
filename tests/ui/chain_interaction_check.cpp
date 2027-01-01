@@ -1497,6 +1497,43 @@ int runCheck() {
             juce::MessageManager::getInstance()->runDispatchLoopUntil(50);
             check(!expanded.isActive(), "a deleted Sampler's expansion never ended");
         }
+        // The Gain Envelope and the Transient expand whole, from the header (#3720, #3721).
+        for (const auto* pluginId : {"sidechain", "magda_transient"}) {
+            DeviceInfo model;
+            model.name = pluginId;
+            model.pluginId = pluginId;
+            model.format = PluginFormat::Internal;
+            model.loadState = DeviceLoadState::Loaded;
+            const auto path =
+                ChainNodePath::topLevelDevice(track, tracks.addDeviceToTrack(track, model));
+            auto& expanded = ExpandedFaceplate::getInstance();
+            ExpandedFaceplateHost host;
+            host.setSize(1200, 800);
+            DeviceSlotComponent slot(*tracks.getDeviceInChainByPath(path));
+            slot.setNodePath(path);
+            slot.setVisible(true);
+            slot.setSize(700, 240);
+            auto* faceplate = findUI<DeviceFaceplate>(slot);
+            check(faceplate != nullptr, "the slot has no faceplate");
+            auto& expand = button(slot, "Expand");
+            check(expand.isVisible(), "the header has no expand button");
+
+            press(expand);
+            check(expanded.holds(*faceplate) && faceplate->getParentComponent() == &host,
+                  "the arrangement does not show the faceplate");
+            check(faceplate->getWidth() > 1000 && faceplate->getHeight() > 600,
+                  "the expanded faceplate did not grow");
+            for (auto* slider : faceplate->getLinkableSliders())
+                check(slider->getWidth() > 20 && slider->getWidth() < 160,
+                      "an expanded control is stretched");
+
+            snapshot(host, juce::String("expanded-") + pluginId);
+
+            expanded.collapse();
+            check(faceplate->getParentComponent() == &slot && faceplate->isVisible() &&
+                      faceplate->getWidth() < 700,
+                  "the faceplate did not come back to its slot");
+        }
         {
             // A rebuilt slot lends out the part that was out, not its default one (#3208).
             DeviceInfo sequencerModel;

@@ -24,8 +24,8 @@
  * @brief A MAGDA device, as the native engine's executor sees it (#2174).
  *
  * A parameter is read once per block: ParamValues::value(), the value at the block's
- * first sample, written before process(). A device may ask for segment accuracy
- * (ParamSpec::segmentAccurate), which nothing does yet.
+ * first sample, written before process(). One that moves inside the block, which only a
+ * ParamSpec::segmentAccurate one does, goes through setParameterSegments() instead.
  *
  * One thing the device SDK does not carry yet:
  *

@@ -86,6 +86,24 @@ int* heldNotesOf(ModState& state, const ParamModifier& modifier) {
     return nullptr;
 }
 
+/// Seeds an LFO that has not run yet, as its first advance would. Without it that advance shuts
+/// the gate a trigger on the very first sample opened.
+void startIfFresh(ModState& state, const ParamModifier& modifier) {
+    auto& lfo = state.lfo;
+    if (modifier.kind != ModKind::Lfo || (lfo.started && lfo.trigger == modifier.lfo.trigger))
+        return;
+    lfo.started = true;
+    lfo.trigger = modifier.lfo.trigger;
+    lfo.gated = modifier.lfo.startGated;
+    lfo.heldNotes = 0;
+}
+
+/// Whether a one-shot has started and not reached its end.
+bool isPlayingOnce(const ModState& state, const ParamModifier& modifier) {
+    return modifier.kind == ModKind::Lfo && modifier.lfo.oneShot && state.lfo.started &&
+           !state.lfo.gated && !state.lfo.completed && state.lfo.cycles < 1.0;
+}
+
 /// Shut or open whichever gate this kind has.
 void applyGate(ModState& state, const ParamModifier& modifier, bool gated) {
     switch (modifier.kind) {
@@ -334,6 +352,9 @@ void ModRuntime::advance(int index, const ParamTable& table, const LfoRate& rate
 
     const auto& modifier = table.modifiers[static_cast<std::size_t>(index)];
     shapeCounts_[static_cast<std::size_t>(index)] = 0;
+    state->blockStart = state->lfo;
+    state->blockRate = rate;
+    state->restart = -1;
 
     // A modifier the model has switched off is not a modifier that outputs
     // nothing: it is a modifier that is not there. Its links are not carried
@@ -434,7 +455,10 @@ float ModRuntime::advanceShaped(int index, const ParamTable& table, const ParamM
         const int at = std::clamp(event.sample, 0, numSamples);
         run(from, at);
         from = std::max(from, at);
+        const auto triggers = state.triggers;
         applyNote(index, table, event);
+        if (state.triggers != triggers)
+            state.restart = from;
     }
     notes.count = 0;
     run(from, numSamples);
@@ -446,6 +470,82 @@ float ModRuntime::advanceShaped(int index, const ParamTable& table, const ParamM
         shapeCounts_[static_cast<std::size_t>(index)] = 0;
 
     return published;
+}
+
+namespace {
+void insertNote(ModNoteQueue& queue, int sample, ModNote note, float velocity);
+}
+
+bool ModRuntime::playWithKey(int index, const ParamTable& table,
+                             const juce::dsp::AudioBlock<const float>& key, int numSamples) {
+    auto* state = mutableState(index);
+    if (state == nullptr || index >= static_cast<int>(table.modifiers.size()) ||
+        numSamples != modBlock_.numSamples)
+        return false;
+
+    const auto& modifier = table.modifiers[static_cast<std::size_t>(index)];
+    if (!modifier.sampleAccurate || listensFor(index, table) != ModListen::Audio)
+        return false;
+
+    const auto hold = static_cast<std::int64_t>(modifier.triggerHoldSeconds * sampleRate_);
+    const int channels = static_cast<int>(key.getNumChannels());
+    const int keySamples = std::min(numSamples, static_cast<int>(key.getNumSamples()));
+
+    bool triggered = false;
+    for (int i = 0; i < keySamples; ++i) {
+        float level = 0.0f;
+        for (int channel = 0; channel < channels; ++channel)
+            level = std::max(level, std::abs(key.getSample(channel, i)));
+
+        if (level >= modifier.triggerThreshold) {
+            if (state->quietSamples >= hold) {
+                insertNote(state->notes, i, ModNote::Trigger, 1.0f);
+                triggered = true;
+            }
+            state->quietSamples = 0;
+        } else if (state->quietSamples < std::numeric_limits<std::int64_t>::max()) {
+            ++state->quietSamples;
+        }
+    }
+
+    if (triggered) {
+        state->lfo = state->blockStart;
+        shapeCounts_[static_cast<std::size_t>(index)] = 0;
+        values_[static_cast<std::size_t>(index)] =
+            advanceShaped(index, table, modifier, state->blockRate);
+    }
+
+    // A looping curve plays for as long as its key does.
+    if (!modifier.lfo.oneShot && !state->lfo.gated && state->quietSamples >= hold)
+        applyGate(*state, modifier, true);
+    return triggered;
+}
+
+magda::CurveClock ModRuntime::curveClock(int index, const ParamTable& table) const {
+    const auto* at = state(index);
+    if (at == nullptr || index >= static_cast<int>(table.modifiers.size()))
+        return {};
+
+    const auto& settings = table.modifiers[static_cast<std::size_t>(index)].lfo;
+    const auto& start = at->blockStart;
+
+    magda::CurveClock clock;
+    clock.oneShot = settings.oneShot;
+    clock.restart = at->restart;
+    clock.sampleAccurate = table.modifiers[static_cast<std::size_t>(index)].sampleAccurate;
+    if (settings.tempoSync) {
+        if (modBlock_.numSamples > 0)
+            clock.phasePerSample = modBlock_.barsElapsed /
+                                   std::max(barFractionOf(at->blockRate.rateType), 1.0e-6) /
+                                   modBlock_.numSamples;
+    } else {
+        clock.phasePerSample = at->blockRate.hz / sampleRate_;
+    }
+
+    const bool ended = settings.oneShot && (start.completed || start.cycles >= 1.0);
+    if (start.started && !start.gated && !ended)
+        clock.phaseAtStart = settings.sync == ModSync::Transport ? at->lfo.phase : start.cycles;
+    return clock;
 }
 
 void ModRuntime::pushShape(int index, int startSample, float startValue, float endValue) {
@@ -826,6 +926,14 @@ void ModRuntime::noteOn(int index, const ParamTable& table) {
     if (isDrivenFromElsewhere(modifier))
         return;
 
+    startIfFresh(*state, modifier);
+
+    if (!modifier.retrigger && isPlayingOnce(*state, modifier)) {
+        if (auto* held = gatedByTrigger(modifier) ? heldNotesOf(*state, modifier) : nullptr)
+            ++*held;
+        return;
+    }
+
     // From where it is rather than from zero. A gap is what a cross-track
     // trigger asks for and this is not one: a note arriving under a held note
     // should not silence the envelope for a block on the way up.
@@ -835,6 +943,8 @@ void ModRuntime::noteOn(int index, const ParamTable& table) {
         if (auto* held = heldNotesOf(*state, modifier))
             ++*held;
 
+        applyGate(*state, modifier, false);
+    } else if (modifier.playsThrough) {
         applyGate(*state, modifier, false);
     }
 }
@@ -878,6 +988,11 @@ void ModRuntime::trigger(int index, const ParamTable& table, bool forceZero) {
         return;
 
     const auto& modifier = table.modifiers[static_cast<std::size_t>(index)];
+
+    startIfFresh(*state, modifier);
+
+    if (!modifier.retrigger && isPlayingOnce(*state, modifier))
+        return;
 
     // The forced zero stands in for the gap a gated retrigger leaves, so the
     // device sees a transition rather than a continuation. Never for a level

@@ -27,6 +27,7 @@
 #include "devices/faust/effects/Reverb.hpp"
 #include "devices/faust/effects/RingMod.hpp"
 #include "devices/faust/effects/Saturator.hpp"
+#include "devices/faust/effects/Transient.hpp"
 #include "devices/faust/effects/Utility.hpp"
 #include "devices/spectral/SpectralFx.hpp"
 #include "devices/tone/ToneGenerator.hpp"
@@ -64,6 +65,7 @@ constexpr magda::sdk::abi::DeviceFactory kDevices[] = {
     device<faust::Reverb>(),
     device<faust::RingMod>(),
     device<faust::Saturator>(),
+    device<faust::Transient>(),
     device<faust::Utility>(),
     device<spectral::SpectralFx>(),
 };

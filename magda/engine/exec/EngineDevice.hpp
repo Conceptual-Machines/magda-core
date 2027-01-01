@@ -8,6 +8,7 @@
 
 #include <span>
 
+#include "core/CurveClock.hpp"
 #include "exec/NoteFractions.hpp"
 #include "exec/RenderContext.hpp"
 #include "param/ParamBlock.hpp"
@@ -147,6 +148,9 @@ struct DeviceBlock {
     /// The slot is bypassed. Only a device that takes its own bypass sees this true: any other is
     /// not in the plan while bypassed (#3831).
     bool bypassed = false;
+
+    /// Where the device's own level curve is (#3720).
+    magda::CurveClock curve;
 };
 
 /**

@@ -5,6 +5,7 @@
 
 #include "../../../../../agents/internal_plugins.hpp"
 #include "audio/plugins/InternalPluginRegistry.hpp"
+#include "audio/plugins/compiled/CompiledPluginRegistry.hpp"
 
 namespace magda::daw::ui {
 
@@ -18,7 +19,9 @@ DeviceSlotTraits makeDeviceSlotTraits(const juce::String& pluginId) {
     traits.isPolyStepSequencer = audio::internalPluginHasTag(pluginId, "poly-step-sequencer");
     traits.showsSentNotes = audio::internalPluginHasTag(pluginId, "midi-key") ||
                             audio::internalPluginHasTag(pluginId, "midi-filter");
-    traits.expandsFaceplate = audio::internalPluginHasTag(pluginId, "expandable-faceplate");
+    const auto* compiledSpec = audio::compiled::findCompiledPluginSpec(pluginId);
+    traits.expandsFaceplate = audio::internalPluginHasTag(pluginId, "expandable-faceplate") ||
+                              (compiledSpec != nullptr && compiledSpec->expandableFaceplate);
     // Runtime Faust effects and instruments share the header, parameter-grid
     // renderer, and author-group page layout. The flags remain distinct for
     // device-specific behavior outside rendering.

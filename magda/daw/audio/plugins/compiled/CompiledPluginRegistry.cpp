@@ -29,6 +29,7 @@ const CompiledPluginSpec& getMagdaRingModSpec();
 const CompiledPluginSpec& getMagdaFreqShiftSpec();
 const CompiledPluginSpec& getMagdaLimiterSpec();
 const CompiledPluginSpec& getMagdaGateExpanderSpec();
+const CompiledPluginSpec& getMagdaTransientSpec();
 const CompiledPluginSpec& getMagdaClipperSpec();
 const CompiledPluginSpec& getMagdaReverbSpec();
 const CompiledPluginSpec& getMagdaEqSpec();
@@ -62,6 +63,7 @@ const CompiledPluginSpec* const kAllSpecs[] = {
     &getMagdaKickSpec(),       &getMagdaSnareSpec(),      &getMagdaClapSpec(),
     &getMagdaHatSpec(),        &getMagdaTomSpec(),        &getMagdaMarimbaSpec(),
     &getMagdaDjembeSpec(),     &getMagdaBellSpec(),       &getMagdaPianoforteSpec(),
+    &getMagdaTransientSpec(),
 };
 
 }  // namespace

@@ -423,6 +423,7 @@ add_library(magda_types STATIC
     core/DeviceState.hpp
     core/KitRow.hpp
     core/MacroInfo.hpp
+    core/CurveClock.hpp
     core/ModInfo.hpp
     core/TempoUtils.hpp
     core/TimeSignatureEdits.hpp

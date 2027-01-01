@@ -142,6 +142,13 @@ struct ParamModifier {
     float velocityDepth = 0.0f;
     float velocityCurve = 0.0f;
 
+    /// A level curve's own settings (ModInfo, #3720).
+    bool playsThrough = false;
+    bool retrigger = true;
+    bool sampleAccurate = false;
+    float triggerThreshold = 0.1f;
+    float triggerHoldSeconds = 0.05f;
+
     /**
      * @brief The modifier's own Rate parameter, or INVALID_PARAM_ID.
      *

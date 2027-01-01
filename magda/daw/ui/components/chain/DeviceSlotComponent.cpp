@@ -46,6 +46,7 @@
 #include "modulation/DeviceLinkCallbacks.hpp"
 #include "modulation/MacroPanelComponent.hpp"
 #include "modulation/ModsPanelComponent.hpp"
+#include "modulation/ModulatorTriggerSourceMenu.hpp"
 #include "params/ParamHostComponent.hpp"
 #include "params/ParamSlotComponent.hpp"
 #include "params/ParamWidgetSetup.hpp"
@@ -2221,7 +2222,10 @@ void DeviceSlotComponent::paintContent(juce::Graphics& g, juce::Rectangle<int> c
         .stepRecording = stepRecording,
         .deviceName = device_.name.isNotEmpty() ? device_.name : device_.pluginId};
     const auto subtitle = deviceSlotSubtitle(state);
-    setHeaderSubtitle(subtitle.text, subtitle.colour);
+    if (subtitle.text.isEmpty() && daw::audio::internalPluginHasTag(device_.pluginId, "sidechain"))
+        setHeaderSubtitle(curveTriggerText(nodePath_, 0));
+    else
+        setHeaderSubtitle(subtitle.text, subtitle.colour);
     paintDeviceSlotContent(g, contentArea, state, 0, paginationRowHeight(), 0);
     if (faustUI_ != nullptr && paramGrid_ != nullptr && paramGrid_->isVisible())
         faustUI_->paintWatermark(g, paramGrid_->getBounds().toFloat());
@@ -2997,7 +3001,7 @@ int DeviceSlotComponent::getDynamicSlotWidth() const {
 
 void DeviceSlotComponent::showSidechainMenu() {
     auto safeThis = juce::Component::SafePointer(this);
-    showDeviceSlotSidechainPanel(device_, nodePath_, scButton_.get(), [safeThis]() {
+    const auto sourceChanged = [safeThis]() {
         if (safeThis == nullptr)
             return;
 
@@ -3006,7 +3010,13 @@ void DeviceSlotComponent::showSidechainMenu() {
             safeThis->device_.sidechain = dev->sidechain;
         }
         safeThis->updateScButtonState();
-    });
+        safeThis->repaint();
+    };
+    // A device moved by its own curve chooses what starts it, as its modulator does.
+    if (daw::audio::internalPluginHasTag(device_.pluginId, "sidechain"))
+        showCurveTriggerMenu(nodePath_, 0, sourceChanged);
+    else
+        showDeviceSlotSidechainPanel(device_, nodePath_, scButton_.get(), sourceChanged);
 }
 
 void DeviceSlotComponent::updateScButtonState() {

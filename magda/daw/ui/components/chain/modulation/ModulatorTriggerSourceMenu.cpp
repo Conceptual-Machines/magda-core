@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <memory>
+#include <utility>
 #include <vector>
 
 #include "core/TrackManager.hpp"
@@ -77,7 +78,45 @@ void addNoteRangeItems(juce::PopupMenu& menu, const magda::ChainNodePath& ownerP
 
 }  // namespace
 
-void showModulatorTriggerSourceMenu(const magda::ChainNodePath& ownerPath, int modIndex) {
+namespace {
+
+constexpr int kTriggerModeId = 100000;
+constexpr std::array kTriggerModes{
+    std::pair{magda::LFOTriggerMode::Free, "Free"},
+    std::pair{magda::LFOTriggerMode::Transport, "Transport"},
+    std::pair{magda::LFOTriggerMode::MIDI, "MIDI"},
+    std::pair{magda::LFOTriggerMode::Audio, "Audio"},
+};
+
+const magda::ModInfo* modAt(const magda::ChainNodePath& devicePath, int modIndex) {
+    const auto* device = magda::TrackManager::getInstance().getDeviceInChainByPath(devicePath);
+    return device != nullptr && modIndex >= 0 && modIndex < static_cast<int>(device->mods.size())
+               ? &device->mods[static_cast<std::size_t>(modIndex)]
+               : nullptr;
+}
+
+bool hasTriggerSource(magda::LFOTriggerMode mode) {
+    return mode == magda::LFOTriggerMode::MIDI || mode == magda::LFOTriggerMode::Audio;
+}
+
+void addTriggerModes(juce::PopupMenu& menu, const magda::ModInfo& mod) {
+    menu.addSectionHeader("Trigger");
+    for (const auto& [mode, name] : kTriggerModes)
+        menu.addItem(kTriggerModeId + static_cast<int>(mode), name, true, mod.triggerMode == mode);
+}
+
+void chooseTriggerMode(const magda::ChainNodePath& devicePath, int modIndex,
+                       magda::LFOTriggerMode mode) {
+    if (const auto* mod = modAt(devicePath, modIndex))
+        magda::TrackManager::getInstance().setModCurveTrigger(devicePath, modIndex,
+                                                              {.mode = mode,
+                                                               .retrigger = mod->retrigger,
+                                                               .thresholdDb = mod->audioThresholdDb,
+                                                               .holdMs = mod->audioHoldMs});
+}
+
+void showMenu(const magda::ChainNodePath& ownerPath, int modIndex, bool withModes,
+              std::function<void()> onChanged) {
     auto& tm = magda::TrackManager::getInstance();
     auto* device = tm.getDeviceInChainByPath(ownerPath);
     auto* rack = device ? nullptr : tm.getRackByPath(ownerPath);
@@ -98,38 +137,48 @@ void showModulatorTriggerSourceMenu(const magda::ChainNodePath& ownerPath, int m
         isAudioMode ? magda::SidechainConfig::Type::Audio : magda::SidechainConfig::Type::MIDI;
 
     juce::PopupMenu menu;
+    const auto* curve = withModes ? modAt(ownerPath, modIndex) : nullptr;
+    if (curve != nullptr)
+        addTriggerModes(menu, *curve);
 
     bool hasSidechain = sidechain.isActive() && sidechain.type == sidechainType;
-
-    menu.addSectionHeader(isAudioMode ? "Audio Trigger Source" : "MIDI Trigger Source");
-    menu.addItem(1, "Self", true, !hasSidechain);
-    menu.addSeparator();
 
     struct TrackEntry {
         magda::TrackId id;
         juce::String name;
     };
     auto trackEntries = std::make_shared<std::vector<TrackEntry>>();
-    int itemId = 10;
-    for (const auto& track : tm.getTracks()) {
-        if (track.id == ownerPath.trackId || !track.carriesSignal())
-            continue;
-        bool isCurrent = hasSidechain && sidechain.sourceTrackId == track.id;
-        menu.addItem(itemId, track.name, true, isCurrent);
-        trackEntries->push_back({track.id, track.name});
-        itemId++;
-    }
+    if (curve == nullptr || hasTriggerSource(curve->triggerMode)) {
+        if (curve != nullptr)
+            menu.addSeparator();
+        menu.addSectionHeader("Trigger Source");
+        menu.addItem(1, "Self", true, !hasSidechain);
 
-    if (hasSidechain && !isAudioMode)
-        addNoteRangeItems(menu, ownerPath, sidechain);
+        int itemId = 10;
+        for (const auto& track : tm.getTracks()) {
+            if (track.id == ownerPath.trackId || !track.carriesSignal())
+                continue;
+            bool isCurrent = hasSidechain && sidechain.sourceTrackId == track.id;
+            menu.addItem(itemId, track.name, true, isCurrent);
+            trackEntries->push_back({track.id, track.name});
+            itemId++;
+        }
+
+        if (hasSidechain && !isAudioMode)
+            addNoteRangeItems(menu, ownerPath, sidechain);
+    }
 
     auto isDeviceTarget = device != nullptr;
     auto deviceId = device ? device->id : magda::INVALID_DEVICE_ID;
     menu.showMenuAsync(juce::PopupMenu::Options(), [isDeviceTarget, deviceId, rackPath = ownerPath,
+                                                    modIndex, onChanged = std::move(onChanged),
                                                     trackEntries, sidechainType](int result) {
         if (result == 0)
             return;
-        if (result == 1) {
+        if (result >= kTriggerModeId) {
+            chooseTriggerMode(rackPath, modIndex,
+                              static_cast<magda::LFOTriggerMode>(result - kTriggerModeId));
+        } else if (result == 1) {
             if (isDeviceTarget)
                 magda::TrackManager::getInstance().clearSidechain(deviceId);
             else
@@ -146,7 +195,38 @@ void showModulatorTriggerSourceMenu(const magda::ChainNodePath& ownerPath, int m
                 }
             }
         }
+        if (onChanged)
+            onChanged();
     });
+}
+
+}  // namespace
+
+void showModulatorTriggerSourceMenu(const magda::ChainNodePath& ownerPath, int modIndex) {
+    showMenu(ownerPath, modIndex, false, {});
+}
+
+void showCurveTriggerMenu(const magda::ChainNodePath& devicePath, int modIndex,
+                          std::function<void()> onChanged) {
+    showMenu(devicePath, modIndex, true, std::move(onChanged));
+}
+
+juce::String curveTriggerText(const magda::ChainNodePath& devicePath, int modIndex) {
+    const auto* mod = modAt(devicePath, modIndex);
+    if (mod == nullptr)
+        return {};
+    const auto mode = std::ranges::find(kTriggerModes, mod->triggerMode,
+                                        &std::pair<magda::LFOTriggerMode, const char*>::first);
+    if (mode == kTriggerModes.end())
+        return {};
+    if (!hasTriggerSource(mod->triggerMode))
+        return mode->second;
+
+    const auto* sidechain = sidechainAt(devicePath);
+    const auto* source = sidechain != nullptr && sidechain->isActive()
+                             ? magda::TrackManager::getInstance().getTrack(sidechain->sourceTrackId)
+                             : nullptr;
+    return juce::String(mode->second) + ": " + (source != nullptr ? source->name : "Self");
 }
 
 }  // namespace magda::daw::ui
