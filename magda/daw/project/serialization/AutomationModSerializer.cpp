@@ -488,6 +488,8 @@ void ProjectSerializer::read(const ser::ObjectReader& in, ModInfo& data) {
     if (data.type == ModType::Extension) {
         DESER_OPT(extensionType);
         data.extensionState = in.get("extensionState");
+        // None yet, so the first state the engine plays is shown in place of the saved one.
+        data.pickedState = -1;
     }
     in.forEachObject("links", [&data](const ser::ObjectReader& item) {
         ModLink link;

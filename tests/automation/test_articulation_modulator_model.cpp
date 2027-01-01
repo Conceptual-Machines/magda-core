@@ -165,6 +165,12 @@ TEST_CASE("An Articulations modulator saves its keys, names and values",
     CHECK(am::statesOf(loaded) == am::statesOf(f.mod()));
     REQUIRE(loaded.links.size() == 1);
     CHECK(loaded.links[0].stateTargets == f.link().stateTargets);
+
+    // It opens on the first state, which the knobs follow as soon as the engine plays it.
+    CHECK(am::pickedState(loaded) == 0);
+    f.mod() = loaded;
+    f.tm.setModLiveValue(f.path, f.mod().id, ModType::Extension, ModLiveValue{});
+    CHECK(f.shown() == Approx(2.0f));
 }
 
 TEST_CASE("The Articulation lane offers the states of a device's modulator",
