@@ -142,8 +142,8 @@ struct ProviderInfo {
 
 const std::vector<ProviderInfo>& getKnownProviders() {
     static const std::vector<ProviderInfo> providers = {
-        {magda::provider::OPENAI_CHAT, "OpenAI", magda::provider::OPENAI_CHAT, "",
-         magda::model::GPT_4_1_MINI, BinaryData::openai_svg, BinaryData::openai_svgSize},
+        {magda::provider::OPENAI_CHAT, "OpenAI", magda::provider::OPENAI_RESPONSES, "",
+         magda::model::GPT_6_LUNA, BinaryData::openai_svg, BinaryData::openai_svgSize},
         {magda::provider::ANTHROPIC, "Anthropic", magda::provider::ANTHROPIC, "",
          magda::model::CLAUDE_HAIKU, BinaryData::anthropic_svg, BinaryData::anthropic_svgSize},
         {magda::provider::GEMINI, "Gemini", magda::provider::GEMINI, "", magda::model::GEMINI_FLASH,
@@ -186,15 +186,19 @@ const ProviderInfo* findProviderInfo(const std::string& id) {
 // entered/probed on the Config Local-server picker.
 std::vector<juce::String> knownModelsForProvider(const std::string& providerId) {
     namespace m = magda::model;
+    const auto catalogIds = [](llm::Vendor vendor) {
+        std::vector<juce::String> ids;
+        // GPT-5 models still answer when a saved setting names one, but are no longer offered.
+        for (const auto& info : llm::modelsFor(vendor, true))
+            if (!juce::String(info.id).startsWith("gpt-5"))
+                ids.emplace_back(info.id);
+        return ids;
+    };
     if (providerId == magda::provider::OPENAI_CHAT ||
         providerId == magda::provider::OPENAI_RESPONSES)
-        return {m::GPT_5_6_SOL, m::GPT_5_6_TERRA, m::GPT_5_6_LUNA, m::GPT_5_5_PRO,  m::GPT_5_5,
-                m::GPT_5_4_PRO, m::GPT_5_4,       m::GPT_5_4_MINI, m::GPT_5_4_NANO, m::GPT_5_2,
-                m::GPT_5_1,     m::GPT_5,         m::GPT_5_MINI,   m::GPT_5_NANO,   m::O3_PRO,
-                m::O3,          m::GPT_4_1,       m::GPT_4_1_MINI};
+        return catalogIds(llm::Vendor::OpenAI);
     if (providerId == magda::provider::ANTHROPIC)
-        return {m::CLAUDE_FABLE_5,  m::CLAUDE_OPUS_5_5, m::CLAUDE_OPUS_5,     m::CLAUDE_OPUS_4_8,
-                m::CLAUDE_OPUS_4_7, m::CLAUDE_SONNET_5, m::CLAUDE_SONNET_4_6, m::CLAUDE_HAIKU};
+        return catalogIds(llm::Vendor::Anthropic);
     if (providerId == magda::provider::GEMINI)
         return {m::GEMINI_3_5_FLASH,      m::GEMINI_3_1_PRO, m::GEMINI_3_1_FLASH,
                 m::GEMINI_3_1_FLASH_LITE, m::GEMINI_2_5_PRO, m::GEMINI_2_5_FLASH};
@@ -1851,9 +1855,8 @@ class AISettingsPages::ConfigPage : public juce::Component {
             Config::AgentLLMConfig cfg;
             auto pid = rowProviderId(row);
             auto model = row.modelCombo.getText().trim();
-            // OpenAI: gpt-5* and the o-series require the Responses API
-            // provider; gpt-4.1* use the Chat provider.
-            if (pid == magda::provider::OPENAI_CHAT && magda::requiresOpenAIResponsesAPI(model))
+            // OpenAI: gpt-5 on and the o-series require the Responses API provider.
+            if (pid == magda::provider::OPENAI_CHAT && llm::requiresOpenAIResponsesAPI(model))
                 pid = magda::provider::OPENAI_RESPONSES;
             cfg.provider = pid;
             // Local providers carry no per-agent model - it resolves from the

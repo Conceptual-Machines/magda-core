@@ -3,7 +3,7 @@
 MAGDA includes an AI chat. Ask it anything about MAGDA, your project or music production, or tell it what to change. It answers questions in plain text, and shows you each edit before it is made. The same console runs [DSL](../reference/dsl.md) code directly with the `/dsl` command.
 
 <div class="magda-ui mq mq-chat" markdown="span">
-<span class="mq-chead"><span class="mq-mark">MAGDA</span>[<span class="mq-model">Cloud anthropic &middot; claude-sonnet-4-6 :general-chevron_down:</span>](#setup)[:general-delete::general-copy:](#overview){ .mq-push }</span>
+<span class="mq-chead"><span class="mq-mark">MAGDA</span>[<span class="mq-model">Cloud anthropic &middot; claude-sonnet-5-6 :general-chevron_down:</span>](#setup)[:general-delete::general-copy:](#overview){ .mq-push }</span>
 <span class="mq-conv">
 [YOU &rarr; <em>Bass</em>](#selection-context){ .mq-you }
 <span class="mq-bubble">Why is my bass muddy?</span>

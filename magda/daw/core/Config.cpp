@@ -907,21 +907,24 @@ void Config::fromVar(const juce::var& parsed) {
                 localLlamaContextSize =
                     static_cast<int>(aiObj->getProperty("localLlamaContextSize"));
 
-            // Migrate: openai_chat + a Responses-only model (gpt-5*, o-series)
+            // Migrate: openai_chat + a Responses-only model (gpt-5 on, o-series)
             // -> openai_responses (older configs used the wrong provider)
             for (auto& [role, profile] : agentInferenceConfigs) {
                 if (!profile.usesLLM())
                     continue;
                 auto& cfg = profile.llm;
                 if (cfg.provider == "openai_chat" && cfg.baseUrl.empty()) {
-                    if (requiresOpenAIResponsesAPI(juce::String(cfg.model))) {
+                    if (llm::requiresOpenAIResponsesAPI(juce::String(cfg.model))) {
                         cfg.provider = "openai_responses";
                     } else if (role == "command" || role == "music") {
                         // Older configs had command/music on gpt-4.1-mini — upgrade
                         cfg.provider = "openai_responses";
-                        cfg.model = "gpt-5";
+                        cfg.model = model::GPT_6_2_SOL;
                     }
                 }
+                // A server of the user's own may still serve a model that OpenAI shut down.
+                if (cfg.provider == provider::OPENAI_RESPONSES && cfg.baseUrl.empty())
+                    cfg.model = replacementForShutDownModel(cfg.model);
             }
 
             // Load MCP server configs
@@ -972,7 +975,7 @@ void Config::fromVar(const juce::var& parsed) {
         if (!musicCfg.model.empty() && musicCfg.model == "gpt-4.1")
             musicCfg.model = getString("openaiModel", musicCfg.model);
 
-        // Only upgrade OpenAI-flavored legacy configs to Responses/GPT-5.
+        // Only upgrade OpenAI-flavored legacy configs to the Responses API.
         // Non-OpenAI providers (anthropic, gemini, deepseek, openrouter, llama_local) are
         // preserved as-is so the user's prior provider, auth, and model continue to work.
         const bool isLegacyOpenAI = musicCfg.provider == "openai" ||
@@ -981,8 +984,9 @@ void Config::fromVar(const juce::var& parsed) {
 
         if (isLegacyOpenAI && musicCfg.baseUrl.empty()) {
             musicCfg.provider = "openai_responses";
-            if (!juce::String(musicCfg.model).startsWith("gpt-5"))
-                musicCfg.model = "gpt-5";
+            musicCfg.model = juce::String(musicCfg.model).startsWith("gpt-5")
+                                 ? replacementForShutDownModel(musicCfg.model)
+                                 : model::GPT_6_2_SOL;
         }
         setAgentLLMConfig("music", musicCfg);
         setAgentLLMConfig("faust", musicCfg);

@@ -17,7 +17,7 @@ TEST_CASE("ChordAgent builds dedicated-role context and CFG request", "[agents][
     input.recentChords = {"Dm7", "G7"};
     input.detectedScales = {"C Major", "A Minor"};
 
-    Config::AgentLLMConfig cfg{provider::OPENAI_RESPONSES, "", "", model::GPT_5_4};
+    Config::AgentLLMConfig cfg{provider::OPENAI_RESPONSES, "", "", model::GPT_6_2_SOL};
     const auto plan = ChordAgent::buildRequest(input, cfg);
     CHECK(plan.usesCfg);
     CHECK_FALSE(plan.usesStreaming);
