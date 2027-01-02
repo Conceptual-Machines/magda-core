@@ -47,17 +47,15 @@ inline constexpr const char* ADVANCED = "advanced";
 }  // namespace preset
 
 namespace model {
-// The ids the presets and the key test name. Settings offers every OpenAI and Anthropic model in
+// The OpenAI and Anthropic ids that presets and the key test name. Settings lists its models from
 // juce-llm's catalog.
 inline constexpr const char* GPT_6_2_SOL = "gpt-6.2-sol";
 inline constexpr const char* GPT_6_1_TERRA = "gpt-6.1-terra";
 inline constexpr const char* GPT_6_LUNA = "gpt-6-luna";
-inline constexpr const char* GPT_5_5 = "gpt-5.5";
-inline constexpr const char* GPT_5_4 = "gpt-5.4";
 
-inline constexpr const char* CLAUDE_OPUS = "claude-opus-4-8";      // preset default
-inline constexpr const char* CLAUDE_SONNET = "claude-sonnet-4-6";  // preset default
-inline constexpr const char* CLAUDE_HAIKU = "claude-haiku-4-5-20251001";
+inline constexpr const char* CLAUDE_OPUS = "claude-opus-5-6";
+inline constexpr const char* CLAUDE_SONNET = "claude-sonnet-5-6";
+inline constexpr const char* CLAUDE_HAIKU = "claude-haiku-5-5";
 
 // Google Gemini. gemini-2.0-flash was shut down 2026-06-01, so GEMINI_FLASH
 // now aliases the 2.5 flash baseline.

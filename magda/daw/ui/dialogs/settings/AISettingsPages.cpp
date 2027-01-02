@@ -188,8 +188,10 @@ std::vector<juce::String> knownModelsForProvider(const std::string& providerId) 
     namespace m = magda::model;
     const auto catalogIds = [](llm::Vendor vendor) {
         std::vector<juce::String> ids;
+        // GPT-5 models still answer when a saved setting names one, but are no longer offered.
         for (const auto& info : llm::modelsFor(vendor, true))
-            ids.emplace_back(info.id);
+            if (!juce::String(info.id).startsWith("gpt-5"))
+                ids.emplace_back(info.id);
         return ids;
     };
     if (providerId == magda::provider::OPENAI_CHAT ||

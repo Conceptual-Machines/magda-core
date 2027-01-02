@@ -130,7 +130,7 @@ jobs:
       env:
         MAGDA_EVAL_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         MAGDA_EVAL_PROVIDER: anthropic
-        MAGDA_EVAL_MODEL: claude-haiku-4-5-20251001
+        MAGDA_EVAL_MODEL: claude-haiku-5-5
       run: scripts/run-evals.sh build/tests/magda_api_tests anthropic
 
     - name: OpenAI

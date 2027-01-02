@@ -23,7 +23,7 @@ Config::AgentLLMConfig anthropic(const std::string& model) {
 TEST_CASE("Claude Haiku 5.5 is asked for by its own id", "[agents][llm-provider]") {
     CHECK(magda::toLLMProviderConfig(anthropic("claude-haiku-5-5")).model == "claude-haiku-5-5");
     CHECK(magda::toLLMProviderConfig(anthropic("claude-haiku-4-5")).model ==
-          magda::model::CLAUDE_HAIKU);
+          "claude-haiku-4-5-20251001");
 }
 
 TEST_CASE("A GPT-6 model is called as a reasoning model, with grammars", "[agents][llm-provider]") {
@@ -37,15 +37,16 @@ TEST_CASE("A GPT-6 model is called as a reasoning model, with grammars", "[agent
     CHECK(magda::supportsOpenAICFG(config));
 }
 
-TEST_CASE("Every OpenAI and Anthropic preset names a model in the catalog",
-          "[agents][llm-provider]") {
+TEST_CASE("OpenAI and Anthropic presets name current models", "[agents][llm-provider]") {
     for (const auto& preset : magda::getBuiltInPresets())
         for (const auto& [role, config] : preset.agents) {
             if (config.provider != magda::provider::OPENAI_RESPONSES &&
                 config.provider != magda::provider::ANTHROPIC)
                 continue;
             INFO(preset.id << " " << role << " " << config.model);
-            CHECK(llm::findModel(config.model) != nullptr);
+            const auto* found = llm::findModel(config.model);
+            REQUIRE(found != nullptr);
+            CHECK_FALSE(found->legacy);
         }
 }
 

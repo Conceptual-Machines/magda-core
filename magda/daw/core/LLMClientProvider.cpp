@@ -111,7 +111,7 @@ llm::ProviderConfig toLLMProviderConfig(const Config::AgentLLMConfig& config,
 
     // Haiku 4.5 has a dated id; every later model's id has no date.
     if (pc.model.startsWith("claude-haiku-4-5"))
-        pc.model = model::CLAUDE_HAIKU;
+        pc.model = "claude-haiku-4-5-20251001";
 
     // Gate temperature by API, not by model. The Anthropic Messages API and the
     // OpenAI Responses API reject temperature outright (Fable 5, Sonnet 5, Opus,
