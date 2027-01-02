@@ -7,6 +7,7 @@
 
 #include "AIConsoleWindow.hpp"
 #include "ui/panels/TabbedPanel.hpp"
+#include "ui/panels/content/AIChatConsoleContent.hpp"
 
 namespace magda::daw::ui {
 
@@ -30,6 +31,27 @@ void AIConsoleHost::toggle() {
         window_->setVisible(false);
     else
         open();
+}
+
+void AIConsoleHost::talk(std::function<bool()> stillHeld) {
+    if (!isOpen())
+        open();
+    auto* chat = console();
+    if (chat == nullptr)
+        return;
+    if (stillHeld)
+        chat->listenWhile(std::move(stillHeld));
+    else
+        chat->toggleVoice();
+}
+
+AIChatConsoleContent* AIConsoleHost::console() const {
+    if (mode_ == AIConsoleMode::Floating)
+        return window_ != nullptr ? dynamic_cast<AIChatConsoleContent*>(window_->content())
+                                  : nullptr;
+    const auto location = PanelController::getInstance().sidePanelWith(kConsole);
+    return location ? dynamic_cast<AIChatConsoleContent*>(panels_.at(*location).getActiveContent())
+                    : nullptr;
 }
 
 void AIConsoleHost::refresh() {

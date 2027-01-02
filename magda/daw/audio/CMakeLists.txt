@@ -511,6 +511,8 @@ target_sources(magda_daw PRIVATE
     io/LegacyAudioSettings.cpp
     io/LegacyAudioSettings.hpp
     io/MicrophoneAccess.hpp
+    io/InputRecorder.cpp
+    io/InputRecorder.hpp
     AudioThumbnailManager.cpp
     SpectrogramCache.cpp
     WaveformPeakCache.cpp

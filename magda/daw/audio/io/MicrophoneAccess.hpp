@@ -24,9 +24,15 @@ struct MicrophoneAccess {
 #if defined(__APPLE__)
 /** @brief The system's own; empty for a process with no usage description to prompt with. */
 MicrophoneAccess systemMicrophoneAccess();
+
+/** @brief The user or an administrator refused the microphone, so inputs deliver silence. */
+bool microphoneDenied();
 #else
 inline MicrophoneAccess systemMicrophoneAccess() {
     return {};
+}
+inline bool microphoneDenied() {
+    return false;
 }
 #endif
 

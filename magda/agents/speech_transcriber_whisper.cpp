@@ -8,11 +8,29 @@
 
 #include <whisper.h>
 
+#include <algorithm>
+#include <cmath>
+
 #include "ggml_backends.hpp"
 #include "llama_model_manager.hpp"
 #include "speech_transcriber.hpp"
 
 namespace magda {
+
+namespace {
+
+/// Encoder positions for @p numSamples, at whisper's 50 a second. A margin of 64 rather than 256
+/// made the model repeat itself.
+int fittedAudioContext(std::size_t numSamples) {
+    constexpr int kPositionsPerSecond = 50;
+    constexpr int kMargin = 256;
+    constexpr int kFullWindow = 1500;
+    const auto seconds = static_cast<double>(numSamples) / SpeechTranscriber::kSampleRate;
+    return std::min(kFullWindow,
+                    static_cast<int>(std::ceil(seconds * kPositionsPerSecond)) + kMargin);
+}
+
+}  // namespace
 
 bool SpeechTranscriber::isAvailable() {
     return true;
@@ -20,11 +38,12 @@ bool SpeechTranscriber::isAvailable() {
 
 SpeechTranscriber::Result SpeechTranscriber::transcribe(const std::vector<float>& samples,
                                                         const std::string& prompt,
-                                                        const std::atomic<bool>* abort) {
+                                                        const std::atomic<bool>* abort,
+                                                        Window window) {
     std::scoped_lock lock(mutex_);
     if (auto error = loadLocked(); !error.empty())
         return {{}, error};
-    return decodeLocked(samples, prompt, abort);
+    return decodeLocked(samples, prompt, abort, window);
 }
 
 std::string SpeechTranscriber::preload(const std::atomic<bool>* abort) {
@@ -36,7 +55,7 @@ std::string SpeechTranscriber::preload(const std::atomic<bool>* abort) {
 
     // The first decode also builds the GPU pipelines; a second of silence pays for that here.
     const std::vector<float> silence(kSampleRate, 0.0f);
-    decodeLocked(silence, {}, abort);
+    decodeLocked(silence, {}, abort, Window::Fitted);
     warmed_ = true;
     return {};
 }
@@ -73,7 +92,8 @@ std::string SpeechTranscriber::loadLocked() {
 
 SpeechTranscriber::Result SpeechTranscriber::decodeLocked(const std::vector<float>& samples,
                                                           const std::string& prompt,
-                                                          const std::atomic<bool>* abort) {
+                                                          const std::atomic<bool>* abort,
+                                                          Window window) {
     auto params = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
     params.language = "en";
     params.no_context = true;
@@ -85,6 +105,8 @@ SpeechTranscriber::Result SpeechTranscriber::decodeLocked(const std::vector<floa
     params.print_timestamps = false;
     params.suppress_blank = true;
     params.suppress_nst = true;
+    if (window == Window::Fitted)
+        params.audio_ctx = fittedAudioContext(samples.size());
     params.initial_prompt = prompt.empty() ? nullptr : prompt.c_str();
     if (abort != nullptr) {
         params.abort_callback = [](void* flag) {

@@ -179,6 +179,8 @@ class MainWindow::MainComponent : public juce::Component,
 
     // Keyboard handling
     bool keyPressed(const juce::KeyPress& key) override;
+    /// Whether @p command's key is still down; empty when no key of it is.
+    std::function<bool()> heldKeyFor(juce::CommandID command) const;
 
     // ApplicationCommandTarget
     ApplicationCommandTarget* getNextCommandTarget() override;

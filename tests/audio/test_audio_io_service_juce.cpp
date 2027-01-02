@@ -9,6 +9,7 @@
 
 #include "magda/daw/audio/io/AudioDeviceOpenMark.hpp"
 #include "magda/daw/audio/io/AudioIOService.hpp"
+#include "magda/daw/audio/io/InputRecorder.hpp"
 #include "magda/daw/audio/io/MicrophoneAccess.hpp"
 #include "magda/daw/core/Config.hpp"
 
@@ -58,6 +59,8 @@ struct OpenRequest {
     bool marked = false;
     /// Every interface refuses to open, as one taken by another app does.
     bool refuse = false;
+    /// What the running interface calls, for a test to play audio into.
+    juce::AudioIODeviceCallback* callback = nullptr;
 };
 
 class FakeInterface final : public juce::AudioIODevice {
@@ -120,6 +123,7 @@ class FakeInterface final : public juce::AudioIODevice {
     }
     void start(juce::AudioIODeviceCallback* callback) override {
         callback_ = callback;
+        request_->callback = callback;
         if (callback_ != nullptr)
             callback_->audioDeviceAboutToStart(this);
     }
@@ -127,6 +131,7 @@ class FakeInterface final : public juce::AudioIODevice {
         if (callback_ != nullptr)
             callback_->audioDeviceStopped();
         callback_ = nullptr;
+        request_->callback = nullptr;
     }
     bool isPlaying() override {
         return callback_ != nullptr;
@@ -270,6 +275,16 @@ magda::AudioIOSettings savedOn(const std::string& interfaceName, std::vector<int
 magda::AudioIOSettings onCoreAudio(magda::AudioIOSettings settings) {
     settings.backend = "CoreAudio";
     return settings;
+}
+
+/// One 256-sample block whose first open input is 0.25 and second 0.5; the peak it plays.
+float playBlock(juce::AudioIODeviceCallback& callback) {
+    std::vector<float> first(256, 0.25f), second(256, 0.5f), left(256, 1.0f), right(256, 1.0f);
+    const float* inputs[] = {first.data(), second.data()};
+    float* outputs[] = {left.data(), right.data()};
+    callback.audioDeviceIOCallbackWithContext(inputs, 2, outputs, 2, 256, {});
+    const auto range = juce::FloatVectorOperations::findMinAndMax(left.data(), 256);
+    return juce::jmax(-range.getStart(), range.getEnd());
 }
 
 void dispatchUntil(const std::function<bool()>& done) {
@@ -790,6 +805,58 @@ class AudioIOServiceTest final : public juce::UnitTest {
             prompt.answered();
             juce::MessageManager::getInstance()->runDispatchLoopUntil(20);
             expect(!magda::Config::getInstance().getAudioIO().has_value());
+        }
+
+        beginTest("a recorder takes its physical channel and plays nothing (#3944)");
+        {
+            Rig rig(savedOn("Virtual", {4, 5}, {0, 1}));
+            rig.service->open();
+
+            magda::InputRecorder recorder(*rig.service, 5, 1.0);
+            expectEquals(playBlock(*rig.request->callback), 0.0f);
+            playBlock(*rig.request->callback);
+            expectEquals(recorder.takeLevel(), 0.5f);
+            expectEquals(recorder.takeLevel(), 0.0f);
+
+            const auto take = recorder.finish();
+            expectEquals(static_cast<int>(take.samples.size()), 512);
+            expectEquals(take.sampleRate, 48000.0);
+            expectEquals(take.peak(), 0.5f);
+            expect(rig.service->isOpen());
+        }
+
+        beginTest("a recorder ends when it is full");
+        {
+            Rig rig(savedOn("Virtual", {4, 5}, {0, 1}));
+            rig.service->open();
+
+            magda::InputRecorder recorder(*rig.service, 4, 300.0 / 48000.0);
+            playBlock(*rig.request->callback);
+            expect(!recorder.hasEnded());
+            playBlock(*rig.request->callback);
+            expect(recorder.hasEnded());
+            expectEquals(static_cast<int>(recorder.finish().samples.size()), 300);
+        }
+
+        beginTest("a recorder ends when the interface reopens, and keeps what it has");
+        {
+            Rig rig(savedOn("Virtual", {4, 5}, {0, 1}));
+            rig.service->open();
+
+            magda::InputRecorder recorder(*rig.service, 4, 1.0);
+            playBlock(*rig.request->callback);
+            expect(rig.service->apply(savedOn("Virtual", {0, 1}, {0, 1})).isEmpty());
+            playBlock(*rig.request->callback);
+            expect(recorder.hasEnded());
+            expectEquals(static_cast<int>(recorder.finish().samples.size()), 256);
+        }
+
+        beginTest("a recorder on a closed channel ends at once");
+        {
+            Rig rig(savedOn("Virtual", {4}, {0, 1}));
+            rig.service->open();
+            magda::InputRecorder recorder(*rig.service, 0, 1.0);
+            expect(recorder.hasEnded());
         }
     }
 };

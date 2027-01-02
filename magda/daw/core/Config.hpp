@@ -300,6 +300,14 @@ class Config {
         aiConsoleBounds = std::move(bounds);
     }
 
+    /// The physical input channel the AI chat listens on; -1 is the first open one (#3944).
+    int getVoiceInputChannel() const {
+        return voiceInputChannel;
+    }
+    void setVoiceInputChannel(int channel) {
+        voiceInputChannel = juce::jmax(-1, channel);
+    }
+
     // Track-height presets behind the arranger's S / M / L buttons (#2066)
     int getCompactTrackHeight() const {
         return compactTrackHeight;
@@ -1736,6 +1744,7 @@ class Config {
     AIConsoleMode aiConsoleMode = AIConsoleMode::Floating;
     std::string aiConsoleDock = "right";
     std::string aiConsoleBounds;
+    int voiceInputChannel = -1;
 
     // Track deletion settings
     bool confirmTrackDelete = true;  // Show confirmation dialog before deleting a track

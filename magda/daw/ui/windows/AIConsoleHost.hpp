@@ -11,6 +11,7 @@
 
 namespace magda::daw::ui {
 
+class AIChatConsoleContent;
 class AIConsoleWindow;
 class TabbedPanel;
 
@@ -34,6 +35,12 @@ class AIConsoleHost : private ConfigListener, private PanelStateListener {
     /** @brief Show or hide the floating console, or bring the docked one to the front. */
     void toggle();
 
+    /**
+     * @brief Open the console and listen while @p stillHeld says the key is down, or start and
+     * stop listening when it is empty (#3944).
+     */
+    void talk(std::function<bool()> stillHeld);
+
     /** @brief Report again whether the console is open, after its panel was shown or hidden. */
     void refresh();
 
@@ -48,6 +55,7 @@ class AIConsoleHost : private ConfigListener, private PanelStateListener {
     void open();
     void openWindow();
     void openPanel();
+    AIChatConsoleContent* console() const;
 
     SidePanels panels_;
     AIConsoleMode mode_;
