@@ -353,7 +353,6 @@ set(TEST_SOURCES
     agents/test_console_agent_orchestrator.cpp
     agents/test_console_arrangement_notes.cpp
     agents/eval_console_arrangement.cpp
-    midi/test_midi_context.cpp
     agents/test_llama_model_manager.cpp
     routing/test_track_reorder.cpp
     # What each track type declares about itself (#2172)

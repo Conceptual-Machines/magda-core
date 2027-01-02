@@ -13,12 +13,7 @@
 #include "../../../../agents/chat_assistant.hpp"
 #include "../../../../agents/user_agents.hpp"
 #include "../../../api/remote_api.hpp"
-#include "../../../core/ClipTypes.hpp"
 #include "../../../core/ViewModeState.hpp"
-
-namespace magda {
-class MagdaApi;
-}
 
 namespace magda::daw::ui {
 
@@ -60,10 +55,8 @@ struct ChatReply {
 bool chatIsReady();
 
 /** @brief Reads the app around a message. Message thread. */
-magda::agent::ChatContext gatherChatContext(magda::MagdaApi& api, magda::AgentSurfaceId surface,
-                                            bool onlySurface, magda::ViewMode view,
-                                            bool includeSelection,
-                                            const std::vector<magda::ClipId>& midiClips);
+magda::agent::ChatContext gatherChatContext(magda::AgentSurfaceId surface, bool onlySurface,
+                                            magda::ViewMode view);
 
 /** @brief Runs one chat message to its end. Off the message thread. */
 ChatReply runChat(const ChatRequest& request, const ::llm::CancellationToken& cancellation,

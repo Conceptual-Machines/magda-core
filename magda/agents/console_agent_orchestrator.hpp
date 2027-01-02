@@ -41,7 +41,6 @@ struct ConsoleRunRequest {
     AgentSurfaceId surface = AgentSurfaceId::Arrangement;
     std::string userMessage;
     std::string priorConversation;
-    std::string midiContext;
     std::string drummerContext;
     ClipId reviseTargetClipId = INVALID_CLIP_ID;
 };

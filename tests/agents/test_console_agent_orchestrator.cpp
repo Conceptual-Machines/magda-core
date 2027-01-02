@@ -29,12 +29,10 @@ TEST_CASE("headless console uses the production arrangement orchestration path",
         orchestrator.run({.surface = AgentSurfaceId::Arrangement,
                           .userMessage = "Create a bass track.",
                           .priorConversation = "Conversation so far:\nUser: Start a song.",
-                          .midiContext = "Reference MIDI: C2 G2",
                           .reviseTargetClipId = INVALID_CLIP_ID},
                          [&](const ConsoleRunEvent& event) { events.push_back(event); });
 
     REQUIRE(output.dslCode == "track.new(name=\"Bass\")");
-    REQUIRE(receivedPrompt.find("Reference MIDI: C2 G2") != std::string::npos);
     REQUIRE(receivedPrompt.find("Conversation so far") != std::string::npos);
     REQUIRE(receivedPrompt.find("User request: Create a bass track.") != std::string::npos);
     REQUIRE(events.front().type == ConsoleRunEventType::Started);

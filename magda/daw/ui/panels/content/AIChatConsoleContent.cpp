@@ -24,7 +24,6 @@
 #include "../../../../agents/internal_plugins.hpp"
 #include "../../../../agents/llama_model_manager.hpp"
 #include "../../../../agents/llm_presets.hpp"
-#include "../../../../agents/midi_context.hpp"
 #include "../../../../agents/mixing_agent.hpp"
 #include "../../../../agents/music_agent.hpp"
 #include "../../../../agents/theme_agent.hpp"
@@ -300,219 +299,6 @@ class AIChatConsoleContent::AutocompletePopup : public juce::Component, public j
 };
 
 // ============================================================================
-// MidiContextPopup
-// ============================================================================
-
-class AIChatConsoleContent::MidiContextPopup : public juce::Component, private juce::ListBoxModel {
-  public:
-    explicit MidiContextPopup(AIChatConsoleContent& owner) : owner_(&owner) {
-        useSelectionButton_.setButtonText("Use selection");
-        clearButton_.setButtonText("Clear");
-        for (auto* button : {&useSelectionButton_, &clearButton_}) {
-            button->setColour(juce::TextButton::buttonColourId,
-                              ActiveTheme::getColour(ActiveTheme::BUTTON_NORMAL));
-            button->setColour(juce::TextButton::buttonOnColourId,
-                              ActiveTheme::getColour(ActiveTheme::SURFACE_HOVER));
-            button->setColour(juce::TextButton::textColourOffId, ActiveTheme::getTextColour());
-            addAndMakeVisible(*button);
-        }
-
-        useSelectionButton_.setTooltip(
-            "Use the selected MIDI clip(s), or every MIDI clip on the selected track(s)");
-        useSelectionButton_.onClick = [safeOwner = owner_]() {
-            if (safeOwner != nullptr)
-                safeOwner->useCurrentSelectionAsMidiContext();
-        };
-        clearButton_.onClick = [safeOwner = owner_]() {
-            if (safeOwner != nullptr)
-                safeOwner->clearMidiContext();
-        };
-
-        listBox_.setModel(this);
-        listBox_.setTooltip("Click a clip or a track to include it, or to leave it out.");
-        clearButton_.setTooltip("Leave out all clips.");
-        listBox_.setRowHeight(kRowHeight);
-        listBox_.setOutlineThickness(0);
-        listBox_.setColour(juce::ListBox::backgroundColourId,
-                           ActiveTheme::getColour(ActiveTheme::SURFACE));
-        listBox_.setColour(juce::ListBox::outlineColourId, ActiveTheme::getBorderColour());
-        addAndMakeVisible(listBox_);
-
-        buildRows();
-        const int listHeight =
-            juce::jlimit(kRowHeight, 320, static_cast<int>(rows_.size()) * kRowHeight);
-        setSize(310, kToolbarHeight + listHeight + 16);
-    }
-
-    void paint(juce::Graphics& g) override {
-        g.fillAll(ActiveTheme::getColour(ActiveTheme::SURFACE));
-        g.setColour(ActiveTheme::getBorderColour());
-        g.drawRect(getLocalBounds(), 1);
-    }
-
-    void resized() override {
-        auto area = getLocalBounds().reduced(6);
-        auto toolbar = area.removeFromTop(kToolbarHeight);
-        useSelectionButton_.setBounds(toolbar.removeFromLeft(112));
-        toolbar.removeFromLeft(6);
-        clearButton_.setBounds(toolbar.removeFromLeft(58));
-        area.removeFromTop(4);
-        listBox_.setBounds(area);
-    }
-
-  private:
-    struct Row {
-        enum class Kind { Track, Clip, Empty };
-        Kind kind = Kind::Empty;
-        magda::TrackId trackId = magda::INVALID_TRACK_ID;
-        magda::ClipId clipId = magda::INVALID_CLIP_ID;
-        std::vector<magda::ClipId> trackClipIds;
-        juce::String label;
-        juce::String detail;
-    };
-
-    static constexpr int kRowHeight = 24;
-    static constexpr int kToolbarHeight = 24;
-
-    int getNumRows() override {
-        return static_cast<int>(rows_.size());
-    }
-
-    void paintListBoxItem(int rowNumber, juce::Graphics& g, int width, int height,
-                          bool rowIsSelected) override {
-        if (rowNumber < 0 || rowNumber >= static_cast<int>(rows_.size()))
-            return;
-        const auto& row = rows_[static_cast<std::size_t>(rowNumber)];
-
-        if (rowIsSelected)
-            g.fillAll(ActiveTheme::getColour(ActiveTheme::SURFACE_HOVER));
-
-        if (row.kind == Row::Kind::Empty) {
-            g.setColour(ActiveTheme::getSecondaryTextColour());
-            g.setFont(FontManager::getInstance().getMonoFont(11.0f));
-            g.drawText(row.label, 8, 0, width - 16, height, juce::Justification::centredLeft);
-            return;
-        }
-
-        bool checked = false;
-        bool partial = false;
-        if (owner_ != nullptr) {
-            if (row.kind == Row::Kind::Clip) {
-                checked = owner_->isMidiContextClipSelected(row.clipId);
-            } else {
-                int selected = 0;
-                for (auto clipId : row.trackClipIds)
-                    selected += owner_->isMidiContextClipSelected(clipId) ? 1 : 0;
-                checked = selected == static_cast<int>(row.trackClipIds.size()) && selected > 0;
-                partial = selected > 0 && !checked;
-            }
-        }
-
-        const int indent = row.kind == Row::Kind::Clip ? 24 : 8;
-        auto tick = juce::Rectangle<float>(static_cast<float>(indent),
-                                           static_cast<float>(height - 13) / 2.0f, 13.0f, 13.0f);
-        g.setColour(ActiveTheme::getBorderColour());
-        g.drawRoundedRectangle(tick, 2.0f, 1.0f);
-        if (checked || partial) {
-            g.setColour(ActiveTheme::getAccentColour());
-            if (partial) {
-                g.fillRect(tick.reduced(3.0f).withHeight(2.0f).withCentre(tick.getCentre()));
-            } else {
-                juce::Path check;
-                check.startNewSubPath(tick.getX() + 2.5f, tick.getCentreY());
-                check.lineTo(tick.getX() + 5.5f, tick.getBottom() - 3.0f);
-                check.lineTo(tick.getRight() - 2.0f, tick.getY() + 3.0f);
-                g.strokePath(check, juce::PathStrokeType(1.7f));
-            }
-        }
-
-        const int textX = indent + 20;
-        const int textRightPadding = row.detail.isNotEmpty() ? 92 : 8;
-        g.setColour(row.kind == Row::Kind::Track ? ActiveTheme::getTextColour()
-                                                 : ActiveTheme::getSecondaryTextColour());
-        g.setFont(row.kind == Row::Kind::Track
-                      ? FontManager::getInstance().getMonoFont(11.0f).boldened()
-                      : FontManager::getInstance().getMonoFont(11.0f));
-        g.drawText(row.label, textX, 0, width - textX - textRightPadding, height,
-                   juce::Justification::centredLeft, true);
-
-        if (row.detail.isNotEmpty()) {
-            g.setColour(ActiveTheme::getSecondaryTextColour().withAlpha(0.65f));
-            g.setFont(FontManager::getInstance().getMonoFont(9.5f));
-            const int detailWidth = 82;
-            g.drawText(row.detail, width - detailWidth - 8, 0, detailWidth, height,
-                       juce::Justification::centredRight);
-        }
-    }
-
-    void listBoxItemClicked(int rowNumber, const juce::MouseEvent&) override {
-        if (owner_ == nullptr || rowNumber < 0 || rowNumber >= static_cast<int>(rows_.size()))
-            return;
-        const auto& row = rows_[static_cast<std::size_t>(rowNumber)];
-        if (row.kind == Row::Kind::Track)
-            owner_->toggleMidiContextTrack(row.trackId);
-        else if (row.kind == Row::Kind::Clip)
-            owner_->toggleMidiContextClip(row.clipId);
-        listBox_.deselectAllRows();
-        listBox_.repaint();
-    }
-
-    void buildRows() {
-        rows_.clear();
-        auto& tracks = magda::TrackManager::getInstance();
-        auto& clips = magda::ClipManager::getInstance();
-
-        for (const auto& track : tracks.getTracks()) {
-            std::vector<magda::ClipId> midiClipIds;
-            for (auto clipId : clips.getClipsOnTrack(track.id)) {
-                const auto* clip = clips.getClip(clipId);
-                if (clip != nullptr && clip->isMidi())
-                    midiClipIds.push_back(clipId);
-            }
-            if (midiClipIds.empty())
-                continue;
-
-            Row trackRow;
-            trackRow.kind = Row::Kind::Track;
-            trackRow.trackId = track.id;
-            trackRow.trackClipIds = midiClipIds;
-            trackRow.label = track.name;
-            trackRow.detail = juce::String(static_cast<int>(midiClipIds.size())) + " MIDI";
-            rows_.push_back(std::move(trackRow));
-
-            for (auto clipId : midiClipIds) {
-                const auto* clip = clips.getClip(clipId);
-                if (clip == nullptr)
-                    continue;
-                Row clipRow;
-                clipRow.kind = Row::Kind::Clip;
-                clipRow.trackId = track.id;
-                clipRow.clipId = clipId;
-                clipRow.label = clip->name.isNotEmpty() ? clip->name : "Untitled MIDI clip";
-                clipRow.detail = juce::String(static_cast<int>(clip->midiNotes.size())) + " notes";
-                if (clip->view == magda::ClipView::Session)
-                    clipRow.detail += juce::String::fromUTF8(" · live");
-                rows_.push_back(std::move(clipRow));
-            }
-        }
-
-        if (rows_.empty()) {
-            Row empty;
-            empty.kind = Row::Kind::Empty;
-            empty.label = "No MIDI clips in this project";
-            rows_.push_back(std::move(empty));
-        }
-        listBox_.updateContent();
-    }
-
-    juce::Component::SafePointer<AIChatConsoleContent> owner_;
-    juce::TextButton useSelectionButton_;
-    juce::TextButton clearButton_;
-    juce::ListBox listBox_;
-    std::vector<Row> rows_;
-};
-
-// ============================================================================
 // RequestThread
 // ============================================================================
 
@@ -712,7 +498,6 @@ void AIChatConsoleContent::RequestThread::run() {
             .surface = request_.surface.surface,
             .userMessage = message,
             .priorConversation = priorContext,
-            .midiContext = request_.midiContext.toStdString(),
             .drummerContext = request_.drummerContext.toStdString(),
         };
         auto output = owner_.agentOrchestrator_->run(
@@ -985,27 +770,8 @@ AIChatConsoleContent::AIChatConsoleContent() {
     // Register key listener for autocomplete navigation + Enter/Esc handling.
     inputBox_->addKeyListener(this);
 
-    // Load context icons
-    trackIconDrawable_ =
-        juce::Drawable::createFromImageData(BinaryData::track_svg, BinaryData::track_svgSize);
-    clipIconDrawable_ =
-        juce::Drawable::createFromImageData(BinaryData::clip_svg, BinaryData::clip_svgSize);
-    drumIconDrawable_ = juce::Drawable::createFromImageData(BinaryData::drum_grid_svg,
-                                                            BinaryData::drum_grid_svgSize);
     currentViewMode_ = magda::ViewModeController::getInstance().getViewMode();
     magda::ViewModeController::getInstance().addListener(this);
-
-    // Context label (always visible, inside bottom bar)
-    contextLabel_.setFont(FontManager::getInstance().getUIFont(12.5f));
-    contextLabel_.setColour(juce::Label::textColourId, ActiveTheme::getSecondaryTextColour());
-    contextLabel_.setColour(juce::Label::backgroundColourId, juce::Colours::transparentBlack);
-    contextLabel_.setColour(juce::Label::outlineColourId, juce::Colours::transparentBlack);
-    contextLabel_.setBorderSize(juce::BorderSize<int>(0, 2, 0, 4));
-    contextLabel_.setInterceptsMouseClicks(true, false);
-    contextLabel_.addMouseListener(this, false);
-    contextLabel_.setMouseCursor(juce::MouseCursor::PointingHandCursor);
-    contextLabel_.setTooltip("Choose MIDI clips to include as agent context");
-    addAndMakeVisible(contextLabel_);
 
     // Mix analysis is gathered from the mixer's Analyze button now (#886); this
     // panel observes MixAnalysisService so it can show a "mix analysis ready" chip
@@ -1358,7 +1124,6 @@ void AIChatConsoleContent::sendMessage(const juce::String& text) {
     setThemedButtonIcon(sendButton_, BinaryData::stop_svg, BinaryData::stop_svgSize);
     updateSendState();
 
-    chatHistory_.noteNextUserTarget(contextEnabled_ ? contextText_ : juce::String());
     appendToChat(juce::String::charToString(0x25CF) + " " + text);
     appendToChat(juce::String::charToString(0x25C6) + " Thinking");
     updateCard();
@@ -1368,19 +1133,13 @@ void AIChatConsoleContent::sendMessage(const juce::String& text) {
     if (agentOrchestrator_)
         agentOrchestrator_->resetCancellation();
 
-    pruneMidiContextSelection();
-    std::vector<magda::ClipId> requestContextClips;
-    if (contextEnabled_)
-        requestContextClips.assign(midiContextClipIds_.begin(), midiContextClipIds_.end());
-
     Request request{.message = resolvedText, .surface = surfaceFor(resolvedText)};
     // `/groove` constrains the command model, so it stays with that model.
     if (!toUserAgent && !resolvedText.startsWith("[COMMAND:") && chatIsReady()) {
         const bool onlySurface =
             request.surface.usedExplicitOverride && request.surface.overrideRecognized;
         ChatRequest chat{
-            .context = gatherChatContext(*magdaApi_, request.surface.surface, onlySurface,
-                                         currentViewMode_, contextEnabled_, requestContextClips),
+            .context = gatherChatContext(request.surface.surface, onlySurface, currentViewMode_),
             .message =
                 onlySurface
                     ? juce::String(magda::messageWithoutAgentOverride(resolvedText.toStdString()))
@@ -1393,9 +1152,7 @@ void AIChatConsoleContent::sendMessage(const juce::String& text) {
         chat.context.lastCard = chatCardNote_.toStdString();
         request.chat = std::move(chat);
     } else {
-        request.midiContext = magda::buildMidiContext(*magdaApi_, requestContextClips);
-        if (contextEnabled_)
-            request.drummerContext = formatSelectedClipsAsDrummerContext();
+        request.drummerContext = formatSelectedClipsAsDrummerContext();
     }
 
     dotCount_ = 0;
@@ -1481,10 +1238,6 @@ void AIChatConsoleContent::lookAndFeelChanged() {
         // construction, so the @plugin / /command colours need re-installing.
         inputBox_->setColourScheme(inputTokeniser_.getDefaultColourScheme());
     }
-    contextLabel_.setColour(juce::Label::textColourId,
-                            contextEnabled_
-                                ? ActiveTheme::getTextColour()
-                                : ActiveTheme::getSecondaryTextColour().withAlpha(0.3f));
     analysisChip_.setColour(juce::Label::textColourId,
                             ActiveTheme::getColour(ActiveTheme::ACCENT_INFO));
     agentChip_.setColour(juce::Label::textColourId,
@@ -1569,25 +1322,6 @@ void AIChatConsoleContent::paint(juce::Graphics& g) {
     g.setColour(ActiveTheme::getBorderColour());
     g.drawRoundedRectangle(composer.reduced(0.5f), 6.0f, 1.0f);
 
-    if (!contextChipBounds_.isEmpty()) {
-        const auto chip = contextChipBounds_.toFloat();
-        g.setColour(ActiveTheme::getColour(ActiveTheme::SURFACE));
-        g.fillRoundedRectangle(chip, 5.0f);
-        g.setColour(ActiveTheme::getBorderColour());
-        g.drawRoundedRectangle(chip.reduced(0.5f), 5.0f, 1.0f);
-    }
-
-    // The chip's square carries the target track's colour; dimmed while context is off.
-    if (!contextIconBounds_.isEmpty()) {
-        const auto* track = magda::TrackManager::getInstance().getTrack(contextTrackId_);
-        auto colour = track != nullptr ? track->colour : ActiveTheme::getAccentColour();
-        if (!contextEnabled_)
-            colour = colour.withAlpha(0.3f);
-        g.setColour(colour);
-        g.fillRoundedRectangle(contextIconBounds_.toFloat().withSizeKeepingCentre(10.0f, 10.0f),
-                               2.0f);
-    }
-
     // Send: a filled accent square once there is something to send.
     const auto send = sendButton_.getBounds().toFloat();
     g.setColour(sendReady_ ? ActiveTheme::getAccentColour()
@@ -1636,7 +1370,7 @@ void AIChatConsoleContent::paintKeyHints(juce::Graphics& g) const {
     if (hints.empty())
         return;
 
-    auto row = hintsBounds_.withSizeKeepingCentre(totalWidth(), hintsBounds_.getHeight());
+    auto row = hintsBounds_.withWidth(totalWidth());
     for (const auto& hint : hints) {
         const auto& [key, label] = hint;
         auto slot = row.removeFromLeft(hintWidth(hint));
@@ -1686,7 +1420,7 @@ void AIChatConsoleContent::resized() {
         serverToggleButton_->setBounds(header.removeFromLeft(24).reduced(2));
     }
 
-    // Target chip, key hints and send sit in a row under the composer.
+    // Key hints, chips and send sit in a row under the composer.
     auto controls = bounds.removeFromBottom(44).reduced(10, 8);
     composerBounds_ = bounds.removeFromBottom(84).reduced(10, 0);
     inputBox_->setBounds(composerBounds_.reduced(8, 8).withTrimmedLeft(4));
@@ -1698,23 +1432,15 @@ void AIChatConsoleContent::resized() {
             0,
             juce::GlyphArrangement::getStringWidthInt(agentChip_.getFont(), agentChip_.getText()) +
                 8,
-            controls.getWidth() - 76)));
+            controls.getWidth())));
         controls.removeFromRight(8);
     }
     if (analysisChip_.isVisible()) {
-        // Leaves the context chip its 60px minimum on a narrow console (#3117).
-        analysisChip_.setBounds(
-            controls.removeFromRight(juce::jlimit(0, 120, controls.getWidth() - 76)));
+        analysisChip_.setBounds(controls.removeFromRight(juce::jmin(120, controls.getWidth())));
         controls.removeFromRight(8);
     }
 
-    const int contextWidth = juce::jlimit(60, juce::jmax(60, controls.getWidth() / 2),
-                                          contextLabel_.getIdealWidth() + 30);
-    contextChipBounds_ = controls.removeFromLeft(contextWidth);
-    auto chip = contextChipBounds_;
-    contextIconBounds_ = chip.removeFromLeft(26);
-    contextLabel_.setBounds(chip.withTrimmedRight(4));
-    hintsBounds_ = controls.withTrimmedLeft(12);
+    hintsBounds_ = controls.withTrimmedLeft(2);
 
     if (setupLine_.isVisible()) {
         const int width = bounds.getWidth() - 24;
@@ -1760,7 +1486,6 @@ void AIChatConsoleContent::resetForProjectBoundary() {
     agentFollowUp_ = {};
     setActiveAgent({});
     forgetChat();
-    clearMidiContext();
 
     // Cancel any in-flight request
     cancelRequest();
@@ -1794,9 +1519,6 @@ void AIChatConsoleContent::viewModeChanged(magda::ViewMode mode, const magda::Au
     if (currentViewMode_ == mode)
         return;
     currentViewMode_ = mode;
-    // Reflect the view in the context glyph. The active view also scopes agent
-    // routing in RequestThread::run (mixer view -> mixing agent, #1402).
-    updateContextBar();
     // The mix-analysis chip is mixer-view only, so refresh it on view change.
     updateAnalysisChip();
 }
@@ -1849,12 +1571,7 @@ void AIChatConsoleContent::updateAnalysisChip() {
 // SelectionManagerListener
 // ============================================================================
 
-void AIChatConsoleContent::selectionTypeChanged(magda::SelectionType newType) {
-    if (newType == magda::SelectionType::None) {
-        contextText_.clear();
-        contextIcon_ = ContextIcon::None;
-        updateContextBar();
-    }
+void AIChatConsoleContent::selectionTypeChanged(magda::SelectionType /*newType*/) {
     updateAnalysisChip();
 }
 
@@ -2008,297 +1725,22 @@ juce::String formatSelectedClipsAsDrummerContext() {
 }  // namespace
 
 void AIChatConsoleContent::trackSelectionChanged(magda::TrackId trackId) {
-    auto* track = magda::TrackManager::getInstance().getTrack(trackId);
-    auto trackName = track != nullptr ? track->name : juce::String(trackId);
-    contextTrackId_ = trackId;
     drummerModeActive_ = isDrummerTrack(trackId);
-    if (drummerModeActive_) {
-        contextText_ = juce::String::fromUTF8("Drummer \xc2\xb7 ") + trackName;
-        contextIcon_ = ContextIcon::Drummer;
-    } else {
-        contextText_ = std::move(trackName);
-        contextIcon_ = ContextIcon::Track;
-    }
-    updateContextBar();
 }
 
 void AIChatConsoleContent::multiTrackSelectionChanged(
-    const std::unordered_set<magda::TrackId>& trackIds) {
+    const std::unordered_set<magda::TrackId>& /*trackIds*/) {
     drummerModeActive_ = false;
-    contextTrackId_ = magda::INVALID_TRACK_ID;
-    contextText_ = juce::String(static_cast<int>(trackIds.size())) + " Tracks";
-    contextIcon_ = ContextIcon::Track;
-    updateContextBar();
 }
 
 void AIChatConsoleContent::clipSelectionChanged(magda::ClipId clipId) {
-    auto* clip = magda::ClipManager::getInstance().getClip(clipId);
-    magda::TrackId trackId = magda::INVALID_TRACK_ID;
-    juce::String trackName;
-    if (clip != nullptr) {
-        trackId = clip->trackId;
-        auto* track = magda::TrackManager::getInstance().getTrack(clip->trackId);
-        trackName = track != nullptr ? track->name : juce::String(clip->trackId);
-        contextText_ = trackName + " > " + clip->name;
-    } else {
-        contextText_ = juce::String(clipId);
-    }
-    contextTrackId_ = trackId;
-    drummerModeActive_ = isDrummerTrack(trackId);
-    if (drummerModeActive_) {
-        if (clip != nullptr)
-            contextText_ =
-                juce::String::fromUTF8("Drummer \xc2\xb7 ") + trackName + " > " + clip->name;
-        contextIcon_ = ContextIcon::Drummer;
-    } else {
-        contextIcon_ = ContextIcon::Clip;
-    }
-    updateContextBar();
+    const auto* clip = magda::ClipManager::getInstance().getClip(clipId);
+    drummerModeActive_ = clip != nullptr && isDrummerTrack(clip->trackId);
 }
 
 void AIChatConsoleContent::multiClipSelectionChanged(
-    const std::unordered_set<magda::ClipId>& clipIds) {
-    auto contextClipIds = getSelectedDrummerContextClipIds();
-    drummerModeActive_ = !contextClipIds.empty();
-    contextTrackId_ = magda::INVALID_TRACK_ID;
-
-    if (!contextClipIds.empty()) {
-        const auto* firstClip = magda::ClipManager::getInstance().getClip(contextClipIds.front());
-        juce::String trackName;
-        if (firstClip != nullptr) {
-            contextTrackId_ = firstClip->trackId;
-            auto* track = magda::TrackManager::getInstance().getTrack(firstClip->trackId);
-            trackName = track != nullptr ? track->name : juce::String(firstClip->trackId);
-        }
-
-        contextText_ = juce::String::fromUTF8("Drummer \xc2\xb7 ") + trackName + " > " +
-                       juce::String(static_cast<int>(contextClipIds.size())) + " clips";
-        contextIcon_ = ContextIcon::Drummer;
-    } else {
-        contextText_ = juce::String(static_cast<int>(clipIds.size())) + " clips";
-        contextIcon_ = ContextIcon::Clip;
-    }
-
-    updateContextBar();
-}
-
-void AIChatConsoleContent::chainNodeSelectionChanged(const magda::ChainNodePath& path) {
-    contextTrackId_ = path.trackId;
-    auto* track = magda::TrackManager::getInstance().getTrack(path.trackId);
-    juce::String trackName = track != nullptr ? track->name : juce::String(path.trackId);
-
-    auto deviceId = path.getDeviceId();
-    if (deviceId != magda::INVALID_DEVICE_ID) {
-        auto* device = magda::TrackManager::getInstance().getDevice(path.trackId, deviceId);
-        if (device != nullptr)
-            contextText_ = trackName + " > " + device->name;
-        else
-            contextText_ = trackName + " > " + juce::String(deviceId);
-    } else {
-        contextText_ = std::move(trackName);
-    }
-    contextIcon_ = ContextIcon::Device;
-    updateContextBar();
-}
-
-void AIChatConsoleContent::showMidiContextPicker() {
-    pruneMidiContextSelection();
-    auto popup = std::make_unique<MidiContextPopup>(*this);
-    juce::CallOutBox::launchAsynchronously(std::move(popup), contextLabel_.getScreenBounds(),
-                                           nullptr);
-}
-
-bool AIChatConsoleContent::isMidiContextClipSelected(magda::ClipId clipId) const {
-    return midiContextClipIds_.contains(clipId);
-}
-
-void AIChatConsoleContent::toggleMidiContextClip(magda::ClipId clipId) {
-    const auto* clip = magda::ClipManager::getInstance().getClip(clipId);
-    if (clip == nullptr || !clip->isMidi())
-        return;
-    if (midiContextClipIds_.contains(clipId))
-        midiContextClipIds_.erase(clipId);
-    else
-        midiContextClipIds_.insert(clipId);
-    contextEnabled_ = true;
-    magda::dsl::Interpreter::setContextEnabled(true);
-    updateContextBar();
-}
-
-void AIChatConsoleContent::toggleMidiContextTrack(magda::TrackId trackId) {
-    auto& clips = magda::ClipManager::getInstance();
-    std::vector<magda::ClipId> midiClipIds;
-    for (auto clipId : clips.getClipsOnTrack(trackId)) {
-        const auto* clip = clips.getClip(clipId);
-        if (clip != nullptr && clip->isMidi())
-            midiClipIds.push_back(clipId);
-    }
-    if (midiClipIds.empty())
-        return;
-
-    const auto isInMidiContext = [this](magda::ClipId clipId) {
-        return midiContextClipIds_.contains(clipId);
-    };
-    const bool allSelected = std::ranges::all_of(midiClipIds, isInMidiContext);
-    for (auto clipId : midiClipIds) {
-        if (allSelected)
-            midiContextClipIds_.erase(clipId);
-        else
-            midiContextClipIds_.insert(clipId);
-    }
-    contextEnabled_ = true;
-    magda::dsl::Interpreter::setContextEnabled(true);
-    updateContextBar();
-}
-
-void AIChatConsoleContent::useCurrentSelectionAsMidiContext() {
-    std::unordered_set<magda::ClipId> selectedMidi;
-    auto& selection = magda::SelectionManager::getInstance();
-    auto& clips = magda::ClipManager::getInstance();
-
-    const auto& noteSelection = selection.getNoteSelection();
-    if (noteSelection.isValid()) {
-        const auto* clip = clips.getClip(noteSelection.clipId);
-        if (clip != nullptr && clip->isMidi())
-            selectedMidi.insert(noteSelection.clipId);
-    }
-
-    for (auto clipId : selection.getSelectedClips()) {
-        const auto* clip = clips.getClip(clipId);
-        if (clip != nullptr && clip->isMidi())
-            selectedMidi.insert(clipId);
-    }
-
-    if (selectedMidi.empty()) {
-        auto addTrackClips = [&selectedMidi, &clips](magda::TrackId trackId) {
-            for (auto clipId : clips.getClipsOnTrack(trackId)) {
-                const auto* clip = clips.getClip(clipId);
-                if (clip != nullptr && clip->isMidi())
-                    selectedMidi.insert(clipId);
-            }
-        };
-
-        const auto& selectedTracks = selection.getSelectedTracks();
-        if (!selectedTracks.empty()) {
-            for (auto trackId : selectedTracks)
-                addTrackClips(trackId);
-        } else if (selection.getSelectedTrack() != magda::INVALID_TRACK_ID) {
-            addTrackClips(selection.getSelectedTrack());
-        }
-    }
-
-    midiContextClipIds_ = std::move(selectedMidi);
-    if (!midiContextClipIds_.empty()) {
-        contextEnabled_ = true;
-        magda::dsl::Interpreter::setContextEnabled(true);
-    }
-    updateContextBar();
-}
-
-void AIChatConsoleContent::clearMidiContext() {
-    midiContextClipIds_.clear();
-    updateContextBar();
-}
-
-void AIChatConsoleContent::pruneMidiContextSelection() {
-    auto& clips = magda::ClipManager::getInstance();
-    std::erase_if(midiContextClipIds_, [&clips](auto clipId) {
-        const auto* clip = clips.getClip(clipId);
-        return clip == nullptr || !clip->isMidi();
-    });
-}
-
-juce::String AIChatConsoleContent::getMidiContextSummary() const {
-    if (midiContextClipIds_.empty())
-        return {};
-
-    auto& tracks = magda::TrackManager::getInstance();
-    auto& clips = magda::ClipManager::getInstance();
-    std::unordered_set<magda::TrackId> trackIds;
-    const magda::ClipInfo* onlyClip = nullptr;
-    for (auto clipId : midiContextClipIds_) {
-        if (const auto* clip = clips.getClip(clipId); clip != nullptr && clip->isMidi()) {
-            trackIds.insert(clip->trackId);
-            onlyClip = clip;
-        }
-    }
-    if (trackIds.empty())
-        return {};
-
-    if (midiContextClipIds_.size() == 1 && onlyClip != nullptr) {
-        const auto* track = tracks.getTrack(onlyClip->trackId);
-        const auto trackName = track != nullptr ? track->name : "Track";
-        return trackName + " > " +
-               (onlyClip->name.isNotEmpty() ? onlyClip->name : juce::String("MIDI clip"));
-    }
-
-    if (trackIds.size() == 1) {
-        const auto trackId = *trackIds.begin();
-        const auto* track = tracks.getTrack(trackId);
-        const auto trackName = track != nullptr ? track->name : "Track";
-        int midiClipsOnTrack = 0;
-        for (auto clipId : clips.getClipsOnTrack(trackId)) {
-            const auto* clip = clips.getClip(clipId);
-            midiClipsOnTrack += clip != nullptr && clip->isMidi() ? 1 : 0;
-        }
-        if (midiClipsOnTrack == static_cast<int>(midiContextClipIds_.size()))
-            return trackName + juce::String::fromUTF8(" · all MIDI");
-        return trackName + juce::String::fromUTF8(" · ") +
-               juce::String(static_cast<int>(midiContextClipIds_.size())) + " MIDI";
-    }
-
-    return juce::String(static_cast<int>(midiContextClipIds_.size())) +
-           juce::String::fromUTF8(" MIDI · ") + juce::String(static_cast<int>(trackIds.size())) +
-           " tracks";
-}
-
-int AIChatConsoleContent::ContextLabel::getIdealWidth() const {
-    const auto font = getFont();
-    const auto lead = FontManager::getInstance().getMonoFont(11.0f);
-    return juce::roundToInt(juce::GlyphArrangement::getStringWidth(font, getText())) +
-           (prefix.isNotEmpty()
-                ? juce::roundToInt(juce::GlyphArrangement::getStringWidth(lead, prefix)) + 6
-                : 0) +
-           18;  // caret
-}
-
-void AIChatConsoleContent::ContextLabel::paint(juce::Graphics& g) {
-    auto area = getLocalBounds();
-    const auto textColour = findColour(juce::Label::textColourId);
-    const auto caretArea = area.removeFromRight(14).toFloat();
-    if (prefix.isNotEmpty()) {
-        const auto lead = FontManager::getInstance().getMonoFont(11.0f);
-        const int leadW = juce::roundToInt(juce::GlyphArrangement::getStringWidth(lead, prefix));
-        g.setFont(lead);
-        g.setColour(ActiveTheme::getColour(ActiveTheme::TEXT_DIM));
-        g.drawText(prefix, area.removeFromLeft(leadW), juce::Justification::centredLeft, false);
-        area.removeFromLeft(6);
-    }
-    g.setFont(getFont());
-    g.setColour(textColour);
-    g.drawText(getText(), area, juce::Justification::centredLeft, true);
-
-    const auto c = caretArea.getCentre();
-    juce::Path caret;
-    caret.addTriangle(c.x - 3.5f, c.y - 1.5f, c.x + 3.5f, c.y - 1.5f, c.x, c.y + 2.5f);
-    g.setColour(ActiveTheme::getSecondaryTextColour());
-    g.fillPath(caret);
-}
-
-void AIChatConsoleContent::updateContextBar() {
-    pruneMidiContextSelection();
-    auto displayText = getMidiContextSummary();
-    if (displayText.isEmpty())
-        displayText = contextText_;
-    contextLabel_.prefix = displayText.isNotEmpty() ? "on" : "";
-    contextLabel_.setText(displayText.isNotEmpty() ? displayText : "Add MIDI context",
-                          juce::dontSendNotification);
-    contextLabel_.setColour(juce::Label::textColourId,
-                            contextEnabled_
-                                ? ActiveTheme::getTextColour()
-                                : ActiveTheme::getSecondaryTextColour().withAlpha(0.3f));
-    resized();
-    repaint();
+    const std::unordered_set<magda::ClipId>& /*clipIds*/) {
+    drummerModeActive_ = !getSelectedDrummerContextClipIds().empty();
 }
 
 void AIChatConsoleContent::updateConfigStatus() {
@@ -2384,8 +1826,6 @@ bool AIChatConsoleContent::isLocalPreset() {
 }
 
 juce::String AIChatConsoleContent::getTooltip() {
-    if (contextIconBounds_.contains(getMouseXYRelative()))
-        return "Click to send the selected track or clip with your message, or to leave it out.";
     if (inputBox_ != nullptr && inputBox_->getBounds().contains(getMouseXYRelative()))
         return "Type a message, then press Return. Type / for commands or @ for plug-ins.";
     return {};
@@ -2396,18 +1836,9 @@ void AIChatConsoleContent::mouseUp(const juce::MouseEvent& event) {
         magda::openSettings(magda::SettingsSectionId::AI);
         return;
     }
-    if (event.originalComponent == &contextLabel_) {
-        showMidiContextPicker();
-        return;
-    }
     if (event.originalComponent == &agentChip_) {
         setActiveAgent({});
         return;
-    }
-    if (event.originalComponent == this && contextIconBounds_.contains(event.getPosition())) {
-        contextEnabled_ = !contextEnabled_;
-        magda::dsl::Interpreter::setContextEnabled(contextEnabled_);
-        updateContextBar();
     }
 }
 

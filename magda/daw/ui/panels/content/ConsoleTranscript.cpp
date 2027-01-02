@@ -53,7 +53,7 @@ class ConsoleTranscript::Content : public juce::Component {
                     const auto label =
                         juce::Rectangle<int>(b.bounds.getX(), b.bounds.getY() - kLabelHeight,
                                              b.bounds.getWidth(), kLabelHeight - 4);
-                    drawUserLabel(g, label, b.target);
+                    drawUserLabel(g, label);
                 }
                 const auto bubble = b.bounds.toFloat();
                 g.setColour(ActiveTheme::getColour(ActiveTheme::SURFACE));
@@ -113,24 +113,10 @@ class ConsoleTranscript::Content : public juce::Component {
                          juce::Justification::centredTop, 3);
     }
 
-    static void drawUserLabel(juce::Graphics& g, juce::Rectangle<int> area,
-                              const juce::String& target) {
-        const auto font = labelFont();
-        g.setFont(font);
-        const juce::String you = "YOU";
-        if (target.isEmpty()) {
-            g.setColour(ActiveTheme::getSecondaryTextColour());
-            g.drawText(you, area, juce::Justification::bottomRight, false);
-            return;
-        }
-        const auto arrow = juce::String::fromUTF8(" \xe2\x86\x92 ");
-        const int targetWidth =
-            juce::roundToInt(juce::GlyphArrangement::getStringWidth(font, target)) + 1;
-        g.setColour(ActiveTheme::getAccentColour());
-        g.drawText(target, area.removeFromRight(targetWidth), juce::Justification::bottomRight,
-                   false);
+    static void drawUserLabel(juce::Graphics& g, juce::Rectangle<int> area) {
+        g.setFont(labelFont());
         g.setColour(ActiveTheme::getSecondaryTextColour());
-        g.drawText(you + arrow, area, juce::Justification::bottomRight, false);
+        g.drawText("YOU", area, juce::Justification::bottomRight, false);
     }
 
     ConsoleTranscript& owner_;
@@ -192,16 +178,6 @@ juce::String ConsoleTranscript::getPlainText() const {
     return text_.removeCharacters(juce::String::charToString(kDimMark));
 }
 
-void ConsoleTranscript::noteNextUserTarget(const juce::String& target) {
-    int users = 0;
-    for (const auto& b : blocks_)
-        users += b.role == Role::User ? 1 : 0;
-    while (userTargets_.size() < users)
-        userTargets_.add({});
-    userTargets_.removeRange(users, userTargets_.size());
-    userTargets_.add(target);
-}
-
 void ConsoleTranscript::setEmptyHint(const juce::String& hint) {
     emptyHint_ = hint;
     repaint();
@@ -232,7 +208,6 @@ void ConsoleTranscript::rebuild() {
     juce::StringArray lines;
     lines.addLines(text_);
 
-    int userIndex = 0;
     for (const auto& raw : lines) {
         const bool dim = raw.startsWithChar(kDimMark);
         const auto line = dim ? raw.substring(1) : raw;
@@ -243,8 +218,6 @@ void ConsoleTranscript::rebuild() {
             Block b;
             b.role = opensUser ? Role::User : Role::Magda;
             b.dim = dim;
-            if (opensUser)
-                b.target = userTargets_[userIndex++];
             b.text = opensUser || opensMagda ? line.substring(1).trimStart() : line;
             // The greeting line is the console's empty state, not a message.
             if (opensMagda && b.text == "MAGDA")

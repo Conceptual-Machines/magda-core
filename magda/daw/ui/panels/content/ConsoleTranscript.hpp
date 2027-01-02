@@ -34,9 +34,6 @@ class ConsoleTranscript : public juce::Component, private juce::Timer {
     /// The log without display markers, for the clipboard.
     juce::String getPlainText() const;
 
-    /// Where your next message goes ("Bass"), shown as "YOU → Bass" above its bubble.
-    void noteNextUserTarget(const juce::String& target);
-
     /// A spinning wheel and @p activity under the last block, such as "Running clips.get";
     /// empty hides it. The seconds shown beside it restart when the part before
     /// activityDetailSeparator() changes.
@@ -69,7 +66,6 @@ class ConsoleTranscript : public juce::Component, private juce::Timer {
         juce::String text;
         bool dim = false;
         bool error = false;
-        juce::String target;
         juce::TextLayout layout;
         juce::Rectangle<int> bounds;  // bubble or text, in content coordinates
         bool showLabel = false;
@@ -82,7 +78,6 @@ class ConsoleTranscript : public juce::Component, private juce::Timer {
     void timerCallback() override;
 
     juce::String text_;
-    juce::StringArray userTargets_;
     juce::String emptyHint_;
     std::vector<Block> blocks_;
     juce::String activity_;

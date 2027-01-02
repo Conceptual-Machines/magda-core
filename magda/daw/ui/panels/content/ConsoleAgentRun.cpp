@@ -12,7 +12,6 @@
 
 #include "../../../../agents/agent_tool_bridge.hpp"
 #include "../../../../agents/llm_presets.hpp"
-#include "../../../../agents/midi_context.hpp"
 #include "../../../../agents/mixing_agent.hpp"
 #include "../../../api/magda_api.hpp"
 #include "../../../api/remote_api_host.hpp"
@@ -386,22 +385,15 @@ bool chatIsReady() {
            magda::chatModelState() == magda::ChatModelState::Ready;
 }
 
-magda::agent::ChatContext gatherChatContext(magda::MagdaApi& api, magda::AgentSurfaceId surface,
-                                            bool onlySurface, magda::ViewMode view,
-                                            bool includeSelection,
-                                            const std::vector<magda::ClipId>& midiClips) {
-    magda::agent::ChatContext context{
-        .surface = surface,
-        .onlySurface = onlySurface,
-        .appliesEdits = magda::Config::getInstance().getAIApplyEditsWithoutAsking(),
-        .view = describeView(view)};
-    if (includeSelection) {
-        context.selection = describeSelection();
-        context.midi = magda::buildMidiContext(api, midiClips).toStdString();
-        context.drums = describeDrumKit();
-    }
-    context.mixAnalysis = describeMixAnalysis();
-    return context;
+magda::agent::ChatContext gatherChatContext(magda::AgentSurfaceId surface, bool onlySurface,
+                                            magda::ViewMode view) {
+    return {.surface = surface,
+            .onlySurface = onlySurface,
+            .appliesEdits = magda::Config::getInstance().getAIApplyEditsWithoutAsking(),
+            .view = describeView(view),
+            .selection = describeSelection(),
+            .drums = describeDrumKit(),
+            .mixAnalysis = describeMixAnalysis()};
 }
 
 ChatReply runChat(const ChatRequest& request, const ::llm::CancellationToken& cancellation,

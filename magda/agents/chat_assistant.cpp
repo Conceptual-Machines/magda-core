@@ -515,7 +515,9 @@ juce::String chatSystemPrompt(const ChatContext& context) {
         "offer to do it. Make no edit until the user says yes.\n"
         "- A clear instruction to change something, such as \"make this clip an octave higher\": "
         "call the edit tools at once. Never describe the edit first or ask whether to go ahead. "
-        "\"This clip\" or \"this track\" is the selected one.\n"
+        "\"This clip\" or \"this track\" is the selected one. When the message names a track or "
+        "clip, work on that one, whatever is selected. Read a clip's notes before you answer about "
+        "them or build on them.\n"
         "\n"
         "When there are ways to do it that differ in sound or workflow, for a how-to question or "
         "an open request, list them as short options, recommend one, and offer to set up the one "
@@ -553,7 +555,6 @@ juce::String chatSystemPrompt(const ChatContext& context) {
         guidance += "- " + juce::String(fragment) + "\n";
     prompt += section("For edits in this view", guidance.toStdString());
     prompt += section("Selection", context.selection);
-    prompt += section("MIDI the user attached", context.midi);
     prompt += section("Drum kit of the selected track", context.drums);
     prompt += section("Latest mix analysis", context.mixAnalysis);
     prompt += section("Your last card", context.lastCard);
