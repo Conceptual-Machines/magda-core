@@ -295,6 +295,9 @@ void appendRack(const RackInfo& rack, TrackId trackId, std::optional<RackId> par
     rackDto.cutRepeats = rack.cutRepeats;
     rackDto.variationKeys = rack.variationKeys;
     rackDto.variationKey = rack.variationKey;
+    rackDto.multichannel = rack.multichannel;
+    rackDto.liveChannel = rack.liveChannel;
+    rackDto.liveByMidiChannel = rack.liveByMidiChannel;
     for (const auto& chain : rack.chains)
         rackDto.chainIds.push_back(chain.id);
     graph.racks.push_back(std::move(rackDto));
@@ -315,6 +318,8 @@ void appendRack(const RackInfo& rack, TrackId trackId, std::optional<RackId> par
         chainDto.zones = chain.zones;
         chainDto.noteDelay = chain.noteDelay;
         chainDto.variation = chain.variation;
+        chainDto.channel = chain.channel;
+        chainDto.colourArgb = chain.colour;
 
         for (const auto& element : chain.elements) {
             if (isDevice(element)) {
@@ -634,6 +639,7 @@ MidiEventDto noteEventDto(const MidiNote& note) {
     MidiEventDto dto{note.id, "note",         note.noteNumber,  note.velocity, 0,
                      0,       note.startBeat, note.lengthBeats, note.keyswitch};
     dto.muted = note.muted;
+    dto.rackChannel = note.rackChannel;
     dto.pitchExpression =
         expressionLaneDto(note.pitchExpression, &MidiPitchExpressionPoint::semitones);
     dto.timbreExpression =

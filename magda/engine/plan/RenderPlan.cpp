@@ -435,10 +435,12 @@ std::uint64_t planFingerprint(const RenderPlan& plan) {
         for (const auto& route : op.hitRoutes) {
             mix(static_cast<std::uint64_t>(route.chain));
             mix(static_cast<std::uint64_t>(route.variation));
+            mix(static_cast<std::uint64_t>(route.channel));
         }
         mix(static_cast<std::uint64_t>(op.hitRules.order));
         mix(op.hitRules.cutRepeats ? 1 : 0);
         mix(static_cast<std::uint64_t>(op.hitRules.firstKey));
+        mix(op.hitRules.multichannel ? 1 : 0);
         mix(static_cast<std::uint64_t>(op.hardwareOutput.leftChannel));
         mix(static_cast<std::uint64_t>(op.hardwareOutput.rightChannel));
     }

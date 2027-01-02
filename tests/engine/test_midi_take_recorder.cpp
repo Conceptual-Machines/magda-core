@@ -1292,3 +1292,29 @@ TEST_CASE("A re-launch after the run ended does not extend the take",
     CHECK(take.active.notes[0].noteNumber == 60);
     CHECK(take.lengthBeats == Catch::Approx(1.5));
 }
+
+TEST_CASE("A note is recorded on the rack channel it played, also after a switch mid-take",
+          "[engine][io][record][midi][channels][3938]") {
+    auto channels = std::make_shared<magda::engine::LiveRackChannels>();
+    for (int midi = 1; midi <= 16; ++midi)
+        channels->set(midi, 1);
+    channels->set(2, 7);
+    auto settings = takeOf();
+    settings.rackChannels = channels;
+
+    Rig rig(std::move(settings));
+    rig.schedule({noteOn(0, 60), noteOn(100, 62, 100, 2), noteOff(kBeatSamples + 100, 60),
+                  noteOff(kBeatSamples + 200, 62, 2), noteOn(kBeatSamples + 300, 64),
+                  noteOff(kBeatSamples + 900, 64)});
+    rig.play();
+    rig.run(kBeatSamples);
+    channels->set(1, 3);
+    rig.run(kBeatSamples);
+
+    const auto take = rig.finish();
+    REQUIRE(take.active.notes.size() == 3);
+    std::map<int, int> byPitch;
+    for (const auto& note : take.active.notes)
+        byPitch[note.noteNumber] = note.rackChannel;
+    CHECK(byPitch == std::map<int, int>{{60, 1}, {62, 7}, {64, 3}});
+}

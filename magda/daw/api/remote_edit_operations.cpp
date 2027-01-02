@@ -20,6 +20,7 @@
 #include "magda_api.hpp"
 #include "remote_content_commands.hpp"
 #include "remote_handlers.hpp"
+#include "remote_rack_patch.hpp"
 #include "session_api.hpp"
 #include "track_api.hpp"
 #include "undo_api.hpp"
@@ -208,7 +209,10 @@ constexpr const char* kRacksSetStateInputSchema = R"json({
         "variationOrder":{"type":"string","enum":["forward","backward","random"]},
         "cutRepeats":{"type":"boolean"},
         "variationKeys":{"type":"boolean"},
-        "variationKey":{"type":"integer","minimum":0,"maximum":127}
+        "variationKey":{"type":"integer","minimum":0,"maximum":127},
+        "multichannel":{"type":"boolean"},
+        "liveChannel":{"type":"integer","minimum":0,"maximum":127},
+        "liveByMidiChannel":{"type":"boolean"}
     },
     "required":["rackPath"],"additionalProperties":false
 })json";
@@ -629,26 +633,10 @@ HandlerResult racksSetState(MagdaApi& api, const juce::var& input, const Request
         return fail(ErrorCode::ValidationFailed, "rackPath must address a rack");
     if (api.tracks().getRackByPath(*path) == nullptr)
         return fail(ErrorCode::NotFound, "rack not found");
-    RackPropertyPatch patch;
-    if (input.hasProperty("bypassed"))
-        patch.bypassed = static_cast<bool>(input["bypassed"]);
-    if (input.hasProperty("deltaSolo"))
-        patch.deltaSolo = static_cast<bool>(input["deltaSolo"]);
-    if (input.hasProperty("volumeDb"))
-        patch.volumeDb = static_cast<float>(static_cast<double>(input["volumeDb"]));
-    if (input.hasProperty("chainSelector"))
-        patch.chainSelector = static_cast<float>(static_cast<double>(input["chainSelector"]));
+    auto patch = rackPatchFromJson(input);
     if (input.hasProperty("crossovers") &&
         !ProjectSerializer::deserializeCrossovers(input["crossovers"], patch.crossovers.emplace()))
         return fail(ErrorCode::ValidationFailed, ProjectSerializer::getLastError());
-    if (input.hasProperty("variationOrder"))
-        patch.variationOrder = variationOrderFromName(input["variationOrder"].toString());
-    if (input.hasProperty("cutRepeats"))
-        patch.cutRepeats = static_cast<bool>(input["cutRepeats"]);
-    if (input.hasProperty("variationKeys"))
-        patch.variationKeys = static_cast<bool>(input["variationKeys"]);
-    if (input.hasProperty("variationKey"))
-        patch.variationKey = static_cast<int>(input["variationKey"]);
     api.undo().executeCommand(
         std::make_unique<SetRackPropertiesByPathCommand>(*path, std::move(patch)));
     return accepted();

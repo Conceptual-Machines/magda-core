@@ -9,6 +9,7 @@
 #include "../../core/ClipManager.hpp"
 #include "../../core/ControlTarget.hpp"
 #include "../../core/MidiEventGenerators.hpp"
+#include "../../core/RackChannels.hpp"
 #include "../../core/SourcePool.hpp"
 #include "../../core/TempoLane.hpp"
 
@@ -25,6 +26,7 @@ std::vector<engine::ClipLane> clipLanesFor(const std::vector<TrackInfo>& tracks)
         lane.trackId = track.id;
         lane.playbackMode = track.playbackMode;
         lane.clips = clips.arrangementLane(track.id);
+        lane.rackChannels = rackChannelsOf(track);
 
         for (const auto id : clips.getClipsOnTrack(track.id, ClipView::Session))
             if (const auto* clip = clips.getClip(id))
@@ -35,6 +37,10 @@ std::vector<engine::ClipLane> clipLanesFor(const std::vector<TrackInfo>& tracks)
                 if (auto events = MidiEventGenerators::getInstance().generate(clip);
                     !events.empty())
                     lane.generatedMidi[clip.id] = std::move(events);
+
+        for (auto* played : {&lane.clips, &lane.session})
+            for (auto& clip : *played)
+                playedRackChannels(track, clip.midiNotes);
 
         lanes.push_back(std::move(lane));
     }

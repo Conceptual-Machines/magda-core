@@ -9,6 +9,7 @@
 #include <limits>
 #include <map>
 #include <set>
+#include <span>
 #include <tuple>
 #include <utility>
 
@@ -65,6 +66,11 @@ int rankOf(std::uint8_t status) {
 
 std::uint8_t statusFor(std::uint8_t kind, int channel) {
     return static_cast<std::uint8_t>(kind | static_cast<std::uint8_t>((channel - 1) & 0x0f));
+}
+
+/// The rack channel @p note plays on, as MidiClipEvent::target holds it.
+std::int32_t rackChannelOf(const MidiNote& note) {
+    return note.rackChannel > 0 ? note.rackChannel : -1;
 }
 
 /// A note-on and the note-off that ends it, before either has an index.
@@ -293,7 +299,7 @@ void indexStreams(MidiEventList& list) {
                                 : kind == kChannelPressure ? MidiControllerStream::kChannelPressure
                                 : kind == kProgramChange   ? MidiControllerStream::kProgram
                                 : event.isStateSelect()
-                                    ? MidiControllerStream::kStateSelect + event.stateDevice
+                                    ? MidiControllerStream::kStateSelect + event.target
                                     : static_cast<int>(event.data1);
 
         const auto isThisStream = [&](const MidiControllerStream& stream) {
@@ -365,6 +371,7 @@ MidiEventList compileMidiEvents(const ClipInfo& clip, double curveFloorBeats) {
             continue;
 
         const auto channel = channelOf[i];
+        const auto rackChannel = rackChannelOf(note);
 
         const auto number = static_cast<std::uint8_t>(std::clamp(note.noteNumber, 0, 127));
         // A note-on of velocity zero reads as a note-off, so the floor is one.
@@ -402,7 +409,7 @@ MidiEventList compileMidiEvents(const ClipInfo& clip, double curveFloorBeats) {
             if (notes[j].startBeat >= note.startBeat + note.lengthBeats)
                 break;
             if (notes[j].noteNumber == note.noteNumber && notes[j].lengthBeats > 0.0 &&
-                (!list.mpe || channelOf[j] == channel)) {
+                rackChannelOf(notes[j]) == rackChannel && (!list.mpe || channelOf[j] == channel)) {
                 endedBySelf = false;
                 endBeat = notes[j].startBeat;
                 break;
@@ -440,12 +447,13 @@ MidiEventList compileMidiEvents(const ClipInfo& clip, double curveFloorBeats) {
         }
 
         pending.push_back(PendingEvent{MidiClipEvent{note.startBeat, statusFor(kNoteOn, channel),
-                                                     number, velocity, false, -1, endBeat},
+                                                     number, velocity, false, rackChannel, endBeat},
                                        pairId});
 
         if (endedBySelf)
             pending.push_back(PendingEvent{MidiClipEvent{note.startBeat + note.lengthBeats,
-                                                         statusFor(kNoteOff, channel), number, 0},
+                                                         statusFor(kNoteOff, channel), number, 0,
+                                                         false, rackChannel},
                                            pairId});
 
         list.longestNoteBeats = std::max(list.longestNoteBeats, note.lengthBeats);
@@ -581,19 +589,15 @@ MidiEventList compileMidiEvents(const ClipInfo& clip, double curveFloorBeats) {
 
 namespace {
 
-using NoteKey = std::pair<int, std::uint8_t>;
-
 /**
  * @brief Places the note-offs of each pitch again over every note on it, the clip's and generated.
  *
  * The rule compileMidiEvents applies: a note struck again before it ends loses its note-off and
  * sounds until the retrigger. A clip note whose own off was dropped already sounds until the next.
  */
-void endNotesAgain(MidiEventList& list, const std::set<NoteKey>& keys) {
-    for (const auto& [channel, pitch] : keys) {
-        const auto isKey = [&](const MidiClipEvent& event) {
-            return event.channel() == channel && event.data1 == pitch;
-        };
+void endNotesAgain(MidiEventList& list, const std::vector<NoteKey>& keys) {
+    for (const auto& key : keys) {
+        const auto isKey = [&](const MidiClipEvent& event) { return event.noteKey() == key; };
 
         std::multiset<double> ownOffs;
         for (const auto& event : list.events)
@@ -621,8 +625,8 @@ void endNotesAgain(MidiEventList& list, const std::set<NoteKey>& keys) {
                 continue;
             }
             if (endsItself)
-                offs.push_back(
-                    MidiClipEvent{end, statusFor(kNoteOff, channel), pitch, 0, on.generated});
+                offs.push_back(MidiClipEvent{end, statusFor(kNoteOff, key.channel), on.data1, 0,
+                                             on.generated, on.target});
         }
         list.events.insert(list.events.end(), offs.begin(), offs.end());
     }
@@ -630,11 +634,12 @@ void endNotesAgain(MidiEventList& list, const std::set<NoteKey>& keys) {
 
 }  // namespace
 
-void addGeneratedEvents(MidiEventList& list, const std::vector<GeneratedMidiEvent>& generated) {
+void addGeneratedEvents(MidiEventList& list, const std::vector<GeneratedMidiEvent>& generated,
+                        std::span<const int> rackChannels) {
     if (generated.empty())
         return;
 
-    std::set<NoteKey> struck;
+    std::vector<NoteKey> struck;
     for (const auto& event : generated) {
         MidiClipEvent compiled{event.beat,  event.status, event.data1,
                                event.data2, true,         event.stateDevice};
@@ -644,7 +649,9 @@ void addGeneratedEvents(MidiEventList& list, const std::vector<GeneratedMidiEven
             if (event.lengthBeats <= 0.0)
                 continue;
             compiled.endBeat = event.beat + event.lengthBeats;
-            struck.insert({compiled.channel(), compiled.data1});
+            compiled.target = rackChannels.empty() ? -1 : rackChannels.front();
+            if (!std::ranges::contains(struck, compiled.noteKey()))
+                struck.push_back(compiled.noteKey());
             list.longestNoteBeats = std::max(list.longestNoteBeats, event.lengthBeats);
         }
         list.events.push_back(compiled);

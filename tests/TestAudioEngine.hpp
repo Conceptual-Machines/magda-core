@@ -207,7 +207,7 @@ class TestAudioEngine : public AudioEngine {
     }
     void setTrackFrozen(TrackId, bool) override {}
 
-    void previewNoteOnTrack(const std::string&, int, int, bool) override {}
+    void previewNoteOnTrack(const std::string&, int, int, bool, int) override {}
 
     // The listener speaks timeline beats; this engine keeps seconds at its own tempo.
     double secondsAt(double beat) const {

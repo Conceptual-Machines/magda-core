@@ -141,7 +141,10 @@ class RackComponent : public NodeComponent, public juce::Timer {
     /// Lines the cells of every row, and the keys over them, up at the width the rows now have.
     void fitVariationCells();
 
-    /// The ticked views: no KEY inside a pad, which plays one note (#3144).
+    /// No KEY inside a pad, which plays one note (#3144), and no VAR where each chain has its own
+    /// notes (#3938).
+    bool hasChainView(ChainView view) const;
+    /// The ticked views.
     std::vector<ChainView> shownChainViews() const;
     juce::Rectangle<int> chainTabBounds(ChainView view) const;
     void setChainView(ChainView view);
@@ -214,6 +217,12 @@ class RackComponent : public NodeComponent, public juce::Timer {
     /// The sidebar's view toggles: the chain list (a multiband rack's bands), the selected
     /// chain, and a multiband rack's faceplate.
     std::unique_ptr<magda::SvgButton> listToggle_, chainToggle_, faceplateToggle_;
+    /// Makes each chain a channel with its own notes (#3938); shown where the rack can be that.
+    std::unique_ptr<magda::SvgButton> multichannelToggle_;
+    bool multichannel_ = false;
+    bool canBeMultichannel_ = false;
+    void syncMultichannel(const magda::RackInfo& rack);
+    void setMultichannel(bool on);
     bool faceplateShown_ = true;
     bool bandsShown_ = true;
     bool chainShown_ = true;

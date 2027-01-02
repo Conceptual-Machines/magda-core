@@ -82,6 +82,7 @@ method_call: "clip" "." "new" "(" params? ")"
            | "notes" "." "transpose" "(" params? ")"
            | "notes" "." "set_pitch" "(" params? ")"
            | "notes" "." "set_velocity" "(" params? ")"
+           | "notes" "." "set_channel" "(" params? ")"
            | "notes" "." "quantize" "(" params? ")"
            | "notes" "." "resize" "(" params? ")"
            | "delete" "(" ")"
@@ -157,9 +158,10 @@ METHOD CHAINING:
 - .rack.delete(id=12) - Remove a top-level rack by its state-snapshot id
 - .rack.set(id=12, bypassed=true, volume_db=-3, chain_selector=64) - Control a rack; chain_selector 0-127 picks chains by their selector zones
 - .rack.set(id=12, variation_order="random", cut_repeats=true, variation_keys=false, variation_key=0) - How a rack's variations take turns (forward, backward or random), whether a repeated note fades out the one before it, and whether keys pick the variation instead, until the next one, variation_key picking 1 and the keys above it the rest
+- .rack.set(id=12, multichannel=true, live_channel=2, live_by_midi_channel=false) - Make each chain of a top-level rack a channel that plays only its own notes; live notes play live_channel, or with live_by_midi_channel the channel with their MIDI channel's number. Each chain's channel number is in the state snapshot
 - .rack.chain_new(name="Wet") - Add a chain to the preceding/new rack
 - .rack.chain_delete(rack_id=12, chain_id=34) - Remove a rack chain
-- .rack.chain_set(rack_id=12, chain_id=34, muted=true, solo=true, bypassed=false, volume_db=-6, pan=0.2, output=1) - Configure a chain
+- .rack.chain_set(rack_id=12, chain_id=34, muted=true, solo=true, bypassed=false, volume_db=-6, pan=0.2, output=1, colour="#ff5a36") - Configure a chain
 - .rack.chain_set(rack_id=12, chain_id=34, key_low=36, key_high=59, key_fade_high=4, velocity_low=1, velocity_high=127, selector_low=0, selector_high=63, selector_fade_high=16) - Set a chain's key, velocity and chain-selector zones (0-127, fades ramp in from each edge)
 - .rack.chain_set(rack_id=12, chain_id=34, variation=2) - Of the numbered chains a hit falls into, those of one variation (1-128) play, the next hit plays the next; 0 plays on every hit
 - .delete() - Delete track
@@ -224,6 +226,7 @@ NOTE WRITING OPERATIONS (write into the clip that the chain just created, else t
 PITCH/ROOT: note names C#4, Db4, Bb3 (C4=60) or MIDI numbers
 QUALITY: major, min, dim, aug, sus2, sus4, dom7, maj7, min7, dim7, dom9, min9, maj9, 6, min6, 7b5, 7sharp5, half_dim, power
 BEAT: position in beats from the clip start (0 = clip start). LENGTH: beats. VELOCITY: 1-127. PATTERN: up, down, updown.
+CHANNEL: on a track whose rack has multichannel true, channel=2 on any of the three puts the notes on that rack channel; without it they play the first.
 
 Put the notes on the same chain as the clip, one method per line. Write every note: the clip must hold
 the whole pattern, so a 4-bar bass line in 4/4 covers beats 0 to 16.
@@ -248,11 +251,12 @@ EXAMPLES (note writing):
   track(id=1).notes.add_chord(root=G3, quality=dom7, beat=4, length=2)
 
 NOTE EDITING OPERATIONS (require a selected clip; these edit EXISTING notes):
-- .notes.select(note.pitch == C4) - Select notes matching predicate (fields: pitch, velocity, start_beat, length_beats; pitch accepts MIDI numbers or note names like C4, C#4, Bb3; C4=60)
+- .notes.select(note.pitch == C4) - Select notes matching predicate (fields: pitch, velocity, start_beat, length_beats, channel; pitch accepts MIDI numbers or note names like C4, C#4, Bb3; C4=60)
 - .notes.delete() - Delete currently selected notes
 - .notes.transpose(semitones=5) - Transpose selected notes (positive=up, negative=down)
 - .notes.set_pitch(pitch=F1) - Set pitch of selected notes (accepts note names like C4, F#3 or MIDI numbers)
 - .notes.set_velocity(value=80) - Set velocity of selected notes
+- .notes.set_channel(channel=2) - Move selected notes to a channel of the track's multichannel rack
 - .notes.quantize(grid=0.25) - Quantize selected notes (0.25=16th, 0.5=8th, 1.0=quarter)
 - .notes.resize(length=0.5) - Set note length in beats
 

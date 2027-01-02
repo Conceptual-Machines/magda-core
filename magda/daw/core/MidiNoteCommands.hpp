@@ -75,6 +75,25 @@ std::optional<MidiEventState> setMidiNotesMuted(const MidiEventState& state,
 void setMidiNotesMutedWithUndo(ClipId clipId, const std::vector<size_t>& noteIndices, bool muted);
 
 /**
+ * @brief Moves the notes at @p noteIndices to rack channel @p rackChannel (#3938); indices past the
+ *        notes are ignored.
+ * @return nullopt when no note changes.
+ */
+std::optional<MidiEventState> setMidiNotesRackChannel(const MidiEventState& state,
+                                                      const std::vector<size_t>& noteIndices,
+                                                      int rackChannel);
+
+/** @brief setMidiNotesRackChannel on a clip, as one undo step. */
+void setMidiNotesRackChannelWithUndo(ClipId clipId, const std::vector<size_t>& noteIndices,
+                                     int rackChannel);
+
+/** @brief Adds a copy of the notes at @p noteIndices on rack channel @p rackChannel, as one undo
+ *         step. Returns where the copies are. */
+std::vector<size_t> copyMidiNotesToRackChannelWithUndo(ClipId clipId,
+                                                       const std::vector<size_t>& noteIndices,
+                                                       int rackChannel);
+
+/**
  * @brief @p note with its length changed by @p lengthDelta beats, never below 1/16 beat.
  *
  * With @p fromStart the start moves and the end stays, and the start never goes below beat 0.

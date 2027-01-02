@@ -67,7 +67,8 @@ bool RecordStream::writeAudio(juce::dsp::AudioBlock<const float> audio, int numS
     return true;
 }
 
-bool RecordStream::writeMidi(const juce::MidiBuffer& midi, std::int64_t blockStartSample) {
+bool RecordStream::writeMidi(const juce::MidiBuffer& midi, std::int64_t blockStartSample,
+                             const LiveRackChannels* rackChannels) {
     auto kept = true;
 
     for (const auto metadata : midi) {
@@ -92,6 +93,8 @@ bool RecordStream::writeMidi(const juce::MidiBuffer& midi, std::int64_t blockSta
         slot.status = metadata.data[0];
         slot.data1 = metadata.numBytes > 1 ? metadata.data[1] : 0;
         slot.data2 = metadata.numBytes > 2 ? metadata.data[2] : 0;
+        slot.rackChannel = static_cast<std::uint8_t>(
+            rackChannels != nullptr ? rackChannels->of((slot.status & 0x0f) + 1) : 0);
 
         midiWrite_.store(write + 1, std::memory_order_release);
     }

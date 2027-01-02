@@ -406,6 +406,8 @@ add_library(magda_types STATIC
     core/HostedParameterEdit.cpp
     # Modulator kinds extensions register (#3638): the model names them, the engine runs them.
     core/ModulatorType.cpp
+    # A track's multichannel rack (#3938): the plan and the clip snapshot both ask for it.
+    core/RackChannels.cpp
     # value-type headers (listed to document the leaf's surface)
     core/TypeIds.hpp
     core/ClipInfo.hpp
@@ -420,6 +422,7 @@ add_library(magda_types STATIC
     core/ParameterDescriptorAdapter.hpp
     core/ParameterInfo.hpp
     core/ParameterUtils.hpp
+    core/RackChannels.hpp
     core/AutomationInfo.hpp
     core/DeviceInfo.hpp
     core/DeviceState.hpp

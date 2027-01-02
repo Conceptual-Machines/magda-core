@@ -43,6 +43,7 @@
 #include "magda/daw/core/ClipInfo.hpp"
 #include "magda/daw/core/ClipTypes.hpp"
 #include "magda/daw/core/ParameterUtils.hpp"
+#include "magda/daw/core/RackChannels.hpp"
 #include "magda/daw/core/TrackInfo.hpp"
 #include "magda/daw/core/TrackTypes.hpp"
 #include "magda/daw/core/TypeIds.hpp"
@@ -806,6 +807,22 @@ class MockTrackApi : public TrackApi {
             rack->variationKey = firstKey;
         }
     }
+    bool setRackMultichannel(const ChainNodePath& rackPath, bool multichannel) override {
+        auto* rack = resolveRack(rackPath);
+        if (rack == nullptr || (multichannel && rack->multiband))
+            return false;
+        rack->multichannel = multichannel;
+        magda::numberChannels(*rack);
+        return true;
+    }
+    void setRackLiveChannel(const ChainNodePath& rackPath, int channel) override {
+        if (auto* rack = resolveRack(rackPath))
+            rack->liveChannel = channel;
+    }
+    void setRackLiveByMidiChannel(const ChainNodePath& rackPath, bool byMidiChannel) override {
+        if (auto* rack = resolveRack(rackPath))
+            rack->liveByMidiChannel = byMidiChannel;
+    }
 
     ChainId addChainToRack(const ChainNodePath& rackPath, const juce::String& name) override {
         auto* rack = resolveRack(rackPath);
@@ -870,6 +887,10 @@ class MockTrackApi : public TrackApi {
     void setChainVariation(const ChainNodePath& chainPath, int variation) override {
         if (auto* chain = resolveChain(chainPath))
             chain->variation = variation;
+    }
+    void setChainColour(const ChainNodePath& chainPath, std::uint32_t colour) override {
+        if (auto* chain = resolveChain(chainPath))
+            chain->colour = colour;
     }
 
     DeviceId addDeviceToChainByPath(const ChainNodePath& chainPath,

@@ -6,6 +6,7 @@
 #include <juce_core/juce_core.h>
 
 #include <algorithm>
+#include <cstdint>
 #include <memory>
 #include <variant>
 #include <vector>
@@ -109,6 +110,12 @@ struct ChainInfo {
     static constexpr int kMaxVariation = VariationPicker::kMaxVariations;
     int variation = 0;
 
+    /// What the notes of a multichannel rack name this chain by, 0 until it has one; it stays with
+    /// the chain when that is renamed or moved (#3938).
+    int channel = 0;
+    /// ARGB, or 0 for the one its channel number gives.
+    std::uint32_t colour = 0;
+
     /// Compiled at all: not bypassed, and on the main output. Aux-routed chains
     /// are not wired yet.
     bool isActive() const {
@@ -207,8 +214,18 @@ struct RackInfo {
     bool variationKeys = false;
     int variationKey = 0;
 
+    /// Each chain is a channel that plays only the notes naming it (#3938). See RackChannels.hpp.
+    bool multichannel = false;
+    /// The channel live MIDI plays and records into.
+    int liveChannel = 0;
+    /// Live MIDI plays the channel numbered as its own MIDI channel instead.
+    bool liveByMidiChannel = false;
+    /// The highest channel number given out, so a deleted chain's is not given again.
+    int lastChannel = 0;
+
+    /// A multichannel rack's notes choose their chain, so nothing takes turns.
     bool playsVariations() const {
-        return std::ranges::any_of(chains, [](const ChainInfo& chain) {
+        return !multichannel && std::ranges::any_of(chains, [](const ChainInfo& chain) {
             return chain.outputIndex == 0 && chain.variation > 0;
         });
     }
@@ -264,6 +281,10 @@ struct RackInfo {
             cutRepeats = other.cutRepeats;
             variationKeys = other.variationKeys;
             variationKey = other.variationKey;
+            multichannel = other.multichannel;
+            liveChannel = other.liveChannel;
+            liveByMidiChannel = other.liveByMidiChannel;
+            lastChannel = other.lastChannel;
             faceplateShown = other.faceplateShown;
             bandsShown = other.bandsShown;
             chainShown = other.chainShown;
@@ -304,6 +325,8 @@ inline ChainInfo::ChainInfo(const ChainInfo& other)
       zones(other.zones),
       noteDelay(other.noteDelay),
       variation(other.variation),
+      channel(other.channel),
+      colour(other.colour),
       expanded(other.expanded) {
     elements.reserve(other.elements.size());
     for (const auto& element : other.elements) {
@@ -328,6 +351,8 @@ inline ChainInfo& ChainInfo::operator=(const ChainInfo& other) {
         zones = other.zones;
         noteDelay = other.noteDelay;
         variation = other.variation;
+        channel = other.channel;
+        colour = other.colour;
         expanded = other.expanded;
         elements.clear();
         elements.reserve(other.elements.size());

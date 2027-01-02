@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <catch2/catch_test_macros.hpp>
+#include <optional>
 
+#include "magda/daw/core/NoteTagMessage.hpp"
 #include "magda/daw/engine/host/LiveMidiCollector.hpp"
 #include "magda/daw/engine/host/LiveMidiRouting.hpp"
 
@@ -157,4 +159,36 @@ TEST_CASE("A buffer carries nothing from the block before it", "[live-midi-colle
     REQUIRE(notesFor(collector.collect(queue, sources), source) == std::vector<int>{60});
 
     CHECK(collector.collect(queue, sources).empty());
+}
+
+TEST_CASE("An auditioned note's rack channel crosses ahead of it, and longer messages do not",
+          "[live-midi-collector][channels][3938]") {
+    host::LiveMidiSources sources;
+    host::LiveMidiRouting routing(sources);
+    host::LiveMidiQueue queue;
+    host::LiveMidiCollector collector;
+    collector.prepare();
+    REQUIRE(routing.resolve({monitoring(1)}) != nullptr);
+    const auto source = sources.auditionSourceFor(1);
+
+    const auto tag =
+        magda::NoteTagMessage{magda::NoteTagMessage::Kind::RackChannel, 1, 60, 5}.bytes();
+    const juce::uint8 sysex[] = {0xf0, 1, 2, 3, 4, 5, 0xf7};
+    queue.push(source, sources.slotFor(source),
+               juce::MidiMessage(tag.data(), static_cast<int>(tag.size())));
+    queue.push(source, sources.slotFor(source), juce::MidiMessage(sysex, 7));
+    play(queue, sources, 1, 60);
+
+    std::vector<int> sizes;
+    std::optional<magda::NoteTagMessage> read;
+    for (const auto& stream : collector.collect(queue, sources))
+        if (stream.source == source && stream.events != nullptr)
+            for (const auto metadata : *stream.events) {
+                sizes.push_back(metadata.numBytes);
+                if (sizes.size() == 1)
+                    read = magda::NoteTagMessage::parse(metadata.data, metadata.numBytes);
+            }
+    CHECK(sizes == std::vector<int>{7, 3});
+    REQUIRE(read.has_value());
+    CHECK(read->value == 5);
 }

@@ -1,5 +1,7 @@
 target_sources(magda_daw_app PRIVATE
     NoteComponent.cpp
+    PianoRollChannelList.cpp
+    PianoRollChannels.cpp
     PianoRollGridComponent.cpp
     PianoRollKeyboard.cpp
     OctaveLabelStrip.cpp
@@ -14,6 +16,8 @@ target_sources(magda_daw_app PRIVATE
     MidiEditTool.cpp
     MidiEditorKey.cpp
     NoteComponent.hpp
+    PianoRollChannelList.hpp
+    PianoRollChannels.hpp
     PianoRollGridComponent.hpp
     PianoRollKeyboard.hpp
     OctaveLabelStrip.hpp

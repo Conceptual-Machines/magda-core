@@ -9,6 +9,7 @@
 #include "ProjectSerializer.hpp"
 #include "SerializationHelpers.hpp"
 #include "core/MidiClipEdit.hpp"
+#include "core/RackChannels.hpp"
 
 namespace magda {
 
@@ -820,6 +821,8 @@ juce::var ProjectSerializer::serializeMidiNote(const MidiNote& data) {
         obj->setProperty("keyswitch", true);
     if (data.muted)
         obj->setProperty("muted", true);
+    if (data.rackChannel != 0)
+        SER(rackChannel);
     if (data.id != INVALID_EVENT_ID)
         obj->setProperty("id", data.id);
     if (!data.extensionData.empty()) {
@@ -839,6 +842,8 @@ void ProjectSerializer::read(const ser::ObjectReader& in, MidiNote& data) {
     DESER_OPT(chordGroup);
     DESER_OPT(keyswitch);
     DESER_OPT(muted);
+    if (DESER_OPT(rackChannel))
+        data.rackChannel = juce::jlimit(0, kMaxRackChannelNumber, data.rackChannel);
     DESER_OPT(id);
     if (const auto* extension = in.get("extensionData").getDynamicObject())
         for (const auto& entry : extension->getProperties())

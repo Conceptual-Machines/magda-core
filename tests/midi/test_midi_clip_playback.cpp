@@ -9,6 +9,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "../MidiClipTestAccess.hpp"
@@ -17,6 +18,7 @@
 #include "clip/ClipSnapshotCompiler.hpp"
 #include "clip/MidiClipCompiler.hpp"
 #include "core/ClipArticulations.hpp"
+#include "core/NoteTagMessage.hpp"
 #include "core/PitchExpressionCurve.hpp"
 #include "core/StateSelectMessage.hpp"
 
@@ -1810,23 +1812,25 @@ TEST_CASE("The active note list walks what sounds by channel, then pitch", "[mid
     magda::engine::ActiveNoteList notes;
     CHECK_FALSE(notes.any());
 
-    notes.start(16, 127, 3, 0.0);
-    notes.start(2, 64, 3, 0.0);
-    notes.start(1, 100, 4, 0.0);
-    notes.start(2, 0, 3, 0.0);
-    notes.start(1, 63, 3, 0.0);
-    notes.start(1, 64, 3, 0.0);
-    notes.clear(1, 64);
+    notes.start({16, 127}, 3, 0.0);
+    notes.start({2, 64}, 3, 0.0);
+    notes.start({1, 100}, 4, 0.0);
+    notes.start({2, 0}, 3, 0.0);
+    notes.start({1, 63}, 3, 0.0);
+    notes.start({1, 64}, 3, 0.0);
+    notes.clear({1, 64});
 
     std::vector<std::pair<int, int>> walked;
-    notes.forEach([&walked](int channel, int note) { walked.emplace_back(channel, note); });
+    notes.forEach([&walked](const magda::engine::NoteKey& key) {
+        walked.emplace_back(key.channel, key.note);
+    });
 
     CHECK(walked ==
           std::vector<std::pair<int, int>>{{1, 63}, {1, 100}, {2, 0}, {2, 64}, {16, 127}});
     CHECK(notes.any());
 
     for (const auto& [channel, note] : walked)
-        notes.clear(channel, note);
+        notes.clear({channel, note});
     CHECK_FALSE(notes.any());
 }
 
@@ -2226,4 +2230,109 @@ TEST_CASE("A muted glide does not put the clip on MPE channels", "[engine][clip]
     clip.midiNotes.push_back(glide);
 
     CHECK_FALSE(compileMidiEvents(clip, 0.0).mpe);
+}
+
+// =============================================================================
+// Multichannel racks (#3938)
+// =============================================================================
+
+namespace {
+
+MidiNote channelNote(int pitch, double startBeat, double lengthBeats, int rackChannel) {
+    auto out = note(pitch, startBeat, lengthBeats);
+    out.rackChannel = rackChannel;
+    return out;
+}
+
+/// Each note-on and note-off as it reaches the rack: on or off, the channel its tag names, pitch.
+std::vector<std::tuple<bool, int, int>> taggedNotes(const Recorder& recorder) {
+    std::vector<std::tuple<bool, int, int>> out;
+    std::optional<magda::NoteTagMessage> tag;
+    for (const auto& entry : recorder.captured) {
+        const auto& message = entry.message;
+        if (const auto read =
+                magda::NoteTagMessage::parse(message.getRawData(), message.getRawDataSize())) {
+            tag = read;
+            continue;
+        }
+        if (!message.isNoteOnOrOff())
+            continue;
+        const bool isTagged = tag && tag->isFor(message.getChannel(), message.getNoteNumber());
+        out.emplace_back(message.isNoteOn(), isTagged ? tag->value : -1, message.getNoteNumber());
+        tag.reset();
+    }
+    return out;
+}
+
+/// The channels of @p lane's notes left sounding, by pitch and channel.
+std::vector<std::pair<int, int>> soundingAfter(const Recorder& recorder) {
+    std::vector<std::pair<int, int>> sounding;
+    for (const auto& [on, channel, pitch] : taggedNotes(recorder)) {
+        const auto key = std::pair{pitch, channel};
+        if (on)
+            sounding.push_back(key);
+        else if (const auto found = std::ranges::find(sounding, key); found != sounding.end())
+            sounding.erase(found);
+        else
+            sounding.emplace_back(-pitch, channel);
+    }
+    return sounding;
+}
+
+}  // namespace
+
+TEST_CASE("The same pitch on two rack channels sounds twice and ends twice",
+          "[engine][clip][midi][channels][3938]") {
+    auto clip = makeMidiClip(1, 0.0, 8.0);
+    clip.midiNotes = {channelNote(60, 0.0, 4.0, 1), channelNote(60, 1.0, 1.0, 2),
+                      channelNote(64, 1.0, 1.0, 2)};
+    ClipLane lane{kTrack, {clip}};
+    lane.rackChannels = {1, 2};
+    Rig rig;
+    rig.publishLane(lane);
+    Recorder recorder;
+    rig.roll(0, blockOf(8.0) - 1, recorder);
+
+    const auto played = taggedNotes(recorder);
+    CHECK(soundingAfter(recorder).empty());
+    CHECK(std::ranges::count(played, std::tuple{true, 1, 60}) == 1);
+    CHECK(std::ranges::count(played, std::tuple{true, 2, 60}) == 1);
+    CHECK(std::ranges::count(played, std::tuple{true, 2, 64}) == 1);
+
+    // The note of channel 2 ends at 2 and leaves the one of channel 1 sounding until 4.
+    std::vector<double> offs;
+    for (const auto& entry : recorder.noteOffs())
+        if (entry.message.getNoteNumber() == 60)
+            offs.push_back(entry.beat());
+    REQUIRE(offs.size() == 2);
+    CHECK(offs[0] == Approx(2.0).margin(1e-9));
+    CHECK(offs[1] == Approx(4.0).margin(1e-9));
+}
+
+TEST_CASE("A locate inside a chord of two rack channels ends both",
+          "[engine][clip][midi][channels][3938]") {
+    auto clip = makeMidiClip(1, 0.0, 8.0);
+    clip.midiNotes = {channelNote(60, 0.0, 4.0, 1), channelNote(60, 0.0, 4.0, 2)};
+    ClipLane lane{kTrack, {clip}};
+    lane.rackChannels = {1, 2};
+    Rig rig;
+    rig.publishLane(lane);
+    Recorder recorder;
+    rig.roll(0, blockOf(1.0), recorder);
+    CHECK(soundingAfter(recorder).size() == 2);
+    rig.locate(blockOf(6.0), recorder);
+    CHECK(soundingAfter(recorder).empty());
+}
+
+TEST_CASE("A note without a rack channel plays without a tag",
+          "[engine][clip][midi][channels][3938]") {
+    auto clip = makeMidiClip(1, 0.0, 4.0);
+    clip.midiNotes = {channelNote(60, 0.0, 1.0, 0)};
+    Rig rig;
+    rig.publishLane(ClipLane{kTrack, {clip}});
+    Recorder recorder;
+    rig.roll(0, blockOf(4.0) - 1, recorder);
+    REQUIRE(recorder.captured.size() == 2);
+    CHECK(recorder.captured[0].message.isNoteOn());
+    CHECK(recorder.captured[1].message.isNoteOff());
 }

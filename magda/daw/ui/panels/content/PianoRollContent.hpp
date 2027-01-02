@@ -12,6 +12,8 @@
 #include "core/SelectionManager.hpp"
 #include "ui/components/chord/ChordFunction.hpp"
 #include "ui/components/common/EditorRail.hpp"
+#include "ui/components/pianoroll/PianoRollChannelList.hpp"
+#include "ui/components/pianoroll/PianoRollChannels.hpp"
 #include "ui/components/pianoroll/PianoRollShownContent.hpp"
 #include "ui/components/pianoroll/PitchFoldMap.hpp"
 
@@ -140,10 +142,18 @@ class PianoRollContent : public MidiEditorContent,
     // Pixel x of a chord-lane beat (clip-relative). Inverse of chordRowBeatForX;
     // used to hit-test and draw chord blocks.
     int chordRowXForBeat(double clipRelativeBeat) const;
+    /// The channel list beside the rail takes space only with a multichannel rack (#3938).
+    int channelListWidth() const {
+        return channels_.any() && !chordFocusMode() ? magda::PianoRollChannelList::kWidth : 0;
+    }
+    /// Where the zoom strip, the octave labels and the keyboard start.
+    int columnsLeftX() const {
+        return sidebarWidth() + channelListWidth();
+    }
     // Left pixel x where the chord lane / grid content begins (right of the
     // keyboard column).
     int chordLaneLeftX() const {
-        return sidebarWidth() + ZOOM_STRIP_WIDTH + OCTAVE_LABEL_WIDTH + KEYBOARD_WIDTH;
+        return columnsLeftX() + ZOOM_STRIP_WIDTH + OCTAVE_LABEL_WIDTH + KEYBOARD_WIDTH;
     }
     // The chord lane sits above the ruler; chord-focus editors keep the ruler on top.
     int chordRowTop() const {
@@ -176,7 +186,8 @@ class PianoRollContent : public MidiEditorContent,
     // MidiEditorContent virtual implementations
     std::vector<magda::ClipId> shownClipIds() const override;
     int getLeftPanelWidth() const override {
-        return SIDEBAR_WIDTH + ZOOM_STRIP_WIDTH + OCTAVE_LABEL_WIDTH + KEYBOARD_WIDTH;
+        return SIDEBAR_WIDTH + channelListWidth() + ZOOM_STRIP_WIDTH + OCTAVE_LABEL_WIDTH +
+               KEYBOARD_WIDTH;
     }
     void updateGridSize() final;
     void setGridPixelsPerBeat(double ppb) override;
@@ -238,6 +249,17 @@ class PianoRollContent : public MidiEditorContent,
     void fitViewToNewContent(magda::TrackId track, magda::ClipView view,
                              std::vector<magda::ClipId> clips);
 
+    // Before the components that read it.
+    magda::PianoRollChannels channels_;
+    std::unique_ptr<magda::PianoRollChannelList> channelList_;
+    void setupChannels();
+    /// Shows the notes of the channels now edited, once no note is in a mouse gesture.
+    void channelsChanged();
+    void activeChannelChanged();
+    void refreshChannelList();
+    /// Deselects the notes of channels that are not edited.
+    void keepSelectionEditable();
+
     // Components (PianoRoll-specific)
     std::unique_ptr<magda::PianoRollGridComponent> gridComponent_;
     std::unique_ptr<magda::PianoRollKeyboard> keyboard_;
@@ -273,7 +295,7 @@ class PianoRollContent : public MidiEditorContent,
     // creation (#1705). Gated by the preview toggle; the note-off is scheduled
     // against the engine so it fires even if this panel is torn down first.
     static void auditionNoteOnce(magda::ClipId clipId, int noteNumber, int velocity,
-                                 double lengthBeats);
+                                 double lengthBeats, int rackChannel);
     void syncChordAnnotations(magda::ClipId clipId);
     void setNoteHeight(int height, bool persist);
     void setNoteHeightAnchored(int height, int anchorNote, int anchorScreenY, bool persist);

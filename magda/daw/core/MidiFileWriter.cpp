@@ -4,6 +4,10 @@
 #include "MidiFileWriter.hpp"
 
 #include <algorithm>
+#include <set>
+
+#include "RackChannels.hpp"
+#include "TrackInfo.hpp"
 
 namespace magda::daw {
 
@@ -24,6 +28,32 @@ void addProgramChange(juce::MidiMessageSequence& seq, const MidiProgramChangeDat
 }
 
 }  // namespace
+
+std::vector<MidiExportTrack> exportTracksPerChannel(MidiExportTrack track,
+                                                    const TrackInfo& source) {
+    std::set<int> played;
+    for (auto& clip : track.clips) {
+        resolveChannels(source, clip.notes);
+        for (const auto& note : clip.notes)
+            played.insert(note.rackChannel);
+    }
+
+    std::vector<MidiExportTrack> tracks;
+    if (const auto* rack = multichannelRackOf(source); rack != nullptr)
+        for (const auto& chain : rack->chains) {
+            if (!played.contains(chain.channel))
+                continue;
+            auto& channel = tracks.emplace_back(track);
+            channel.name = channelName(chain);
+            for (auto& clip : channel.clips)
+                std::erase_if(clip.notes, [&chain](const MidiNote& note) {
+                    return note.rackChannel != chain.channel;
+                });
+        }
+    if (tracks.empty())
+        tracks.push_back(std::move(track));
+    return tracks;
+}
 
 double MidiFileWriter::appendClipInRange(juce::MidiMessageSequence& seq,
                                          const std::vector<MidiNote>& notes,

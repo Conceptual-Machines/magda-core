@@ -137,6 +137,18 @@ Choose **MPE** in the control-lane drawer to edit per-note expression. In this m
 
 Below the grid, the **Slide** and **Pressure** lanes edit the selected note's slide and pressure curves within the note's length. Select one note to edit them; with no note or several selected, the lanes are read-only. Each edit is one undo step.
 
+## Rack Channels
+
+When the track has a [multichannel rack](../fx-chain.md#multichannel-racks), a list beside the keyboard shows its channels. Notes take the colour of their channel.
+
+- **Click** a channel to edit it alone. It also becomes the channel that live notes play, and that new and pasted notes go to
+- ++cmd++ **+ click** (++ctrl++ on Windows and Linux) adds a channel or takes it away; ++shift++ **+ click** edits every channel up to the one you click. Clicking a note makes its channel the active one, and the control lanes show that channel's notes
+- The notes of the other channels are drawn faded and can't be clicked. The button at the top of the list hides them instead
+- To move notes to another channel, select them, right-click one and choose **Move to Channel**, or set **Channel** in the [note inspector](inspector.md#note-inspector). **Copy to Channel** adds a copy there
+- **No channel** is listed when the clip has notes whose chain was deleted. They are grey with a dashed outline, and play on the first channel until you move them
+
+Pasted notes that come from several channels keep them. The Drum Grid editor shows the notes of every channel.
+
 ## Overlay Tracks (Ghost Notes)
 
 Click the **Layer clips** button in the toolbar (next to the Piano Roll / Drum Grid tabs) to overlay MIDI from other tracks as ghost notes. The menu lists every other track that has MIDI clips; tick as many as you like — the menu stays open while you toggle, and **Clear All** removes them all at once.

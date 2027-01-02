@@ -62,6 +62,7 @@ LiveMidiInput inputFor(const LiveInputFeed& feed, const MidiTakeRecorderSettings
 struct HeldNote {
     std::int64_t start = -1;
     int velocity = 0;
+    int rackChannel = 0;
     std::vector<MidiPitchExpressionPoint> glide;
     std::vector<MidiNoteExpressionPoint> timbre;
     std::vector<MidiNoteExpressionPoint> pressure;
@@ -195,6 +196,7 @@ void PassWalk::closeNote(std::size_t pass, std::uint32_t entry, std::int64_t end
     MidiNote played;
     played.noteNumber = HeldNotes::noteOf(entry);
     played.velocity = note.velocity;
+    played.rackChannel = note.rackChannel;
     played.startBeat = from;
     played.lengthBeats = to - from;
 
@@ -274,7 +276,8 @@ void PassWalk::add(const RecordedMidiEvent& played) {
             // close two of one pitch (io/TakeNotes.hpp).
             const auto entry = entryOf(event);
             down_.hold(entry);
-            pending_[entry] = {.start = event.sample, .velocity = event.data2};
+            pending_[entry] = {
+                .start = event.sample, .velocity = event.data2, .rackChannel = event.rackChannel};
 
             if (const auto channel = channelOf(event); mpe_ && mpe::isMemberChannel(channel))
                 dimension(channel, event.sample);
@@ -586,7 +589,7 @@ void MidiTakeRecorder::writeLeadIn(const BlockInfo& block, int from) {
         leadInEvents_.addEvent(event->bytes.data(), event->numBytes,
                                static_cast<int>(event->sample - opens - base));
 
-    stream_.writeMidi(leadInEvents_, base);
+    stream_.writeMidi(leadInEvents_, base, settings_.rackChannels.get());
     captured_.fetch_add(leadInEvents_.getNumEvents(), std::memory_order_relaxed);
 
     const RecordTap::Change change(tap_);
@@ -704,7 +707,7 @@ void MidiTakeRecorder::write(const BlockInfo& block, int from, int to) {
         return;
 
     // The one head correction, applied on the way in.
-    stream_.writeMidi(events_, arrivals_ - settings_.latencySamples);
+    stream_.writeMidi(events_, arrivals_ - settings_.latencySamples, settings_.rackChannels.get());
     captured_.fetch_add(events_.getNumEvents(), std::memory_order_relaxed);
 }
 

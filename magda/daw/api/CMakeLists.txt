@@ -38,6 +38,7 @@ target_sources(magda_daw PRIVATE
     remote_history.cpp
     remote_edit_operations.cpp
     remote_pad_operations.cpp
+    remote_rack_patch.cpp
     remote_proposals.cpp
     remote_mix_analysis.cpp
     remote_speech_to_text.cpp

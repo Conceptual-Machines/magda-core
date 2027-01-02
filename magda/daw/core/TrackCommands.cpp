@@ -432,6 +432,10 @@ juce::var zonesParam(const ChainZones& zones) {
                        {"selectorFadeHigh", zones.selectorFadeHigh}});
 }
 
+juce::var colourParam(std::uint32_t argb) {
+    return static_cast<juce::int64>(argb);
+}
+
 juce::var noteDelayParam(const ChainNoteDelay& delay) {
     return editParams({{"mode", delay.mode == ChainNoteDelay::Mode::Synced ? "synced" : "time"},
                        {"ms", delay.ms},
@@ -2517,6 +2521,9 @@ void SetRackPropertiesByPathCommand::execute() {
         previousCutRepeats_ = rack->cutRepeats;
         previousVariationKeys_ = rack->variationKeys;
         previousVariationKey_ = rack->variationKey;
+        previousMultichannel_ = rack->multichannel;
+        previousLiveChannel_ = rack->liveChannel;
+        previousLiveByMidiChannel_ = rack->liveByMidiChannel;
         captured_ = true;
     }
     if (patch_.bypassed)
@@ -2538,6 +2545,12 @@ void SetRackPropertiesByPathCommand::execute() {
         tracks.setRackVariationKeys(rackPath_,
                                     patch_.variationKeys.value_or(previousVariationKeys_),
                                     patch_.variationKey.value_or(previousVariationKey_));
+    if (patch_.multichannel)
+        tracks.setRackMultichannel(rackPath_, *patch_.multichannel);
+    if (patch_.liveChannel)
+        tracks.setRackLiveChannel(rackPath_, *patch_.liveChannel);
+    if (patch_.liveByMidiChannel)
+        tracks.setRackLiveByMidiChannel(rackPath_, *patch_.liveByMidiChannel);
     executed_ = true;
 }
 
@@ -2553,6 +2566,10 @@ void SetRackPropertiesByPathCommand::undo() {
     tracks.setRackVariationOrder(rackPath_, previousVariationOrder_);
     tracks.setRackCutRepeats(rackPath_, previousCutRepeats_);
     tracks.setRackVariationKeys(rackPath_, previousVariationKeys_, previousVariationKey_);
+    tracks.setRackMultichannel(rackPath_, previousMultichannel_);
+    if (patch_.multichannel || patch_.liveChannel)
+        tracks.setRackLiveChannel(rackPath_, previousLiveChannel_);
+    tracks.setRackLiveByMidiChannel(rackPath_, previousLiveByMidiChannel_);
     executed_ = false;
 }
 
@@ -2591,6 +2608,12 @@ std::optional<EditForm> SetRackPropertiesByPathCommand::editForm() const {
         set("variationKeys", *patch_.variationKeys, previousVariationKeys_);
     if (patch_.variationKey)
         set("variationKey", *patch_.variationKey, previousVariationKey_);
+    if (patch_.multichannel)
+        set("multichannel", *patch_.multichannel, previousMultichannel_);
+    if (patch_.liveChannel)
+        set("liveChannel", *patch_.liveChannel, previousLiveChannel_);
+    if (patch_.liveByMidiChannel)
+        set("liveByMidiChannel", *patch_.liveByMidiChannel, previousLiveByMidiChannel_);
     return setterForm("racks.setState", forwardParams, inverseParams);
 }
 
@@ -2673,6 +2696,8 @@ void SetChainPropertiesByPathCommand::execute() {
         tracks.setChainNoteDelay(chainPath_, *patch_.noteDelay);
     if (patch_.variation)
         tracks.setChainVariation(chainPath_, *patch_.variation);
+    if (patch_.colour)
+        tracks.setChainColour(chainPath_, *patch_.colour);
     // Recorded as the number the old switch became (#3915).
     if (patch_.zones && patch_.zones->roundRobin) {
         patch_.zones->roundRobin = false;
@@ -2698,6 +2723,7 @@ void SetChainPropertiesByPathCommand::undo() {
     tracks.setChainZones(chainPath_, previous_.zones);
     tracks.setChainNoteDelay(chainPath_, previous_.noteDelay);
     tracks.setChainVariation(chainPath_, previous_.variation);
+    tracks.setChainColour(chainPath_, previous_.colour);
     executed_ = false;
 }
 
@@ -2736,6 +2762,8 @@ std::optional<EditForm> SetChainPropertiesByPathCommand::editForm() const {
         set("noteDelay", noteDelayParam(*patch_.noteDelay), noteDelayParam(previous_.noteDelay));
     if (patch_.variation)
         set("variation", *patch_.variation, previous_.variation);
+    if (patch_.colour)
+        set("colourArgb", colourParam(*patch_.colour), colourParam(previous_.colour));
     return setterForm("chains.update", forwardParams, inverseParams);
 }
 

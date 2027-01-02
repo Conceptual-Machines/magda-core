@@ -9,7 +9,7 @@
 #include <limits>
 
 #include "clip/SessionPlayback.hpp"
-#include "core/StateSelectMessage.hpp"
+#include "core/NoteTagMessage.hpp"
 
 namespace magda::engine {
 
@@ -28,6 +28,14 @@ constexpr int kOwedCapacity = ActiveNoteList::kChannels * ActiveNoteList::kNotes
 /// Bent strikes one pass of one block can hold; past it the latest are dropped and counted.
 constexpr std::size_t kMaxBentHitsPerPass = 4096;
 
+/// A buffer adds six bytes to each message.
+constexpr int kNoteTagBytes = NoteTagMessage::kSize + 6;
+
+/// What one edge of the note @p key costs, with the message that names its rack channel.
+constexpr int edgeBytes(const NoteKey& key) {
+    return kMidiShortMessageBytes + (key.rackChannel >= 0 ? kNoteTagBytes : 0);
+}
+
 }  // namespace
 
 ClipMidiSource::ClipMidiSource(TrackId trackId, ClipSnapshotFeed& clips)
@@ -43,6 +51,8 @@ void ClipMidiSource::prepare(const RenderContext&) {
     // what can be sounding, and what a chase gathers by what one clip holds.
     owed_.reserve(kOwedCapacity);
     scratch_.reserve(kOwedCapacity);
+    ending_.reserve(kOwedCapacity);
+    expectedRackNotes_.reserve(ActiveNoteList::kMaxRackNotes);
     scratchEnds_.reserve(kOwedCapacity);
     bentHits_.reserve(kMaxBentHitsPerPass);
 }
@@ -51,22 +61,37 @@ bool ClipMidiSource::fits(int bytes) const {
     // Room for this, and for an off for everything currently sounding. A block
     // that spends its last bytes on note-ons is a block that cannot end the
     // notes it started.
-    const auto reserved = activeCount_ * kMidiShortMessageBytes;
-    return bytesUsed_ + bytes + reserved <= kMaxMidiBytesPerPort;
+    return bytesUsed_ + bytes + activeBytes_ <= kMaxMidiBytesPerPort;
 }
 
 int ClipMidiSource::bytesOf(const MidiClipEvent& event) {
-    // A buffer adds six bytes to each message.
-    return event.isStateSelect() ? StateSelectMessage::kSize + 6 : kMidiShortMessageBytes;
+    if (event.isStateSelect())
+        return StateSelectMessage::kSize + 6;
+    return event.isNoteEdge() ? edgeBytes(event.noteKey()) : kMidiShortMessageBytes;
+}
+
+void ClipMidiSource::emitTag(juce::MidiBuffer& out, EventSample sample, const NoteKey& key) {
+    if (key.rackChannel < 0)
+        return;
+    const auto bytes = NoteTagMessage{.kind = NoteTagMessage::Kind::RackChannel,
+                                      .midiChannel = key.channel,
+                                      .note = key.note,
+                                      .value = key.rackChannel}
+                           .bytes();
+    out.addEvent(bytes.data(), NoteTagMessage::kSize, sample.value);
+    bytesUsed_ += kNoteTagBytes;
 }
 
 void ClipMidiSource::emit(juce::MidiBuffer& out, EventSample sample, const MidiClipEvent& event) {
     if (event.isStateSelect()) {
-        const auto bytes = StateSelectMessage{event.stateDevice, event.data1}.bytes();
+        const auto bytes = StateSelectMessage{event.target, event.data1}.bytes();
         out.addEvent(bytes.data(), StateSelectMessage::kSize, sample.value);
         bytesUsed_ += bytesOf(event);
         return;
     }
+
+    if (event.isNoteEdge())
+        emitTag(out, sample, event.noteKey());
 
     // Two bytes or three, by status. Program change and channel pressure carry
     // one data byte, and building them as three makes a message whose length
@@ -90,15 +115,16 @@ void ClipMidiSource::emit(juce::MidiBuffer& out, EventSample sample, const MidiC
     bytesUsed_ += kMidiShortMessageBytes;
 }
 
-void ClipMidiSource::endNote(juce::MidiBuffer& out, EventSample sample, int channel, int note) {
-    if (!active_.active(channel, note))
+void ClipMidiSource::endNote(juce::MidiBuffer& out, EventSample sample, const NoteKey& key) {
+    if (!active_.active(key))
         return;
 
-    active_.clear(channel, note);
-    activeCount_ = std::max(0, activeCount_ - 1);
+    active_.clear(key);
+    activeBytes_ = std::max(0, activeBytes_ - edgeBytes(key));
 
-    if (bytesUsed_ + kMidiShortMessageBytes <= kMaxMidiBytesPerPort) {
-        out.addEvent(juce::MidiMessage::noteOff(channel, note), sample.value);
+    if (bytesUsed_ + edgeBytes(key) <= kMaxMidiBytesPerPort) {
+        emitTag(out, sample, key);
+        out.addEvent(juce::MidiMessage::noteOff(key.channel, key.note), sample.value);
         bytesUsed_ += kMidiShortMessageBytes;
         return;
     }
@@ -108,29 +134,27 @@ void ClipMidiSource::endNote(juce::MidiBuffer& out, EventSample sample, int chan
     // port is full: an off a block late is ten milliseconds of extra tail, an
     // off that never comes is a note that rings until the session ends.
     if (owed_.size() < owed_.capacity())
-        owed_.push_back(OwedNote{channel, note});
+        owed_.push_back(key);
 }
 
 void ClipMidiSource::endAll(juce::MidiBuffer& out, EventSample sample) {
     // Gathered before anything is emitted: endNote mutates the list.
-    scratch_.clear();
-    active_.forEach([this](int channel, int note) {
-        scratch_.push_back(static_cast<std::int32_t>(channel * 1000 + note));
-    });
+    ending_.clear();
+    active_.forEach([this](const NoteKey& key) { ending_.push_back(key); });
 
-    for (const auto packed : scratch_)
-        endNote(out, sample, packed / 1000, packed % 1000);
+    for (const auto& key : ending_)
+        endNote(out, sample, key);
 }
 
 void ClipMidiSource::endClip(juce::MidiBuffer& out, EventSample sample, ClipId clipId) {
-    scratch_.clear();
-    active_.forEach([this, clipId](int channel, int note) {
-        if (active_.owner(channel, note) == clipId)
-            scratch_.push_back(static_cast<std::int32_t>(channel * 1000 + note));
+    ending_.clear();
+    active_.forEach([this, clipId](const NoteKey& key) {
+        if (active_.owner(key) == clipId)
+            ending_.push_back(key);
     });
 
-    for (const auto packed : scratch_)
-        endNote(out, sample, packed / 1000, packed % 1000);
+    for (const auto& key : ending_)
+        endNote(out, sample, key);
 }
 
 bool ClipMidiSource::inHole(const MidiClipPlayback& clip, double beat) {
@@ -164,13 +188,13 @@ void ClipMidiSource::startNote(juce::MidiBuffer& out, const BlockInfo& block,
     if (inHole(clip, timelineBeat))
         return;  // a hole is a reason for a note not to start
 
-    if (!fits(kMidiShortMessageBytes)) {
+    const auto key = event.noteKey();
+
+    // Room for its own off as well, which the active list does not hold yet.
+    if (!fits(bytesOf(event)) || !active_.hasRoomFor(key)) {
         dropped_.fetch_add(1, std::memory_order_relaxed);
         return;  // never entered in the active list, so it never comes to owe an off
     }
-
-    const auto channel = event.channel();
-    const auto note = static_cast<int>(event.data1);
 
     // Already struck, at this instant, by this clip. Two paths reach the same
     // note-on when a discontinuous block lands exactly on a loop pass boundary:
@@ -184,17 +208,17 @@ void ClipMidiSource::startNote(juce::MidiBuffer& out, const BlockInfo& block,
     // differ by an ulp the cost is a duplicate note-on at one sample, which a
     // receiver reads as one note, so this is a tidiness guard rather than the
     // invariant's.
-    if (active_.active(channel, note) && active_.owner(channel, note) == clip.clipId &&
-        active_.startBeat(channel, note) == timelineBeat)
+    if (active_.active(key) && active_.owner(key) == clip.clipId &&
+        active_.startBeat(key) == timelineBeat)
         return;
 
     // A pitch struck again while it still sounds ends where the new note begins: the compile
     // dropped the first note's off, and a receiver may ignore a note-on for a held key (#3729).
     // A generated note and a clip note of one pitch share the key instead (#3640).
-    const bool sharesKey = event.generated || active_.generated(channel, note);
-    if (active_.active(channel, note) && active_.owner(channel, note) == clip.clipId &&
+    const bool sharesKey = event.generated || active_.generated(key);
+    if (active_.active(key) && active_.owner(key) == clip.clipId &&
         (std::isfinite(endBeat) || !sharesKey))
-        endNote(out, block.eventForBeat(timelineBeat), channel, note);
+        endNote(out, block.eventForBeat(timelineBeat), key);
 
     // The dynamics scale the velocity as it plays; the clip keeps the one written.
     auto struck = event;
@@ -203,10 +227,10 @@ void ClipMidiSource::startNote(juce::MidiBuffer& out, const BlockInfo& block,
             std::clamp(static_cast<int>(std::lround(event.data2 * dynamics)), 1, 127));
     emit(out, block.eventForBeat(timelineBeat), struck);
 
-    if (!active_.active(channel, note))
-        ++activeCount_;
+    if (!active_.active(key))
+        activeBytes_ += edgeBytes(key);
 
-    active_.start(channel, note, clip.clipId, timelineBeat, endBeat, event.generated);
+    active_.start(key, clip.clipId, timelineBeat, endBeat, event.generated);
 }
 
 void ClipMidiSource::collectBentHits(const MidiClipPlayback& clip, const MidiFoldPass& pass,
@@ -245,16 +269,14 @@ void ClipMidiSource::collectBentHits(const MidiClipPlayback& clip, const MidiFol
 
 void ClipMidiSource::endBentNotesBefore(juce::MidiBuffer& out, const BlockInfo& block,
                                         ClipId clipId, double beat) {
-    scratch_.clear();
-    active_.forEach([&](int channel, int note) {
-        if (active_.owner(channel, note) == clipId && active_.endBeat(channel, note) < beat)
-            scratch_.push_back(static_cast<std::int32_t>(channel * 1000 + note));
+    ending_.clear();
+    active_.forEach([&](const NoteKey& key) {
+        if (active_.owner(key) == clipId && active_.endBeat(key) < beat)
+            ending_.push_back(key);
     });
-    for (const auto packed : scratch_) {
-        const auto channel = packed / 1000;
-        const auto note = packed % 1000;
-        const auto at = std::max(active_.endBeat(channel, note), active_.startBeat(channel, note));
-        endNote(out, block.eventForBeat(at), channel, note);
+    for (const auto& key : ending_) {
+        const auto at = std::max(active_.endBeat(key), active_.startBeat(key));
+        endNote(out, block.eventForBeat(at), key);
     }
 }
 
@@ -331,8 +353,7 @@ void ClipMidiSource::chaseClip(juce::MidiBuffer& out, const BlockInfo& block,
         scratch_);
     for (const auto index : scratch_) {
         const auto& event = clip.events.events[static_cast<std::size_t>(index)];
-        if (!active_.active(event.channel(), static_cast<int>(event.data1)) ||
-            active_.owner(event.channel(), static_cast<int>(event.data1)) != clip.clipId)
+        if (!active_.owns(clip.clipId, event.channel(), static_cast<int>(event.data1)))
             continue;
         if (!fits(kMidiShortMessageBytes)) {
             dropped_.fetch_add(1, std::memory_order_relaxed);
@@ -362,11 +383,10 @@ void ClipMidiSource::gatherSounding(const MidiClipPlayback& clip, const MidiFold
             if (end <= timelineBeat || inHole(clip, hit.beat))
                 continue;
             // A later strike of the same pitch is the one sounding.
-            const auto note = event.data1;
-            const auto channel = event.channel();
+            const auto key = event.noteKey();
             for (std::size_t k = 0; k < scratch_.size(); ++k) {
                 const auto& kept = clip.events.events[static_cast<std::size_t>(scratch_[k])];
-                if (kept.data1 == note && kept.channel() == channel) {
+                if (kept.noteKey() == key) {
                     scratch_.erase(scratch_.begin() + static_cast<std::ptrdiff_t>(k));
                     scratchEnds_.erase(scratchEnds_.begin() + static_cast<std::ptrdiff_t>(k));
                     break;
@@ -478,14 +498,11 @@ void ClipMidiSource::renderClip(juce::MidiBuffer& out, const BlockInfo& block,
                     continue;
                 }
 
-                const auto channel = event.channel();
-                const auto note = static_cast<int>(event.data1);
-
                 if (isOff) {
+                    const auto key = event.noteKey();
                     // Only for a note this source started, and never suppressed
                     // by a hole.
-                    if (!active_.active(channel, note) ||
-                        active_.owner(channel, note) != clip.clipId)
+                    if (!active_.active(key) || active_.owner(key) != clip.clipId)
                         continue;
 
                     // Held inside its own note and inside its own pass: an off
@@ -493,14 +510,14 @@ void ClipMidiSource::renderClip(juce::MidiBuffer& out, const BlockInfo& block,
                     // pass-end cleanup below with nothing to end, and ring the
                     // note into the next pass with a stray off waiting to cut
                     // whatever starts there.
-                    const auto onBeat = active_.startBeat(channel, note);
+                    const auto onBeat = active_.startBeat(key);
                     const auto at = std::clamp(timelineBeat, onBeat, passEndBeat);
 
                     // Both MIDI edges must use the same sample conversion.
                     // Rounding this off to nearest while flooring the next on
                     // can release the replacement voice one sample after it
                     // starts. eventForBeat also clamps a boundary event to N-1.
-                    endNote(out, block.eventForBeat(at), channel, note);
+                    endNote(out, block.eventForBeat(at), key);
                     continue;
                 }
 
@@ -585,13 +602,12 @@ void ClipMidiSource::expectLane(juce::MidiBuffer& out, const BlockInfo& block,
         for (std::size_t i = 0; i < scratch_.size(); ++i) {
             const auto index = scratch_[i];
             const auto& event = clip.events.events[static_cast<std::size_t>(index)];
-            const auto channel = event.channel();
-            const auto note = static_cast<int>(event.data1);
+            const auto key = event.noteKey();
 
-            expected.set(channel, note);
+            expected.set(key);
 
-            if (active_.active(channel, note)) {
-                if (active_.owner(channel, note) == clip.clipId)
+            if (active_.active(key)) {
+                if (active_.owner(key) == clip.clipId)
                     continue;  // already sounding, from the clip that should own it
 
                 // The wrong clip is holding this pitch. Hand it over rather
@@ -599,7 +615,7 @@ void ClipMidiSource::expectLane(juce::MidiBuffer& out, const BlockInfo& block,
                 // right, and striking it again is what makes the new clip's own
                 // note-off legal when it arrives instead of rejected for the
                 // wrong owner.
-                endNote(out, EventSample{0}, channel, note);
+                endNote(out, EventSample{0}, key);
             }
 
             // Nobody is holding it, and the new snapshot says it should be
@@ -623,16 +639,15 @@ void ClipMidiSource::expectLane(juce::MidiBuffer& out, const BlockInfo& block,
 }
 
 void ClipMidiSource::endUnexpected(juce::MidiBuffer& out, const NoteMask& expected) {
-    // Gathered before anything is emitted because endNote mutates the list,
-    // then walked by index: copying the scratch would allocate here.
-    scratch_.clear();
-    active_.forEach([this, &expected](int channel, int note) {
-        if (!expected.test(channel, note))
-            scratch_.push_back(static_cast<std::int32_t>(channel * 1000 + note));
+    // Gathered before anything is emitted because endNote mutates the list.
+    ending_.clear();
+    active_.forEach([this, &expected](const NoteKey& key) {
+        if (!expected.test(key))
+            ending_.push_back(key);
     });
 
-    for (std::size_t i = 0; i < scratch_.size(); ++i)
-        endNote(out, EventSample{0}, scratch_[i] / 1000, scratch_[i] % 1000);
+    for (const auto& key : ending_)
+        endNote(out, EventSample{0}, key);
 }
 
 void ClipMidiSource::endSlot(juce::MidiBuffer& out, EventSample sample,
@@ -680,7 +695,7 @@ bool ClipMidiSource::renderSession(juce::MidiBuffer& out, const BlockInfo& block
     if (reconcile) {
         // Every lane marked before anything is ended: a sweep per lane would end
         // the notes of the slot walked after it.
-        NoteMask expected;
+        NoteMask expected(expectedRackNotes_);
 
         forEachSlot(*handles.get(), track,
                     [&](const SessionSlotPlayback& slot, const SplitStatus& status) {
@@ -740,8 +755,9 @@ void ClipMidiSource::render(const BlockInfo& block, juce::MidiBuffer& out) {
     // What a previous block could not fit goes out first, before anything can
     // start a note of the same pitch behind it.
     for (const auto& note : owed_) {
-        if (bytesUsed_ + kMidiShortMessageBytes > kMaxMidiBytesPerPort)
+        if (bytesUsed_ + edgeBytes(note) > kMaxMidiBytesPerPort)
             break;
+        emitTag(out, EventSample{0}, note);
         out.addEvent(juce::MidiMessage::noteOff(note.channel, note.note), 0);
         bytesUsed_ += kMidiShortMessageBytes;
     }
@@ -865,7 +881,7 @@ void ClipMidiSource::render(const BlockInfo& block, juce::MidiBuffer& out) {
         until == block.numSamples ? block.beats.end : range.timelineBeatAt(range.atSample(until));
 
     if (swapped) {
-        NoteMask expected;
+        NoteMask expected(expectedRackNotes_);
         expectLane(out, lane, track->midi, laneStart, laneEnd, expected);
         endUnexpected(out, expected);
     }

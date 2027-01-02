@@ -20,6 +20,7 @@ class NoteExpressionLaneComponent;
 class ProgramChangeLaneComponent;
 class DrawerLaneComponent;
 struct DrawerLaneView;
+struct MidiNote;
 class SvgButton;
 
 /**
@@ -69,6 +70,8 @@ class MidiDrawerComponent : public juce::Component,
 
     /// The notes selected in the grid: the MPE lanes edit one of them.
     void setSelectedNoteIndices(const std::vector<size_t>& indices);
+    /// The notes the MPE lanes draw: those @p isShown accepts.
+    void setExpressionNotes(const std::function<bool(const MidiNote&)>& isShown);
 
     // Left margin (for keyboard/sidebar column that's part of our bounds)
     void setLeftMargin(int margin) {

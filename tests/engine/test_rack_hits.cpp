@@ -8,6 +8,7 @@
 #include <memory>
 #include <vector>
 
+#include "core/NoteTagMessage.hpp"
 #include "core/RackInfo.hpp"
 #include "core/StateSelectMessage.hpp"
 #include "core/TrackInfo.hpp"
@@ -19,6 +20,7 @@
 #include "tap/NoteOnTap.hpp"
 
 // A rack whose chains have variations, of which each hit plays one (#3915, #3918).
+// At the end: a multichannel rack, whose notes name their chain (#3938).
 
 using namespace magda;
 using magda::engine::BlockInfo;
@@ -493,4 +495,135 @@ TEST_CASE("A rack without variations compiles without the turns' ops",
         return op.key.role == OpRole::RackChainCut || !op.hitRoutes.empty();
     }));
     CHECK(engine::planFingerprint(plain) == engine::planFingerprint(configured));
+}
+
+namespace {
+
+/// A multichannel rack: the channel of chain n is n + 1 (#3938).
+struct ChannelHarness : HitHarness {
+    explicit ChannelHarness(std::vector<ChainInfo> chains, int liveChannel = 1)
+        : HitHarness(std::move(chains)) {
+        rack().multichannel = true;
+        rack().liveChannel = liveChannel;
+        for (std::size_t i = 0; i < rack().chains.size(); ++i)
+            rack().chains[i].channel = static_cast<int>(i) + 1;
+        compile();
+    }
+};
+
+void tagged(HitHarness& harness, int channel, const juce::MidiMessage& message) {
+    const auto bytes = NoteTagMessage{NoteTagMessage::Kind::RackChannel, message.getChannel(),
+                                      message.getNoteNumber(), channel}
+                           .bytes();
+    harness.send(juce::MidiMessage(bytes.data(), static_cast<int>(bytes.size())));
+    harness.send(message);
+}
+
+/// The chains a tagged note-on plays.
+Chains hitOn(HitHarness& harness, int channel, int velocity = 100, int note = 60) {
+    const auto message = juce::MidiMessage::noteOn(1, note, static_cast<juce::uint8>(velocity));
+    std::map<DeviceId, int> before;
+    for (const auto& [id, ringer] : harness.ringers)
+        before[id] = ringer->hits;
+    tagged(harness, channel, message);
+    harness.render();
+    Chains played;
+    for (const auto& [id, ringer] : harness.ringers)
+        for (int n = before[id]; n < ringer->hits; ++n)
+            played.push_back(id - 100);
+    return played;
+}
+
+int noteOffsOf(HitHarness& harness, ChainId chain) {
+    return harness.ringers.at(100 + chain)->noteOffs;
+}
+
+}  // namespace
+
+TEST_CASE("A note plays the chain of the channel it names", "[engine][rack][channels][3938]") {
+    ChannelHarness harness(fullRange(3));
+    CHECK(hitOn(harness, 2) == Chains{1});
+    CHECK(hitOn(harness, 3) == Chains{2});
+    CHECK(hitOn(harness, 1) == Chains{0});
+    // No chain has the number: the first plays it.
+    CHECK(hitOn(harness, 9) == Chains{0});
+}
+
+TEST_CASE("Two channels hold the same key, and each lets go of its own",
+          "[engine][rack][channels][3938]") {
+    ChannelHarness harness(fullRange(2));
+    hitOn(harness, 1);
+    hitOn(harness, 2);
+    tagged(harness, 1, juce::MidiMessage::noteOff(1, 60));
+    harness.render();
+    CHECK(noteOffsOf(harness, 0) == 1);
+    CHECK(noteOffsOf(harness, 1) == 0);
+    tagged(harness, 2, juce::MidiMessage::noteOff(1, 60));
+    harness.render();
+    CHECK(noteOffsOf(harness, 0) == 1);
+    CHECK(noteOffsOf(harness, 1) == 1);
+}
+
+TEST_CASE("Key and velocity zones still apply inside a channel", "[engine][rack][channels][3938]") {
+    ChannelHarness harness({layer(0, 0, 1, 64), layer(1, 0, 65, 127)});
+    CHECK(hitOn(harness, 1, kHard).empty());
+    CHECK(hitOn(harness, 1, kSoft) == Chains{0});
+    CHECK(hitOn(harness, 2, kHard) == Chains{1});
+}
+
+TEST_CASE("Live notes play the live channel, and a note-off follows its note",
+          "[engine][rack][channels][3938]") {
+    ChannelHarness harness(fullRange(3), 2);
+    CHECK(harness.hit(100, 60) == Chains{1});
+    harness.rack().liveChannel = 3;
+    harness.resolve(*harness.plan);
+    harness.send(juce::MidiMessage::noteOff(1, 60));
+    harness.render();
+    CHECK(noteOffsOf(harness, 1) == 1);
+    CHECK(noteOffsOf(harness, 2) == 0);
+    CHECK(harness.hit(100, 60) == Chains{2});
+
+    harness.rack().liveByMidiChannel = true;
+    harness.resolve(*harness.plan);
+    CHECK(harness.hit(100, 62) == Chains{0});
+}
+
+TEST_CASE("A chord across channels and a live note of the same key stay apart",
+          "[engine][rack][channels][3938]") {
+    ChannelHarness harness(fullRange(3), 3);
+    for (const int note : {60, 64, 67})
+        tagged(harness, 1, juce::MidiMessage::noteOn(1, note, juce::uint8{100}));
+    tagged(harness, 2, juce::MidiMessage::noteOn(1, 64, juce::uint8{100}));
+    harness.send(juce::MidiMessage::noteOn(1, 64, juce::uint8{100}));
+    harness.render();
+    CHECK(harness.ringers.at(100)->hits == 3);
+    CHECK(harness.ringers.at(101)->hits == 1);
+    CHECK(harness.ringers.at(102)->hits == 1);
+
+    harness.send(juce::MidiMessage::noteOff(1, 64));
+    harness.render();
+    CHECK(noteOffsOf(harness, 0) == 0);
+    CHECK(noteOffsOf(harness, 1) == 0);
+    CHECK(noteOffsOf(harness, 2) == 1);
+}
+
+TEST_CASE("A controller reaches every channel, and a muted channel stays silent",
+          "[engine][rack][channels][3938]") {
+    ChannelHarness harness(fullRange(2));
+    harness.send(juce::MidiMessage::allSoundOff(1));
+    harness.render();
+    CHECK(harness.ringers.at(100)->stops == 1);
+    CHECK(harness.ringers.at(101)->stops == 1);
+
+    harness.rack().chains[1].muted = true;
+    harness.resolve(*harness.plan);
+    hitOn(harness, 2);
+    harness.render(8);
+    CHECK(harness.heard.back() == 0.0f);
+}
+
+TEST_CASE("A rack that is not multichannel plays tagged notes on every chain",
+          "[engine][rack][channels][3938]") {
+    HitHarness harness({layer(0, 0, 1, 127), layer(1, 0, 1, 127)});
+    CHECK(hitOn(harness, 2) == Chains{0, 1});
 }

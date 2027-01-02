@@ -158,6 +158,11 @@ void MidiDrawerComponent::setClip(ClipId clipId) {
     syncExtensionLanes();
 }
 
+void MidiDrawerComponent::setExpressionNotes(const std::function<bool(const MidiNote&)>& isShown) {
+    for (auto& lane : expressionLanes_)
+        lane->setShownNotes(isShown);
+}
+
 void MidiDrawerComponent::setSelectedNoteIndices(const std::vector<size_t>& indices) {
     for (auto& lane : expressionLanes_)
         lane->setSelectedNoteIndices(indices);

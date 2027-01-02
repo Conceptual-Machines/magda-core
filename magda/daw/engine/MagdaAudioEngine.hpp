@@ -163,7 +163,7 @@ class MagdaAudioEngine final : public AudioEngine,
     void hearAuditionSource(int slot) override;
     void adoptTrackFreeze(TrackId trackId, const OfflineRenderRequest& request) override;
     void previewNoteOnTrack(const std::string& track_id, int noteNumber, int velocity,
-                            bool isNoteOn) override;
+                            bool isNoteOn, int rackChannel) override;
     void onTransportPlay(double positionBeat) override;
     void onTransportStop(double returnBeat) override;
     void onTransportPause() override;

@@ -19,6 +19,7 @@
 #include "../core/Config.hpp"
 #include "../core/DeviceStateCommands.hpp"
 #include "../core/GrooveStore.hpp"
+#include "../core/NoteTagMessage.hpp"
 #include "../core/TrackManager.hpp"
 #include "../core/UndoManager.hpp"  // complete type for the unique_ptr this forwards
 #include "../core/UserAlert.hpp"
@@ -719,12 +720,18 @@ void MagdaAudioEngine::setTrackFrozen(TrackId trackId, bool frozen) {
 }
 
 void MagdaAudioEngine::previewNoteOnTrack(const std::string& track_id, int noteNumber, int velocity,
-                                          bool isNoteOn) {
+                                          bool isNoteOn, int rackChannel) {
     TrackId trackId = INVALID_TRACK_ID;
     try {
         trackId = std::stoi(track_id);
     } catch (const std::exception&) {
         return;
+    }
+
+    if (rackChannel > 0) {
+        const auto tag =
+            NoteTagMessage{.midiChannel = 1, .note = noteNumber, .value = rackChannel}.bytes();
+        host_->audition(trackId, juce::MidiMessage(tag.data(), static_cast<int>(tag.size())));
     }
 
     // Channel 1, auditioned rather than routed: the track it is played on need

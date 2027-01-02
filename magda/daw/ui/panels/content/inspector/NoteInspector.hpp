@@ -16,7 +16,7 @@ namespace magda::daw::ui {
  *
  * A header naming the pitch (or the note count) over the owning clip, then
  * captioned rows for Pitch, Velocity, Start and Length, and for the notes' own
- * articulation when the track has any.
+ * articulation and rack channel when the track has any.
  *
  * The first four are draggable. For multi-selection, shows property
  * ranges and allows relative delta-based adjustments via dragging.
@@ -65,6 +65,10 @@ class NoteInspector : public BaseInspector,
     juce::Label articulationLabel_;
     juce::ComboBox articulation_;
 
+    /// The channel of the track's multichannel rack the notes play on (#3938).
+    juce::Label channelLabel_;
+    juce::ComboBox channel_;
+
     // Multi-selection range cache
     struct NoteRange {
         bool valid = false;  // True if at least one note was processed
@@ -93,12 +97,15 @@ class NoteInspector : public BaseInspector,
     // TrackManagerListener
     void tracksChanged() override {}
     void trackPropertyChanged(int trackId) override;
+    void trackDevicesChanged(magda::TrackId trackId) override;
 
     /// A device's named states changed.
     void changeListenerCallback(juce::ChangeBroadcaster* source) override;
 
     void refreshArticulation();
     void articulationChosen();
+    void refreshChannel();
+    void channelChosen();
 
     // Helpers
     static juce::String midiNoteToName(int noteNumber);

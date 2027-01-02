@@ -6,7 +6,7 @@
 #include <algorithm>
 #include <cmath>
 
-#include "core/StateSelectMessage.hpp"
+#include "core/NoteTagMessage.hpp"
 
 namespace magda::engine {
 
@@ -43,6 +43,8 @@ void HitRouter::forgetNotes() {
     struckOn_.fill(0);
     routed_.fill(0);
     ringing_.fill(0);
+    live_.fill(0);
+    tag_.reset();
     keys_.releaseAll();
 }
 
@@ -60,6 +62,11 @@ void HitRouter::process(const Chains& chains, const juce::MidiBuffer& in, juce::
 
         // A system exclusive passes as bytes: making a message of it allocates.
         if (metadata.numBytes > 3) {
+            if (const auto tag = NoteTagMessage::parse(metadata.data, metadata.numBytes);
+                tag && chains.rules.multichannel) {
+                tag_ = tag;
+                continue;
+            }
             if (const auto select = StateSelectMessage::parse(metadata.data, metadata.numBytes);
                 select && select->device == StateSelectMessage::rackTarget(chains.rack)) {
                 selected_ = select->state + 1;
@@ -88,13 +95,9 @@ void HitRouter::process(const Chains& chains, const juce::MidiBuffer& in, juce::
 
         // A note this table does not know goes everywhere: a stray note-off ends nothing.
         auto targets = ~std::uint64_t{0};
-        if (message.isNoteOff() || message.isAftertouch()) {
-            auto& routed = routed_[slotOf(message.getChannel(), message.getNoteNumber())];
-            if (routed != 0)
-                targets = routed;
-            if (message.isNoteOff())
-                routed = 0;
-        }
+        if (message.isNoteOff() || message.isAftertouch())
+            if (const auto held = release(chains, message); held != 0)
+                targets = held;
         for (std::size_t port = 0; port < outs.size(); ++port)
             if ((targets & bitOf(static_cast<int>(port))) != 0)
                 outs[port]->addEvent(message, at);
@@ -106,11 +109,54 @@ void HitRouter::process(const Chains& chains, const juce::MidiBuffer& in, juce::
             stop -= numSamples;
 }
 
+int HitRouter::takeTag(const juce::MidiMessage& message) {
+    const bool named = tag_ && tag_->isFor(message.getChannel(), message.getNoteNumber());
+    const int channel = named ? tag_->value : -1;
+    tag_.reset();
+    return channel;
+}
+
+std::uint64_t HitRouter::channelFor(const Chains& chains, const juce::MidiMessage& message) {
+    const int named = takeTag(message);
+    const int channel = named >= 0               ? named
+                        : chains.liveChannel > 0 ? chains.liveChannel
+                                                 : message.getChannel();
+    std::uint64_t chain = count_ > 0 ? 1 : 0;
+    for (std::size_t port = 0; port < count_; ++port)
+        if (chains.routes[port].channel == channel)
+            chain = bitOf(static_cast<int>(port));
+    if (named < 0)
+        live_[slotOf(message.getChannel(), message.getNoteNumber())] |= chain;
+    return chain;
+}
+
+std::uint64_t HitRouter::release(const Chains& chains, const juce::MidiMessage& message) {
+    const auto slot = slotOf(message.getChannel(), message.getNoteNumber());
+    auto held = routed_[slot];
+    if (!message.isNoteOff())
+        return held;
+
+    if (chains.rules.multichannel) {
+        if (const int named = takeTag(message); named >= 0) {
+            for (std::size_t port = 0; port < count_; ++port)
+                if (chains.routes[port].channel != named)
+                    held &= ~bitOf(static_cast<int>(port));
+        } else if ((held & live_[slot]) != 0) {
+            held &= live_[slot];
+            live_[slot] = 0;
+        }
+    }
+    routed_[slot] &= ~held;
+    return held;
+}
+
 void HitRouter::strike(const Chains& chains, const juce::MidiMessage& message, int at,
                        juce::MidiBuffer& hits, std::span<juce::MidiBuffer* const> outs) {
     const int note = message.getNoteNumber();
     const int velocity = message.getVelocity();
-    const auto playing = pick(chains, note, velocity);
+    const auto playing = chains.rules.multichannel
+                             ? channelFor(chains, message) & pick(chains, note, velocity)
+                             : pick(chains, note, velocity);
     if (playing == 0)
         return;
 
@@ -238,7 +284,7 @@ void HitRouter::follow(std::span<const HitRoute> routes) {
         }
     }
 
-    for (auto* notes : {&routed_, &ringing_})
+    for (auto* notes : {&routed_, &ringing_, &live_})
         for (auto& mask : *notes) {
             std::uint64_t moved = 0;
             for (std::size_t old = 0; mask != 0 && old < oldCount; ++old)

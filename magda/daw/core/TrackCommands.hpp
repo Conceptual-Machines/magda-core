@@ -843,6 +843,9 @@ struct RackPropertyPatch {
     std::optional<bool> cutRepeats;
     std::optional<bool> variationKeys;
     std::optional<int> variationKey;
+    std::optional<bool> multichannel;
+    std::optional<int> liveChannel;
+    std::optional<bool> liveByMidiChannel;
 };
 
 /** Apply one atomic rack property patch at any nesting depth. */
@@ -870,6 +873,9 @@ class SetRackPropertiesByPathCommand : public UndoableCommand {
     bool previousCutRepeats_ = false;
     bool previousVariationKeys_ = false;
     int previousVariationKey_ = 0;
+    bool previousMultichannel_ = false;
+    int previousLiveChannel_ = 0;
+    bool previousLiveByMidiChannel_ = false;
     bool captured_ = false;
     bool executed_ = false;
 };
@@ -885,6 +891,7 @@ struct ChainPropertyPatch {
     std::optional<ChainZones> zones;
     std::optional<ChainNoteDelay> noteDelay;
     std::optional<int> variation;
+    std::optional<std::uint32_t> colour;
 };
 
 /** Apply one atomic chain property patch at any nesting depth. */

@@ -6,6 +6,7 @@
 #include <juce_core/juce_core.h>
 
 #include <map>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -226,6 +227,9 @@ class Interpreter {
     bool executeTranspose(const Params& params);
     bool executeSetPitch(const Params& params);
     bool executeSetVelocity(const Params& params);
+    bool executeSetNoteChannel(const Params& params);
+    /// The `channel` of a note writing method; nullopt, with the error set, when out of range.
+    std::optional<int> noteChannel(const Params& params);
     bool executeQuantize(const Params& params);
     bool executeResizeNotes(const Params& params);
     bool executeProjectSet(const Params& params);

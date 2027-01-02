@@ -155,7 +155,7 @@ ClipSnapshot compileClipSnapshot(const std::vector<ClipLane>& lanes,
                 midi.events = compileMidiEvents(clip, kCurveFloorSeconds * bpm / 60.0);
                 if (const auto generated = lane.generatedMidi.find(clip.id);
                     generated != lane.generatedMidi.end())
-                    addGeneratedEvents(midi.events, generated->second);
+                    addGeneratedEvents(midi.events, generated->second, lane.rackChannels);
 
                 // Dynamics play on a straight curve too (#3225).
                 const auto& dynamics = clip.timeBend.dynamics;

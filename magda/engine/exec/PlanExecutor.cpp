@@ -11,7 +11,7 @@
 #include <set>
 #include <utility>
 
-#include "core/StateSelectMessage.hpp"
+#include "core/NoteTagMessage.hpp"
 #include "exec/BlockProfile.hpp"
 #include "exec/ModulationLiveness.hpp"
 #include "plan/PlanHandoff.hpp"
@@ -2434,7 +2434,8 @@ void PlanExecutor::renderHits(std::size_t i, const OpValue& value, const BlockIn
                              .routes = op.hitRoutes,
                              .rules = op.hitRules,
                              .rack = op.key.rackId,
-                             .playable = value.playableChains};
+                             .playable = value.playableChains,
+                             .liveChannel = value.liveChannel};
     if (const auto selector = chainSelectorFor(i, value); selector >= 0.0f)
         for (std::size_t port = 0; port < op.zoneRoutes.size(); ++port)
             if (op.zoneRoutes[port].selectorGain(selector) <= 0.0f)
@@ -2786,7 +2787,17 @@ void PlanExecutor::renderOpUntimed(OpId id, const OpValue& published, const Bloc
             const int transpose = op.noteGateTranspose;
             const int channel = op.noteGateChannel;
 
+            // What a note names its channel in is the track's own rack (#3938): only the gate of
+            // the switch keys, ahead of that rack, passes it on, with the notes it lets through.
+            const auto passesTag = [&](const NoteTagMessage& tag) {
+                return op.key.role == OpRole::SwitchKeyGate &&
+                       !op.noteGateOut[static_cast<std::size_t>(tag.note)];
+            };
+
             for (const auto metadata : midiIn(op.inputs[0])) {
+                if (const auto tag = NoteTagMessage::parse(metadata.data, metadata.numBytes);
+                    tag && !passesTag(*tag))
+                    continue;
                 auto message = metadata.getMessage();
                 if (channel != 0)
                     message.setChannel(channel);

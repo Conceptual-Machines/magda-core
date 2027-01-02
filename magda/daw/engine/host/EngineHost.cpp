@@ -52,6 +52,7 @@
 #include "../../core/MidiEventGenerators.hpp"
 #include "../../core/MidiNoteCommands.hpp"
 #include "../../core/OpenProjectAddressing.hpp"
+#include "../../core/RackChannels.hpp"
 #include "../../core/SelectionManager.hpp"
 #include "../../core/TempoMap.hpp"
 #include "../../core/TrackAvailability.hpp"
@@ -963,6 +964,7 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
         for (const auto& [key, path] : devicePaths_)
             deviceKeys_.emplace(path, key);
         rackIds_ = modelRacks(model, *master);
+        followLiveRackChannels();
 
         const auto tracks = playedTracks();
 
@@ -1075,6 +1077,8 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
         const auto* master = TrackManager::getInstance().getTrack(MASTER_TRACK_ID);
         if (session_ == nullptr || livePlan_ == nullptr || master == nullptr)
             return;
+
+        followLiveRackChannels();
 
         // A property edit can be one values cannot carry: a bypass takes the
         // device out of the plan, a route moves an edge, a monitor switch
@@ -1501,6 +1505,26 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
             recordingPreviews_.erase(preview);
     }
 
+    /// Puts on each track's live table the rack channel its MIDI input plays now, which is where
+    /// a take in flight records it (#3938).
+    void followLiveRackChannels() {
+        for (const auto& [trackId, live] : liveRackChannels_) {
+            const auto* track = TrackManager::getInstance().getTrack(trackId);
+            const auto* rack = track != nullptr ? multichannelRackOf(*track) : nullptr;
+            for (int midiChannel = 1; midiChannel <= 16; ++midiChannel)
+                live->set(midiChannel, rack != nullptr ? playedLiveChannel(*rack, midiChannel) : 0);
+        }
+    }
+
+    /// The live table of @p trackId, read by its takes.
+    std::shared_ptr<const engine::LiveRackChannels> liveRackChannelsFor(TrackId trackId) {
+        auto& live = liveRackChannels_[trackId];
+        if (live == nullptr)
+            live = std::make_shared<engine::LiveRackChannels>();
+        followLiveRackChannels();
+        return live;
+    }
+
     void startMidiTake(const TrackInfo& track, MidiTakeInput reads,
                        std::optional<int> sessionScene = {}) {
         if (session_ == nullptr)
@@ -1517,9 +1541,10 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
                  sessionScene ? engine::RecordTarget::slot : engine::RecordTarget::arrangement,
              .scene = sessionScene.value_or(-1),
              .maxNotes = kRecordingPreviewNotes},
-            [this, route = std::move(route), adjustment, sessionScene,
-             trackId = track.id](engine::RecordTap& tap) mutable {
+            [this, route = std::move(route), adjustment, sessionScene, trackId = track.id,
+             rackChannels = liveRackChannelsFor(track.id)](engine::RecordTap& tap) mutable {
                 engine::MidiTakeRecorderSettings settings;
+                settings.rackChannels = std::move(rackChannels);
                 settings.trackInputs = std::move(route.reads.fromTracks);
                 // Another track's MIDI is not late: alone it is owed no correction, and beside
                 // an input it is read back by one, which cannot be negative.
@@ -2763,6 +2788,9 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
                 masterInput_
                     ? std::vector<engine::ClipLane>{masterInputLane(*masterInput_, tempoMap())}
                     : lanesAsPlayed(clipLanesFor(tracks), tracks, frozen_, tempoMap());
+            clipRackChannels_.clear();
+            for (const auto& lane : lanes)
+                clipRackChannels_[lane.trackId] = lane.rackChannels;
             for (std::size_t slot = 0; slot < auditions_.size(); ++slot)
                 if (auditions_[slot])
                     lanes.push_back(auditionLane(slot, *auditions_[slot], tempoMap()));
@@ -2969,8 +2997,12 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
     void tracksChanged() override {
         wantPlan();
     }
-    void trackDevicesChanged(TrackId) override {
+    void trackDevicesChanged(TrackId trackId) override {
         wantPlan();
+        // Clips name the channels of the track's multichannel rack as they are compiled (#3938).
+        const auto* track = TrackManager::getInstance().getTrack(trackId);
+        if (track != nullptr && rackChannelsOf(*track) != clipRackChannels_[trackId])
+            wantClips();
     }
     void deviceAdded(const ChainNodePath& devicePath, const DeviceInfo& device) override {
         if (device.hasEditorWindow() && Config::getInstance().getOpenPluginWindowOnDrop())
@@ -4851,6 +4883,12 @@ struct EngineHost::Impl final : private juce::AudioIODeviceCallback,
     std::map<TrackId, ClosingTake> closingAudioTakes_;
     std::map<TrackId, ClosingTake> closingMidiTakes_;
     std::map<TrackId, SessionSlotTarget> sessionSlotTargets_;
+
+    /// The rack channels each track's clips were last compiled against.
+    std::map<TrackId, std::vector<int>> clipRackChannels_;
+
+    /// Where each recorded track's live notes go in its multichannel rack.
+    std::map<TrackId, std::shared_ptr<engine::LiveRackChannels>> liveRackChannels_;
     std::vector<std::pair<TrackId, int>> publishedSessionRecordingSlots_;
     std::set<engine::TakeKey> publishedTakeKeys_;
     bool recording_ = false;

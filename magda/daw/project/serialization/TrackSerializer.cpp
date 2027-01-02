@@ -8,6 +8,7 @@
 #include "../../core/DeviceParamMigrations.hpp"
 #include "../../core/DrumGridPads.hpp"
 #include "../../core/PluginCapabilities.hpp"
+#include "../../core/RackChannels.hpp"
 #include "../../core/RackVariations.hpp"
 #include "../../core/ViewModeState.hpp"
 #include "ProjectMigration.hpp"
@@ -733,6 +734,14 @@ juce::var ProjectSerializer::serializeRackInfo(const RackInfo& rack) {
         obj->setProperty("variationKeys", true);
     if (rack.variationKey != 0)
         obj->setProperty("variationKey", rack.variationKey);
+    if (rack.multichannel)
+        obj->setProperty("multichannel", true);
+    if (rack.liveChannel != 0)
+        obj->setProperty("liveChannel", rack.liveChannel);
+    if (rack.liveByMidiChannel)
+        obj->setProperty("liveByMidiChannel", true);
+    if (rack.lastChannel != 0)
+        obj->setProperty("lastChannel", rack.lastChannel);
     obj->setProperty("bandsShown", rack.bandsShown);
     obj->setProperty("chainShown", rack.chainShown);
     if (rack.chainTabs >= 0)
@@ -834,6 +843,14 @@ void ProjectSerializer::read(const ser::ObjectReader& in, RackInfo& outRack) {
         outRack.chainTabs &= chain_tabs::All;
     normaliseMultiband(outRack);
     numberRoundRobin(outRack);
+    in.optional("multichannel", outRack.multichannel);
+    outRack.multichannel = outRack.multichannel && !outRack.multiband;
+    if (in.optional("liveChannel", outRack.liveChannel))
+        outRack.liveChannel = juce::jlimit(0, kMaxRackChannelNumber, outRack.liveChannel);
+    in.optional("liveByMidiChannel", outRack.liveByMidiChannel);
+    if (in.optional("lastChannel", outRack.lastChannel))
+        outRack.lastChannel = juce::jlimit(0, kMaxRackChannelNumber, outRack.lastChannel);
+    numberChannels(outRack);
 
     if (const auto sidechain = in.optionalObject("sidechain"))
         read(*sidechain, outRack.sidechain);
@@ -890,6 +907,10 @@ juce::var ProjectSerializer::serializeChainInfo(const ChainInfo& chain) {
     }
     if (chain.variation != 0)
         obj->setProperty("variation", chain.variation);
+    if (chain.channel != 0)
+        obj->setProperty("channel", chain.channel);
+    if (chain.colour != 0)
+        obj->setProperty("colour", colourToString(juce::Colour(chain.colour)));
 
     // Elements
     juce::Array<juce::var> elementsArray;
@@ -963,6 +984,10 @@ void ProjectSerializer::read(const ser::ObjectReader& in, ChainInfo& outChain) {
     }
     if (in.optional("variation", outChain.variation))
         outChain.variation = juce::jlimit(0, ChainInfo::kMaxVariation, outChain.variation);
+    if (in.optional("channel", outChain.channel))
+        outChain.channel = juce::jlimit(0, kMaxRackChannelNumber, outChain.channel);
+    if (juce::Colour colour; in.optional("colour", colour))
+        outChain.colour = colour.getARGB();
 
     if (in.has("elements")) {
         outChain.elements.clear();

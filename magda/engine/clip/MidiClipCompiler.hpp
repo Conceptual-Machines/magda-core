@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <span>
 #include <vector>
 
 #include "clip/MidiEventList.hpp"
@@ -76,6 +77,9 @@ constexpr int kMaxCurveStepsPerSegment = 4096;
  * by the caller because it owns the tempo map. Zero or less disables the floor,
  * which is what a test that wants every value change asks for.
  *
+ * A note with a rack channel names it in its events: the caller leaves it only on a track with a
+ * multichannel rack (#3938).
+ *
  * The time bend is deliberately absent: it is anchored to the project grid, so a
  * looped clip bends each pass differently and it is read per pass, at emit time.
  */
@@ -84,8 +88,10 @@ MidiEventList compileMidiEvents(const ClipInfo& clip, double curveFloorBeats);
 /**
  * @brief Merges an extension's events into a compiled list in playback order, marked (#3640).
  *
- * At one beat and kind they play before the clip's own, as a keyswitch has to.
+ * At one beat and kind they play before the clip's own, as a keyswitch has to. A generated note
+ * plays on the first of @p rackChannels, the track's multichannel rack's in chain order.
  */
-void addGeneratedEvents(MidiEventList& list, const std::vector<GeneratedMidiEvent>& generated);
+void addGeneratedEvents(MidiEventList& list, const std::vector<GeneratedMidiEvent>& generated,
+                        std::span<const int> rackChannels = {});
 
 }  // namespace magda::engine

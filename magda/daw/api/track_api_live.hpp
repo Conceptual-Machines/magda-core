@@ -52,6 +52,9 @@ class TrackApiLive : public TrackApi {
     void setRackVariationOrder(const ChainNodePath& rackPath, VariationOrder order) override;
     void setRackCutRepeats(const ChainNodePath& rackPath, bool cutRepeats) override;
     void setRackVariationKeys(const ChainNodePath& rackPath, bool on, int firstKey) override;
+    bool setRackMultichannel(const ChainNodePath& rackPath, bool multichannel) override;
+    void setRackLiveChannel(const ChainNodePath& rackPath, int channel) override;
+    void setRackLiveByMidiChannel(const ChainNodePath& rackPath, bool byMidiChannel) override;
     ChainId addChainToRack(const ChainNodePath& rackPath, const juce::String& name) override;
     void removeChainByPath(const ChainNodePath& chainPath) override;
     const ChainInfo* getChainByPath(const ChainNodePath& chainPath) const override;
@@ -64,6 +67,7 @@ class TrackApiLive : public TrackApi {
     void setChainName(const ChainNodePath& chainPath, const juce::String& name) override;
     void setChainZones(const ChainNodePath& chainPath, const ChainZones& zones) override;
     void setChainVariation(const ChainNodePath& chainPath, int variation) override;
+    void setChainColour(const ChainNodePath& chainPath, std::uint32_t colour) override;
     DeviceId addDeviceToChainByPath(const ChainNodePath& chainPath,
                                     const DeviceInfo& device) override;
 

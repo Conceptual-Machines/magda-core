@@ -117,6 +117,11 @@ void NoteExpressionLaneComponent::reload() {
 // Coordinates and values
 // ============================================================================
 
+void NoteExpressionLaneComponent::setShownNotes(std::function<bool(const MidiNote&)> isShown) {
+    isShown_ = std::move(isShown);
+    repaint();
+}
+
 double NoteExpressionLaneComponent::pixelToX(int px) const {
     return velocity_lane::pixelToBeat(px, pixelsPerBeat_, leftPadding_, scrollOffsetX_);
 }
@@ -187,6 +192,8 @@ void NoteExpressionLaneComponent::paintGrid(juce::Graphics& g) {
 
         for (size_t i = 0; i < clip->midiNotes.size(); ++i) {
             const auto& note = clip->midiNotes[i];
+            if (isShown_ && !isShown_(note))
+                continue;
             const auto left = xToPixel(noteOrigin(note));
             const auto right = xToPixel(noteOrigin(note) + note.lengthBeats);
             if (right < 0 || left > bounds.getWidth())

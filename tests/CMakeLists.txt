@@ -439,6 +439,7 @@ set(TEST_SOURCES
     remote/test_remote_service.cpp
     remote/test_remote_mpe_expression.cpp
     remote/test_remote_note_mute.cpp
+    remote/test_remote_rack_channels.cpp
     remote/test_remote_markers.cpp
     remote/test_remote_view.cpp
     remote/test_remote_track_roles.cpp
@@ -539,6 +540,7 @@ set(TEST_SOURCES
     core/test_chain_note_delay_edit.cpp
     core/test_variation_picker.cpp
     core/test_rack_variations.cpp
+    core/test_rack_channels.cpp
     core/test_variation_keys.cpp
     core/test_id_ranges.cpp
     core/test_insert_cc_knobs.cpp
@@ -1176,8 +1178,10 @@ target_sources(magda_juce_tests PRIVATE
     clips/test_clip_paint_juce.cpp
     # The clip span decides what plays, not which notes the piano roll shows.
     ui/test_piano_roll_notes_outside_clip_juce.cpp
+    ui/test_piano_roll_channels_juce.cpp
     # The piano roll builds into magda_daw_app, so this target needs it directly.
     ../magda/daw/ui/components/pianoroll/PianoRollGridComponent.cpp
+    ../magda/daw/ui/components/pianoroll/PianoRollChannels.cpp
     ../magda/daw/ui/components/pianoroll/NoteComponent.cpp
     ../magda/daw/ui/components/pianoroll/PitchFoldMap.cpp
     ../magda/daw/ui/components/pianoroll/MidiEditTool.cpp

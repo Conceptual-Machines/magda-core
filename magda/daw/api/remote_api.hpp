@@ -150,6 +150,8 @@ struct MidiEventDto {
     MidiExpressionLaneDto pressureExpression;
     // Absent on create means unmuted; absent on update keeps the note's (#3771).
     std::optional<bool> muted;
+    // The rack channel of a note (#3938), 0 for none. Absent as for muted.
+    std::optional<int> rackChannel;
 
     bool operator==(const MidiEventDto&) const = default;
 };
@@ -507,6 +509,10 @@ struct ChainDto {
     ChainZones zones;
     ChainNoteDelay noteDelay;
     int variation = 0;
+    /// The number notes name in a multichannel rack, 0 before it has one (#3938).
+    int channel = 0;
+    /// The colour chosen for the channel, 0 while it follows the number.
+    std::uint32_t colourArgb = 0;
     std::vector<DeviceId> deviceIds;
     std::vector<RackId> nestedRackIds;
 
@@ -528,6 +534,9 @@ struct RackDto {
     bool cutRepeats = false;
     bool variationKeys = false;
     int variationKey = 0;
+    bool multichannel = false;
+    int liveChannel = 0;
+    bool liveByMidiChannel = false;
     std::vector<ChainId> chainIds;
 
     bool operator==(const RackDto&) const = default;
