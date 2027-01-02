@@ -170,7 +170,7 @@ void MainWindow::MainComponent::getAllCommands(juce::Array<juce::CommandID>& com
         // View
         toggleArrangeSession, cycleViewForward, cycleViewBackward, uiScaleUp, uiScaleDown,
         togglePianoRollFullscreen, zoomIn, zoomOut, showLiveView, showArrangeView, showMixView,
-        showToolPalette, toggleAIConsole,
+        showToolPalette, toggleAIConsole, talkToAIConsole,
         // Help
         about,
         // Settings
@@ -633,6 +633,12 @@ void MainWindow::MainComponent::getCommandInfo(juce::CommandID commandID,
         case toggleAIConsole:
             result.setInfo("AI Console", "Show or hide the AI console", "View", 0);
             result.addDefaultKeypress('k', juce::ModifierKeys::commandModifier);
+            result.setActive(Config::getInstance().getAIConsoleMode() != AIConsoleMode::Off);
+            break;
+        case talkToAIConsole:
+            result.setInfo("Talk to the AI Console", "Hold the key and speak to the AI console",
+                           "View", 0);
+            result.addDefaultKeypress(juce::KeyPress::F4Key, 0);
             result.setActive(Config::getInstance().getAIConsoleMode() != AIConsoleMode::Off);
             break;
 
@@ -1978,6 +1984,10 @@ bool MainWindow::MainComponent::perform(const InvocationInfo& info) {
             aiConsole_->toggle();
             return true;
 
+        case talkToAIConsole:
+            aiConsole_->talk(heldKeyFor(talkToAIConsole));
+            return true;
+
         case toggleMetronome:
             if (transportPanel == nullptr)
                 return false;
@@ -2190,6 +2200,14 @@ bool MainWindow::MainComponent::perform(const InvocationInfo& info) {
             // prevents a future overlap from shadowing a local command case.
             return MenuManager::getInstance().invokeApplicationCommand(info.commandID);
     }
+}
+
+// Asked of the keyboard, since not every path to perform() says which key it came from.
+std::function<bool()> MainWindow::MainComponent::heldKeyFor(juce::CommandID command) const {
+    for (const auto& key : commandManager.getKeyMappings()->getKeyPressesAssignedToCommand(command))
+        if (key.isCurrentlyDown())
+            return [key] { return key.isCurrentlyDown(); };
+    return {};
 }
 
 bool MainWindow::MainComponent::keyPressed(const juce::KeyPress& key) {

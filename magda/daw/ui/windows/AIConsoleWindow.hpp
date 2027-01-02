@@ -27,6 +27,11 @@ class AIConsoleWindow : public FloatingHostWindow, private PanelContentHost {
     /** @brief Show the console with the keyboard focus in its input box. */
     void open();
 
+    /** @brief The console, or null while a side panel has it. */
+    PanelContent* content() const {
+        return content_.get();
+    }
+
     std::function<void()> onVisibilityChanged;
 
     void closeButtonPressed() override;

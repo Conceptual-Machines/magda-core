@@ -48,6 +48,7 @@ juce_add_binary_data(MagdaAssets
     ../../assets/app_icon.png
     # General UI icons
     ../../assets/icons/general/enter.svg
+    ../../assets/icons/general/mic.svg
     ../../assets/icons/general/track.svg
     ../../assets/icons/roles/role_kick.svg
     ../../assets/icons/roles/role_snare.svg

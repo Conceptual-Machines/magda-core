@@ -35,6 +35,7 @@
 #include "../../../api/remote_service.hpp"
 #include "../../../audio/analysis/OfflineMixAnalysis.hpp"
 #include "../../../core/AppPaths.hpp"
+#include "../../../core/ChainWalk.hpp"
 #include "../../../core/ClipManager.hpp"
 #include "../../../core/Config.hpp"
 #include "../../../core/ConsoleRouting.hpp"
@@ -60,6 +61,7 @@
 #include "../../themes/ThemePrompt.hpp"
 #include "BinaryData.h"
 #include "PluginBrowserContent.hpp"
+#include "VoiceText.hpp"
 #include "audio/plugins/DrumGridRoles.hpp"
 #include "audio/plugins/MagdaSamplerPlugin.hpp"
 #include "engine/AudioEngine.hpp"
@@ -944,12 +946,20 @@ void AIChatConsoleContent::forgetChat() {
 // AIChatConsoleContent
 // ============================================================================
 
-AIChatConsoleContent::AIChatConsoleContent() {
+AIChatConsoleContent::AIChatConsoleContent()
+    : voice_({.audio = []() -> magda::AudioIOControl* {
+                  auto* engine = magda::TrackManager::getInstance().getAudioEngine();
+                  return engine != nullptr ? engine->getAudioIO() : nullptr;
+              },
+              .expectedWords = [this] { return expectedWords(); },
+              .heard = [this](const juce::String& text) { insertSpoken(text); },
+              .changed = [this] { voiceChanged(); }}) {
     setName("AI Chat");
 
     proposalControls_.onLayoutChanged = [this] { updateCard(); };
     proposalControls_.onSettled = [this](const auto& outcome) { cardSettled(outcome); };
     addChildComponent(setupLine_);
+    addChildComponent(voice_);
 
     auto monoFont = FontManager::getInstance().getMonoFont(13.0f);
     chatHistory_.setText(juce::String::charToString(0x25C6) + " MAGDA\n\n");
@@ -1046,6 +1056,22 @@ AIChatConsoleContent::AIChatConsoleContent() {
             sendMessage(text);
     };
     addAndMakeVisible(sendButton_);
+
+    micButton_ =
+        std::make_unique<magda::SvgButton>("Voice", BinaryData::mic_svg, BinaryData::mic_svgSize);
+    micButton_->setNormalColor(ActiveTheme::TEXT_SECONDARY);
+    micButton_->setHoverColor(ActiveTheme::TEXT_PRIMARY);
+    micButton_->setTintedChip(ActiveTheme::STATUS_DANGER);
+    micButton_->setIconPadding(4.0f);
+    micButton_->setTooltip(tr("ai_chat.voice.tooltip"));
+    micButton_->onClick = [this] {
+        if (juce::ModifierKeys::getCurrentModifiers().isPopupMenu())
+            voice_.chooseInput();
+        else
+            voice_.toggle();
+    };
+    addChildComponent(*micButton_);
+    micButton_->setVisible(VoiceInput::isAvailable());
 
     // Clear chat button
     setThemedButtonIcon(clearButton_, BinaryData::delete_svg, BinaryData::delete_svgSize);
@@ -1693,6 +1719,10 @@ void AIChatConsoleContent::resized() {
 
     sendButton_.setBounds(controls.removeFromRight(28));
     controls.removeFromRight(8);
+    if (micButton_->isVisible()) {
+        micButton_->setBounds(controls.removeFromRight(28));
+        controls.removeFromRight(8);
+    }
     if (agentChip_.isVisible()) {
         agentChip_.setBounds(controls.removeFromRight(juce::jlimit(
             0,
@@ -1715,6 +1745,12 @@ void AIChatConsoleContent::resized() {
     contextIconBounds_ = chip.removeFromLeft(26);
     contextLabel_.setBounds(chip.withTrimmedRight(4));
     hintsBounds_ = controls.withTrimmedLeft(12);
+
+    if (voice_.isVisible()) {
+        const int width = bounds.getWidth() - 24;
+        bounds.removeFromBottom(8);
+        voice_.setBounds(bounds.removeFromBottom(voice_.getIdealHeight(width)).reduced(12, 0));
+    }
 
     if (setupLine_.isVisible()) {
         const int width = bounds.getWidth() - 24;
@@ -1740,6 +1776,57 @@ void AIChatConsoleContent::onDeactivated() {
 }
 
 // ============================================================================
+// Voice (#3944)
+// ============================================================================
+
+void AIChatConsoleContent::toggleVoice() {
+    if (VoiceInput::isAvailable())
+        voice_.toggle();
+}
+
+void AIChatConsoleContent::listenWhile(std::function<bool()> stillHeld) {
+    if (VoiceInput::isAvailable())
+        voice_.listenWhile(std::move(stillHeld));
+}
+
+void AIChatConsoleContent::voiceChanged() {
+    voice_.setVisible(voice_.hasLine());
+    micButton_->setActive(voice_.isListening());
+    resized();
+    repaint();
+}
+
+void AIChatConsoleContent::insertSpoken(const juce::String& text) {
+    const auto selection = inputBox_->getHighlightedRegion();
+    const auto content = inputDocument_.getAllContent();
+    const auto start =
+        selection.isEmpty() ? inputBox_->getCaretPos().getPosition() : selection.getStart();
+    const auto end = selection.isEmpty() ? start : selection.getEnd();
+    inputBox_->insertTextAtCaret(
+        spokenInsertion(content.substring(0, start), content.substring(end), text));
+    if (!processing_)
+        refocusInput();
+}
+
+juce::String AIChatConsoleContent::expectedWords() const {
+    juce::StringArray trackNames, pluginNames;
+    for (const auto& track : magda::TrackManager::getInstance().getTracks()) {
+        trackNames.add(track.name);
+        magda::chain_walk::forEachDevice(
+            track.chain.fxChainElements, magda::ChainNodePath::trackLevel(track.id),
+            magda::chain_walk::Pads::Skip,
+            [&pluginNames](const auto& device, const magda::ChainNodePath&) {
+                pluginNames.add(device.name);
+                return true;
+            });
+    }
+    // Those in use first: the prompt has no room for every installed one.
+    for (const auto& entry : allAliases_)
+        pluginNames.add(entry.pluginName);
+    return voicePrompt(trackNames, pluginNames);
+}
+
+// ============================================================================
 // ProjectManagerListener
 // ============================================================================
 
@@ -1761,6 +1848,7 @@ void AIChatConsoleContent::resetForProjectBoundary() {
     setActiveAgent({});
     forgetChat();
     clearMidiContext();
+    voice_.cancel();
 
     // Cancel any in-flight request
     cancelRequest();
@@ -2622,6 +2710,10 @@ bool AIChatConsoleContent::keyPressed(const juce::KeyPress& key, juce::Component
             hideAutocomplete();
             return true;
         }
+        if (voice_.isBusy()) {
+            voice_.cancel();
+            return true;
+        }
         return onUnusedEscape != nullptr && onUnusedEscape();
     }
 
@@ -2649,6 +2741,10 @@ bool AIChatConsoleContent::keyPressed(const juce::KeyPress& key, juce::Component
                     }
                     break;
             }
+        }
+        if (voice_.isListening()) {
+            voice_.finish();
+            return true;
         }
         auto text = inputDocument_.getAllContent().trim();
         if (text.isNotEmpty() && !processing_)

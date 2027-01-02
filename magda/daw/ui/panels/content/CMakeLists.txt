@@ -15,6 +15,7 @@ target_sources(magda_daw_app PRIVATE
     EmptyContent.cpp
     AIChatConsoleContent.cpp
     SpeechModel.cpp
+    VoiceInput.cpp
     SlashCommands.cpp
     ScriptingConsoleContent.cpp
     PanelContent.cpp
@@ -44,6 +45,8 @@ target_sources(magda_daw_app PRIVATE
     ChatSetupLine.hpp
     ConsoleAgentRun.hpp
     SpeechModel.hpp
+    VoiceInput.hpp
+    VoiceText.hpp
     ScriptingConsoleContent.hpp
     TrackChainContent.hpp
     TrackChainHeaderParts.hpp

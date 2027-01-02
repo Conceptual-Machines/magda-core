@@ -26,4 +26,9 @@ MicrophoneAccess systemMicrophoneAccess() {
                 }};
 }
 
+bool microphoneDenied() {
+    const auto status = [AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio];
+    return status == AVAuthorizationStatusDenied || status == AVAuthorizationStatusRestricted;
+}
+
 }  // namespace magda

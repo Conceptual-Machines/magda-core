@@ -383,10 +383,12 @@ TEST_CASE("The AI console's mode and place are remembered", "[panels][ai-console
         saved->setAIConsoleMode(mode);
         saved->setAIConsoleDock("left");
         saved->setAIConsoleBounds("10 20 460 560");
+        saved->setVoiceInputChannel(3);
         const auto restored = saved->clone();
         CHECK(restored->getAIConsoleMode() == mode);
         CHECK(restored->getAIConsoleDock() == "left");
         CHECK(restored->getAIConsoleBounds() == "10 20 460 560");
+        CHECK(restored->getVoiceInputChannel() == 3);
     }
 }
 

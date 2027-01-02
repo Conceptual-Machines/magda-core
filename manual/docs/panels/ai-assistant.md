@@ -11,7 +11,7 @@ MAGDA includes an AI chat. Ask it anything about MAGDA, your project or music pr
 <span class="mq-reply">The bass and the kick share the range below 100 Hz. I could cut the bass a little there with an EQ, or duck it from the kick with a sidechain. I would start with the EQ. Shall I set it up?</span>
 </span>
 [<span class="mq-prompt"></span>](#asking-and-editing)
-<span class="mq-ctrl">[<span class="mq-target">on <b>Bass</b> :general-chevron_down:</span>](#selection-context)<span class="mq-hint"><kbd>&#8679;&#8629;</kbd>newline</span>[<span class="mq-hint"><kbd>@</kbd>plugin</span>](#plugin-and-parameter-aliases)[<span class="mq-hint"><kbd>/</kbd>command</span>](#slash-commands)<span class="mq-send">:general-enter:</span></span>
+<span class="mq-ctrl">[<span class="mq-target">on <b>Bass</b> :general-chevron_down:</span>](#selection-context)<span class="mq-hint"><kbd>&#8679;&#8629;</kbd>newline</span>[<span class="mq-hint"><kbd>@</kbd>plugin</span>](#plugin-and-parameter-aliases)[<span class="mq-hint"><kbd>/</kbd>command</span>](#slash-commands)[:general-mic:](#voice)<span class="mq-send">:general-enter:</span></span>
 <span class="mq-ptabs"><span>:panels-icon-inspector-boldm:</span>[<span class="on">:panels-icon-console-boldm:</span>](#overview)</span>
 </div>
 
@@ -22,7 +22,7 @@ The AI Assistant is the **AI Chat** tab of the right panel. From top to bottom i
 - **Header** — the MAGDA mark, a **model chip**, and the **Clear chat** and **Copy chat to clipboard** buttons. The chip names the current AI setup and model, with a dot that turns green while a model is ready; click it to open [Settings > AI](../interface/ai-settings.md). With the embedded local model, a button beside the chip loads or unloads it.
 - **Conversation** — your messages appear as bubbles labelled `YOU → <target>`, with MAGDA's replies under a **MAGDA** label. Copy takes the whole conversation; Clear empties it and starts a new one. A preview card that is still waiting is discarded.
 - **Prompt box** — where you type. ++enter++ sends, ++shift+enter++ adds a line.
-- **Controls row** — under the prompt: the **target chip** (see [Selection Context](#selection-context)), key hints for ++shift+enter++, `@` and `/`, and the send button. The send button lights once there is something to send, and turns into a stop button while a request runs: click it to cancel.
+- **Controls row** — under the prompt: the **target chip** (see [Selection Context](#selection-context)), key hints for ++shift+enter++, `@` and `/`, the [microphone](#voice), and the send button. The send button lights once there is something to send, and turns into a stop button while a request runs: click it to cancel.
 
 ## Asking and Editing
 
@@ -51,6 +51,21 @@ The card follows the project. If you change a level while it waits, the card sho
 Playback, selecting and switching views happen at once, without a card. To have edits made without asking, switch on **Apply edits without asking** in [Settings > AI](../interface/ai-settings.md#chat). Edits that a stopped request left unfinished still wait on a card.
 
 Changes proposed by an app connected through the [Remote API](../interface/connections.md) show on the same card, with the app's name.
+
+### Voice
+
+Speak instead of typing. MAGDA writes what you said into the prompt box, where you can read and change it. Nothing is sent until you press ++enter++.
+
+- **Hold ++f4++** while you speak, and release it when you are done. The console opens if it was closed. Change the key in **Settings > Shortcuts**.
+- Or click the **microphone** beside the send button, speak, and click it again or press ++enter++. ++esc++ drops the recording.
+
+A recording is at most 30 seconds. It works while the project plays or records, makes no clip and changes nothing in the project. It is not saved.
+
+The first time, the console offers to download the speech model (about 180 MB). The model runs on your computer, so your voice stays there; only the text goes to the chat's model, when you send it. It understands English. Without a graphics card that MAGDA can use, writing down a sentence takes a few seconds.
+
+The microphone must be on an input that is open in **Settings > Audio & MIDI**. MAGDA listens on the first open one. To pick another, click **Choose input** while it listens, or right-click the microphone. The level beside **Listening on** moves when it hears you.
+
+The track names and the plug-ins in your project help it with names. Music from your speakers is fine while it is clearly quieter than your voice at the microphone. When it is as loud, use headphones or turn it down while you speak.
 
 ### Selection Context
 

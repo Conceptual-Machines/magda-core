@@ -35,6 +35,7 @@
 #include "ConsoleTranscript.hpp"
 #include "PanelContent.hpp"
 #include "SlashCommands.hpp"
+#include "VoiceInput.hpp"
 
 namespace magda {
 namespace agent {
@@ -88,6 +89,11 @@ class AIChatConsoleContent : public PanelContent,
 
     void onActivated() override;
     void onDeactivated() override;
+
+    /** @brief Start or stop listening to the microphone (#3944). */
+    void toggleVoice();
+    /** @brief Listen for as long as @p stillHeld says the push-to-talk key is down. */
+    void listenWhile(std::function<bool()> stillHeld);
 
     // ProjectManagerListener
     void projectOpened(const magda::ProjectInfo& info) override;
@@ -201,6 +207,11 @@ class AIChatConsoleContent : public PanelContent,
     ContextLabel contextLabel_;
     ProposalControls proposalControls_;  ///< the preview card, under the log (#3488, #3927)
     ChatSetupLine setupLine_;
+    VoiceInput voice_;
+    std::unique_ptr<magda::SvgButton> micButton_;
+    void voiceChanged();
+    void insertSpoken(const juce::String& text);
+    juce::String expectedWords() const;
     void updateCard();
 
     /** @brief Edits of the chat that wait for their card while another client's one shows. */

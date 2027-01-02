@@ -309,6 +309,8 @@ set(TEST_SOURCES
     audio/test_jack_audio_backend.cpp
     # The input levels behind the input menu's meters
     ui/test_hardware_input_levels.cpp
+    # What the speech model expects, and where its words go in the chat's input box (#3944)
+    ui/test_voice_text.cpp
     ../magda/daw/ui/components/mixer/HardwareInputLevels.cpp
     # Panel tab layout survives a restart (#2103). The panel sources live in
     # magda_daw_app rather than the magda_daw library, so pull them in directly.

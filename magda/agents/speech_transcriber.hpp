@@ -34,6 +34,12 @@ class SpeechTranscriber {
         std::string error;  ///< Empty on success.
     };
 
+    /// How much of the model's 30 s window the encoder works through.
+    enum class Window {
+        Full,
+        Fitted,  ///< The audio's length and about 5 s: a short sentence takes a third of the time.
+    };
+
     static SpeechTranscriber& getInstance();
     ~SpeechTranscriber();
 
@@ -63,7 +69,7 @@ class SpeechTranscriber {
      * @p abort ends the decode early with an error.
      */
     Result transcribe(const std::vector<float>& samples, const std::string& prompt,
-                      const std::atomic<bool>* abort = nullptr);
+                      const std::atomic<bool>* abort = nullptr, Window window = Window::Full);
 
     /**
      * @brief Load the model and decode a second of silence, so the first transcribe() pays
@@ -86,7 +92,7 @@ class SpeechTranscriber {
     /** @brief Load the model if it is not yet; the reason it could not, or empty. */
     std::string loadLocked();
     Result decodeLocked(const std::vector<float>& samples, const std::string& prompt,
-                        const std::atomic<bool>* abort);
+                        const std::atomic<bool>* abort, Window window);
 
     std::mutex mutex_;
     whisper_context* ctx_ = nullptr;

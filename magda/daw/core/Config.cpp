@@ -238,6 +238,7 @@ juce::var Config::toVar() const {
     root->setProperty("aiConsoleMode", aiConsoleModeId(aiConsoleMode));
     root->setProperty("aiConsoleDock", toJuceString(aiConsoleDock));
     root->setProperty("aiConsoleBounds", toJuceString(aiConsoleBounds));
+    root->setProperty("voiceInputChannel", voiceInputChannel);
 
     // Language
     root->setProperty("language", toJuceString(language));
@@ -717,6 +718,7 @@ void Config::fromVar(const juce::var& parsed) {
     aiConsoleMode = aiConsoleModeFrom(getString("aiConsoleMode", {}));
     setAIConsoleDock(getString("aiConsoleDock", aiConsoleDock));
     aiConsoleBounds = getString("aiConsoleBounds", aiConsoleBounds);
+    setVoiceInputChannel(getInt("voiceInputChannel", voiceInputChannel));
 
     language = getString("language", language);
     compactTrackHeight = getInt("compactTrackHeight", compactTrackHeight);

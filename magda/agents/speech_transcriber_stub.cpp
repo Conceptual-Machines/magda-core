@@ -21,7 +21,7 @@ constexpr const char* kUnavailable =
 
 SpeechTranscriber::Result SpeechTranscriber::transcribe(const std::vector<float>&,
                                                         const std::string&,
-                                                        const std::atomic<bool>*) {
+                                                        const std::atomic<bool>*, Window) {
     return {{}, kUnavailable};
 }
 

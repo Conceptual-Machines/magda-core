@@ -56,6 +56,7 @@ Everything below is the **default** mapping, with ++cmd++ on macOS and ++ctrl++ 
 | Shortcut | Action |
 |----------|--------|
 | ++f1++ / ++f2++ / ++f3++ | Live / Arrange / Mix view |
+| ++f4++ | Hold and speak to the [AI chat](../panels/ai-assistant.md#voice) |
 | ++tab++ / ++shift+tab++ | Next / previous view |
 | ++h++ / ++g++ | Zoom the arrangement in / out |
 | ++t++ | Open the arrangement's edit tools at the mouse |
