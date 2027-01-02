@@ -43,8 +43,6 @@ set(AGENTS_SOURCES
     music_agent.cpp
     chord_agent.hpp
     chord_agent.cpp
-    midi_context.hpp
-    midi_context.cpp
     drummer_agent.hpp
     drummer_agent.cpp
     gain_staging_agent.hpp

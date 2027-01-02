@@ -989,12 +989,6 @@
   letter-spacing: 0.1em;
 }
 
-.md-typeset .mq-you em {
-  color: var(--mw-accent);
-  font-style: normal;
-  letter-spacing: 0.04em;
-}
-
 .md-typeset .mq-bubble {
   align-self: flex-end;
   max-width: 85%;
@@ -1025,31 +1019,6 @@
   margin: 0 0.8em;
   border: 1px solid #39414c;
   border-radius: 5px;
-}
-
-.md-typeset .mq-target {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45em;
-  padding: 0.35em 0.6em;
-  border: 1px solid var(--mq-line);
-  border-radius: 5px;
-  background: var(--mq-tile);
-  color: var(--mw-dim);
-}
-
-.md-typeset .mq-target::before {
-  content: "";
-  width: 0.9em;
-  height: 0.9em;
-  border-radius: 2px;
-  background: #ff9c36;
-}
-
-.md-typeset .mq-target b {
-  color: var(--mw-text);
-  font-size: 1.15em;
-  font-weight: 500;
 }
 
 .md-typeset .mq-hint {

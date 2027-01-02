@@ -220,7 +220,6 @@ TEST_CASE("Command state exposes bounded selected-track and selected-device cont
     api.tracks_.tracks.push_back(std::move(track));
     api.selection_.selectedTrack = 42;
     api.selection_.selectedChainNode = ChainNodePath::topLevelDevice(42, 7);
-    dsl::Interpreter::setContextEnabled(true);
 
     const auto state = juce::JSON::parse(dsl::Interpreter::buildStateSnapshot(api));
     const auto* root = state.getDynamicObject();

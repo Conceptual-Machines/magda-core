@@ -274,7 +274,8 @@ TEST_CASE("The prompt asks for options where there are several ways", "[agents][
     const auto prompt = chatSystemPrompt(context);
     CHECK(prompt.contains("recommend one"));
     CHECK(prompt.contains("track 3 \"Bass\""));
-    CHECK_FALSE(prompt.contains("## MIDI the user attached"));
+    CHECK(prompt.contains("work on that one, whatever is selected"));
+    CHECK_FALSE(prompt.contains("## Drum kit of the selected track"));
 }
 
 TEST_CASE("A stopped run says why", "[agents][chat]") {

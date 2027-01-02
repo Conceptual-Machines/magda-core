@@ -4,7 +4,6 @@
 #include "dsl_interpreter.hpp"
 
 #include <algorithm>
-#include <atomic>
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
@@ -1979,7 +1978,6 @@ double Interpreter::barsToBeats(double bars) const {
 // ============================================================================
 
 namespace {
-std::atomic<bool> g_contextEnabled{true};
 
 constexpr int kMaxSelectedDeviceParameters = 24;
 constexpr int kMaxSelectedTrackDevices = 64;
@@ -2087,14 +2085,6 @@ std::vector<DeviceAtPath> collectTrackDevices(const TrackInfo& track) {
 
 }  // namespace
 
-void Interpreter::setContextEnabled(bool enabled) {
-    g_contextEnabled.store(enabled, std::memory_order_relaxed);
-}
-
-bool Interpreter::isContextEnabled() {
-    return g_contextEnabled.load(std::memory_order_relaxed);
-}
-
 juce::String Interpreter::buildStateSnapshot(MagdaApi& api) {
     auto& tm = api.tracks();
 
@@ -2163,12 +2153,6 @@ juce::String Interpreter::buildStateSnapshot(MagdaApi& api) {
     }
     root->setProperty("tracks", tracksArray);
     root->setProperty("track_count", tm.getNumTracks());
-
-    // Selection context — only exposed to the LLM when the UI's context
-    // toggle is enabled. When disabled, the snapshot still lists the tracks
-    // but omits the selection so the LLM has no bias signal.
-    if (!g_contextEnabled.load(std::memory_order_relaxed))
-        return juce::JSON::toString(juce::var(root), true);
 
     auto& sm = api.selection();
     auto selTrack = sm.getSelectedTrack();

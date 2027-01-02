@@ -121,7 +121,6 @@ struct ChatContext {
     bool appliesEdits = false;  ///< The user's setting: no card, edits are made at once.
     std::string view{};
     std::string selection{};
-    std::string midi{};
     std::string drums{};
     std::string mixAnalysis{};
     std::string lastCard{};  ///< How the chat's last card ended, or what the waiting one holds.

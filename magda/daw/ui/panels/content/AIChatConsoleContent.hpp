@@ -96,7 +96,7 @@ class AIChatConsoleContent : public PanelContent,
     // ConfigListener
     void configChanged() override;
 
-    // ViewModeListener (#1402): swap the console's context glyph + scope routing.
+    // ViewModeListener (#1402): the view scopes the agent.
     void viewModeChanged(magda::ViewMode mode, const magda::AudioEngineProfile& profile) override;
 
     // MixAnalysisService::Listener (#886): refresh the "mix analysis ready" chip.
@@ -113,14 +113,12 @@ class AIChatConsoleContent : public PanelContent,
     void multiTrackSelectionChanged(const std::unordered_set<magda::TrackId>& trackIds) override;
     void clipSelectionChanged(magda::ClipId clipId) final;
     void multiClipSelectionChanged(const std::unordered_set<magda::ClipId>& clipIds) override;
-    void chainNodeSelectionChanged(const magda::ChainNodePath& path) override;
 
   private:
     /** @brief One message, with what was read from the app when it was sent. */
     struct Request {
         juce::String message;
         magda::AgentSurfaceDecision surface;
-        juce::String midiContext{};
         juce::String drummerContext{};
         std::optional<ChatRequest> chat{};  ///< Empty when the console takes commands only.
     };
@@ -147,15 +145,6 @@ class AIChatConsoleContent : public PanelContent,
     static void setThemedButtonIcon(juce::DrawableButton& button, const void* svgData,
                                     std::size_t svgDataSize);
     void appendToChat(const juce::String& text);
-    void updateContextBar();
-    void showMidiContextPicker();
-    void useCurrentSelectionAsMidiContext();
-    void clearMidiContext();
-    void toggleMidiContextClip(magda::ClipId clipId);
-    void toggleMidiContextTrack(magda::TrackId trackId);
-    void pruneMidiContextSelection();
-    juce::String getMidiContextSummary() const;
-    bool isMidiContextClipSelected(magda::ClipId clipId) const;
     void paintKeyHints(juce::Graphics& g) const;
     void updateSendState();
 
@@ -178,27 +167,12 @@ class AIChatConsoleContent : public PanelContent,
     void codeDocumentTextDeleted(int startIndex, int endIndex) override;
     void onInputChanged();  // shared body for both insert / delete callbacks
 
-    // Bottom bar: context icon + label + send button
-    class MidiContextPopup;
-    enum class ContextIcon { None, Track, Clip, Device, Drummer };
-    ContextIcon contextIcon_ = ContextIcon::None;
-    std::unique_ptr<juce::Drawable> trackIconDrawable_;
-    std::unique_ptr<juce::Drawable> clipIconDrawable_;
-    std::unique_ptr<juce::Drawable> drumIconDrawable_;
     // The active view scopes the console's agent (#1402).
     magda::ViewMode currentViewMode_ = magda::ViewMode::Arrange;
     // True when the selected track's primary instrument carries a kit with at
     // least one role-tagged row. Drives the drummer auto-route in
-    // RequestThread::run and the drum context icon below the chat.
+    // surfaceFor().
     bool drummerModeActive_ = false;
-    /** @brief Target chip text: a dim lead-in ("on"), the target name, then a caret. */
-    class ContextLabel : public juce::Label {
-      public:
-        juce::String prefix;
-        int getIdealWidth() const;
-        void paint(juce::Graphics& g) override;
-    };
-    ContextLabel contextLabel_;
     ProposalControls proposalControls_;  ///< the preview card, under the log (#3488, #3927)
     ChatSetupLine setupLine_;
     void updateCard();
@@ -216,8 +190,6 @@ class AIChatConsoleContent : public PanelContent,
     void showChatCard(HeldCard card, bool applyNow);
     void cardSettled(const magda::remote::ProposalOutcome& outcome);
     void forgetChat();
-    // Track whose colour fills the chip's square; invalid for multi-track targets.
-    magda::TrackId contextTrackId_ = magda::INVALID_TRACK_ID;
     juce::DrawableButton sendButton_{"send", juce::DrawableButton::ImageFitted};
     juce::DrawableButton clearButton_{"clear", juce::DrawableButton::ImageFitted};
     juce::DrawableButton copyButton_{"copy", juce::DrawableButton::ImageFitted};
@@ -229,18 +201,9 @@ class AIChatConsoleContent : public PanelContent,
     juce::Rectangle<int> modelChipBounds_;
     bool showWordmark_ = true;  // dropped on a narrow console, the diamond stays (#3117)
     juce::Rectangle<int> composerBounds_;
-    juce::Rectangle<int> contextChipBounds_;
     juce::Rectangle<int> hintsBounds_;
     /// Send is lit once there is something to send, or while a request can be stopped.
     bool sendReady_ = false;
-    juce::Rectangle<int> contextIconBounds_;
-    juce::String contextText_;
-    bool contextEnabled_ = true;
-    // Explicit clip context chosen from the footer picker. This is deliberately
-    // independent of the editor selection so users can move around the project
-    // without silently changing what the next request will see.
-    std::unordered_set<magda::ClipId> midiContextClipIds_;
-
     // Mix analysis is gathered by the mixer's Analyze button and held by
     // MixAnalysisService (#886). The console only surfaces a small "mix analysis
     // ready" chip in mixer view; sending a message in mixer view feeds the latest

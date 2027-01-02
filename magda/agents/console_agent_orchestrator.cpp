@@ -231,10 +231,6 @@ std::string ConsoleAgentOrchestrator::composePrompt(const ConsoleRunRequest& req
             ? request.userMessage
             : request.priorConversation + "\nUser request: " + request.userMessage;
     auto prompt = contextualMessage;
-    if (!request.midiContext.empty()) {
-        prompt =
-            request.midiContext + "\n\nConversation and current request:\n" + contextualMessage;
-    }
     if (request.reviseTargetClipId != INVALID_CLIP_ID) {
         prompt =
             "[OUTPUT_MODE]\nRevise the most recent AI-created MIDI clip in place. Return the "

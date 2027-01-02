@@ -5,13 +5,13 @@ MAGDA includes an AI chat. Ask it anything about MAGDA, your project or music pr
 <div class="magda-ui mq mq-chat" markdown="span">
 <span class="mq-chead"><span class="mq-mark">MAGDA</span>[<span class="mq-model">Cloud anthropic &middot; claude-sonnet-4-6 :general-chevron_down:</span>](#setup)[:general-delete::general-copy:](#overview){ .mq-push }</span>
 <span class="mq-conv">
-[YOU &rarr; <em>Bass</em>](#selection-context){ .mq-you }
+[YOU](#tracks-and-clips){ .mq-you }
 <span class="mq-bubble">Why is my bass muddy?</span>
 <span class="mq-who">MAGDA</span>
 <span class="mq-reply">The bass and the kick share the range below 100 Hz. I could cut the bass a little there with an EQ, or duck it from the kick with a sidechain. I would start with the EQ. Shall I set it up?</span>
 </span>
 [<span class="mq-prompt"></span>](#asking-and-editing)
-<span class="mq-ctrl">[<span class="mq-target">on <b>Bass</b> :general-chevron_down:</span>](#selection-context)<span class="mq-hint"><kbd>&#8679;&#8629;</kbd>newline</span>[<span class="mq-hint"><kbd>@</kbd>plugin</span>](#plugin-and-parameter-aliases)[<span class="mq-hint"><kbd>/</kbd>command</span>](#slash-commands)<span class="mq-send">:general-enter:</span></span>
+<span class="mq-ctrl"><span class="mq-hint"><kbd>&#8679;&#8629;</kbd>newline</span>[<span class="mq-hint"><kbd>@</kbd>plugin</span>](#plugin-and-parameter-aliases)[<span class="mq-hint"><kbd>/</kbd>command</span>](#slash-commands)<span class="mq-send">:general-enter:</span></span>
 <span class="mq-ptabs"><span>:panels-icon-inspector-boldm:</span>[<span class="on">:panels-icon-console-boldm:</span>](#overview)</span>
 </div>
 
@@ -20,9 +20,9 @@ MAGDA includes an AI chat. Ask it anything about MAGDA, your project or music pr
 The AI Assistant is the **AI Chat** tab of the right panel. From top to bottom it has:
 
 - **Header** — the MAGDA mark, a **model chip**, and the **Clear chat** and **Copy chat to clipboard** buttons. The chip names the current AI setup and model, with a dot that turns green while a model is ready; click it to open [Settings > AI](../interface/ai-settings.md). With the embedded local model, a button beside the chip loads or unloads it.
-- **Conversation** — your messages appear as bubbles labelled `YOU → <target>`, with MAGDA's replies under a **MAGDA** label. Copy takes the whole conversation; Clear empties it and starts a new one. A preview card that is still waiting is discarded.
+- **Conversation** — your messages appear as bubbles labelled **YOU**, with MAGDA's replies under a **MAGDA** label. Copy takes the whole conversation; Clear empties it and starts a new one. A preview card that is still waiting is discarded.
 - **Prompt box** — where you type. ++enter++ sends, ++shift+enter++ adds a line.
-- **Controls row** — under the prompt: the **target chip** (see [Selection Context](#selection-context)), key hints for ++shift+enter++, `@` and `/`, and the send button. The send button lights once there is something to send, and turns into a stop button while a request runs: click it to cancel.
+- **Controls row** — under the prompt: key hints for ++shift+enter++, `@` and `/`, and the send button. The send button lights once there is something to send, and turns into a stop button while a request runs: click it to cancel.
 
 ## Asking and Editing
 
@@ -52,28 +52,13 @@ Playback, selecting and switching views happen at once, without a card. To have 
 
 Changes proposed by an app connected through the [Remote API](../interface/connections.md) show on the same card, with the app's name.
 
-### Selection Context
+### Tracks and Clips
 
-The target chip under the prompt shows what your next request is aimed at: a coloured square, the word *on*, and the target, such as `on Bass`, `on Bass > Verse` or `on Bass > Poly Synth`. The square takes the target track's colour. The square and the label do different jobs.
+Name the tracks or clips you mean, as in "harmonise the piano clip" or "make the bass follow the chords in Keys". The assistant finds them in the project and reads their notes itself.
 
-**The square** controls whether your current selection is sent at all. When it is on, the assistant is told what is selected, so "this clip" and "this track" mean the selected ones. Click it to turn it off, and requests are sent without it; the chip dims while it is off.
+"This track", "this clip" and "these notes" mean what is selected in MAGDA. When your message names something else, the name wins over the selection.
 
-**The label** opens a picker for attaching MIDI clips explicitly. It reads *Add MIDI context* when nothing is selected or attached. Once clips are attached it summarises them instead of the selection (`Bass > Verse`, `Bass · all MIDI`, `6 MIDI · 3 tracks`).
-
-### MIDI Context
-
-Attaching MIDI sends the actual notes to the model, so it can answer about what you have written rather than guessing. Useful for "harmonise this", "write a counter-melody to these two parts", or "make the bass follow the chords in the piano clip".
-
-Click the target chip's label to open the picker:
-
-- **Use selection** — attach the selected MIDI clips, or every MIDI clip on the selected tracks.
-- **Clear** — detach everything.
-- The list below shows each track with its MIDI clips indented underneath. Tick a clip to attach it, or a track to attach all of its clips. A track shows a dash instead of a checkmark when only some of its clips are attached.
-
-Attaching context turns the selection context back on. Audio clips cannot be attached — only MIDI. Clips deleted after being attached drop out of the set on their own.
-
-!!! note "Bounded on purpose"
-    However much you tick, MAGDA sends at most 16 clips, 128 notes per clip, and 256 notes in total, plus up to 32 chord annotations per clip. Selecting an entire project therefore cannot exhaust the model's context window — but it does mean a very large selection is sent in part rather than in full. Attach the clips that matter.
+For an edit, the [preview card](#preview-card) shows which tracks and clips will change before anything does.
 
 ### Setup
 
@@ -95,7 +80,7 @@ With the **Embedded** model or **Fast Inference** and no Chat model, the console
 
 ## Drums and Mixing
 
-When the selected track's [Drum Grid](../devices/drum-grid.md) has rows with a [role](drum-grid-editor.md#row-labels-and-roles), the assistant is told which note plays the kick, the snare, the hats and so on. Ask for "four on the floor with offbeat open hats" or "busier hats in the second bar" and the notes land on the right pads. The target chip reads `Drummer · <track name>`.
+When the selected track's [Drum Grid](../devices/drum-grid.md) has rows with a [role](drum-grid-editor.md#row-labels-and-roles), the assistant is told which note plays the kick, the snare, the hats and so on. Ask for "four on the floor with offbeat open hats" or "busier hats in the second bar" and the notes land on the right pads.
 
 Run an analysis from the mixer's [Analyze button](../mixer-view.md#mix-analysis) and the assistant grounds its mix advice in the measured loudness, peaks, stereo width and frequency collisions. A **mix analysis ready** chip appears beside the send button in the mixer once results exist. Then ask things like "what is fighting with the bass?" or "is the master loud enough for streaming?".
 
@@ -103,7 +88,7 @@ Run an analysis from the mixer's [Analyze button](../mixer-view.md#mix-analysis)
 
 With the **Embedded** model or **Fast Inference** and no Chat model, the console turns each message into [DSL](../reference/dsl.md) and runs it at once, without a preview card. It doesn't answer questions.
 
-The view decides what handles the command. The arrangement takes tracks, clips, devices, composition and timing. The mixer and master views give mix feedback. The session view has no commands of its own, so use [`/agent`](#agent-override-routing) there. What you have selected narrows this to notes, automation, a device or a drum track. Each view keeps its own conversation.
+The view decides what handles the command. The arrangement takes tracks, clips, devices, composition and timing. The mixer and master views give mix feedback. The session view has no commands of its own, so use [`/agent`](#agent-override-routing) there. What you have selected narrows this to notes, automation, a device or a drum track. These models can't look up a clip's notes, apart from the pattern of a selected drum clip. Each view keeps its own conversation.
 
 ## Running DSL Directly
 
