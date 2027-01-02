@@ -66,7 +66,7 @@ gh workflow run evals.yml --ref main
 gh run watch "$(gh run list --workflow evals.yml --branch main --limit 1 --json databaseId -q '.[0].databaseId')" --exit-status
 ```
 
-The run summary has a table per provider (Anthropic Haiku, OpenAI gpt-5-mini). When a row
+The run summary has a table per provider (Anthropic Haiku, OpenAI gpt-6.1-terra). When a row
 fails, show the user the table and wait; tag only when they say so. Pre-releases skip this.
 
 ## Rules

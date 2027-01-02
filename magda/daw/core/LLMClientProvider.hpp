@@ -47,37 +47,16 @@ inline constexpr const char* ADVANCED = "advanced";
 }  // namespace preset
 
 namespace model {
-// OpenAI (Chat Completions + Responses API). gpt-5* and the o-series route
-// through the Responses API; gpt-4.1* use Chat Completions.
-inline constexpr const char* GPT_4_1 = "gpt-4.1";
-inline constexpr const char* GPT_4_1_MINI = "gpt-4.1-mini";
-inline constexpr const char* GPT_5 = "gpt-5";
-inline constexpr const char* GPT_5_MINI = "gpt-5-mini";
-inline constexpr const char* GPT_5_NANO = "gpt-5-nano";
-inline constexpr const char* GPT_5_1 = "gpt-5.1";
-inline constexpr const char* GPT_5_2 = "gpt-5.2";
-inline constexpr const char* GPT_5_4 = "gpt-5.4";
-inline constexpr const char* GPT_5_4_MINI = "gpt-5.4-mini";
-inline constexpr const char* GPT_5_4_NANO = "gpt-5.4-nano";
-inline constexpr const char* GPT_5_4_PRO = "gpt-5.4-pro";
+// The ids the presets and the key test name. Settings offers every OpenAI and Anthropic model in
+// juce-llm's catalog.
+inline constexpr const char* GPT_6_2_SOL = "gpt-6.2-sol";
+inline constexpr const char* GPT_6_1_TERRA = "gpt-6.1-terra";
+inline constexpr const char* GPT_6_LUNA = "gpt-6-luna";
 inline constexpr const char* GPT_5_5 = "gpt-5.5";
-inline constexpr const char* GPT_5_5_PRO = "gpt-5.5-pro";
-inline constexpr const char* GPT_5_6_SOL = "gpt-5.6-sol";
-inline constexpr const char* GPT_5_6_TERRA = "gpt-5.6-terra";
-inline constexpr const char* GPT_5_6_LUNA = "gpt-5.6-luna";
-inline constexpr const char* O3 = "o3";
-inline constexpr const char* O3_PRO = "o3-pro";
+inline constexpr const char* GPT_5_4 = "gpt-5.4";
 
-// Anthropic (Claude). Dateless ids are pinned snapshots (4.6 generation onward).
-inline constexpr const char* CLAUDE_FABLE_5 = "claude-fable-5";
-inline constexpr const char* CLAUDE_OPUS_5_5 = "claude-opus-5-5";
-inline constexpr const char* CLAUDE_OPUS_5 = "claude-opus-5";
-inline constexpr const char* CLAUDE_OPUS_4_7 = "claude-opus-4-7";
-inline constexpr const char* CLAUDE_OPUS_4_8 = "claude-opus-4-8";
-inline constexpr const char* CLAUDE_OPUS = CLAUDE_OPUS_4_8;
-inline constexpr const char* CLAUDE_SONNET_5 = "claude-sonnet-5";
-inline constexpr const char* CLAUDE_SONNET_4_6 = "claude-sonnet-4-6";
-inline constexpr const char* CLAUDE_SONNET = CLAUDE_SONNET_4_6;  // preset default
+inline constexpr const char* CLAUDE_OPUS = "claude-opus-4-8";      // preset default
+inline constexpr const char* CLAUDE_SONNET = "claude-sonnet-4-6";  // preset default
 inline constexpr const char* CLAUDE_HAIKU = "claude-haiku-4-5-20251001";
 
 // Google Gemini. gemini-2.0-flash was shut down 2026-06-01, so GEMINI_FLASH
@@ -115,15 +94,11 @@ inline constexpr const char* THEME = "theme";
 inline constexpr const char* CUSTOM = "custom";  // user agents from the agents folder
 }  // namespace role
 
-// OpenAI models that must go through the Responses API (which also rejects
-// temperature): gpt-5* and the o-series reasoning models (o3, o3-pro, ...).
-// The single source of truth for the openai_chat -> openai_responses upgrade.
-inline bool requiresOpenAIResponsesAPI(const juce::String& modelId) {
-    if (modelId.startsWith("gpt-5"))
-        return true;
-    return modelId.length() > 1 && modelId[0] == 'o' &&
-           juce::CharacterFunctions::isDigit(modelId[1]);
-}
+/**
+ * @brief The model to use in place of @p modelId, which is @p modelId itself unless OpenAI shut it
+ * down on 2026-12-11. The replacements are the ones on OpenAI's deprecations page.
+ */
+std::string replacementForShutDownModel(const std::string& modelId);
 
 std::string normalizeOpenAIBaseUrl(std::string url);
 llm::Provider providerFromString(const std::string& s);

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <juce_audio_formats/juce_audio_formats.h>
+#include <juce_llm/juce_llm.h>
 
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
@@ -114,10 +115,10 @@ bool readWav(juce::AudioFormatManager& fm, const juce::File& f, juce::AudioBuffe
     return true;
 }
 
-// Map a model name to its provider wire id. GPT-5 family needs the Responses API.
+// Map a model name to its provider wire id. GPT-5 on needs the Responses API.
 std::string providerForModel(const juce::String& model) {
     auto m = model.toLowerCase();
-    if (m.startsWith("gpt-5") || m.startsWith("o1") || m.startsWith("o3"))
+    if (llm::requiresOpenAIResponsesAPI(m))
         return "openai_responses";
     if (m.startsWith("gpt-"))
         return "openai_chat";
@@ -332,12 +333,12 @@ TEST_CASE("MixAnalysisAgent: analyse real multitrack sessions", "[.][mix_analysi
     loadDotEnv(juce::File(juce::String(MAGDA_REPO_ROOT) + "/.env"));
 
     // Models to compare. Comma-separated MIX_ANALYSIS_MODELS (provider inferred
-    // per name); defaults to a single gpt-5.
+    // per name); defaults to a single gpt-6.2-sol.
     juce::StringArray models;
     if (const char* env = std::getenv("MIX_ANALYSIS_MODELS"))
         models.addTokens(juce::String(env), ",", "");
     else
-        models.add("gpt-5");
+        models.add("gpt-6.2-sol");
     models.trim();
     models.removeEmptyStrings();
 

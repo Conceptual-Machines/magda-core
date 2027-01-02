@@ -140,7 +140,7 @@ jobs:
       env:
         MAGDA_EVAL_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         MAGDA_EVAL_PROVIDER: openai_responses
-        MAGDA_EVAL_MODEL: gpt-5-mini
+        MAGDA_EVAL_MODEL: gpt-6.1-terra
       run: scripts/run-evals.sh build/tests/magda_api_tests openai
 
     - name: Upload eval logs

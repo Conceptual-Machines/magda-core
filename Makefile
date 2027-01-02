@@ -416,7 +416,7 @@ EVAL_PROVIDER_anthropic = anthropic
 EVAL_MODEL_anthropic = claude-haiku-4-5-20251001
 EVAL_KEY_anthropic = ANTHROPIC_API_KEY
 EVAL_PROVIDER_openai = openai_responses
-EVAL_MODEL_openai = gpt-5-mini
+EVAL_MODEL_openai = gpt-6.1-terra
 EVAL_KEY_openai = OPENAI_API_KEY
 PROVIDER ?= anthropic
 .PHONY: eval

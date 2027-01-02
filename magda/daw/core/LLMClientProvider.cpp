@@ -65,6 +65,16 @@ std::string normalizeOpenAIBaseUrl(std::string url) {
     return url;
 }
 
+std::string replacementForShutDownModel(const std::string& modelId) {
+    if (modelId == "gpt-5" || modelId == "o3" || modelId == "o3-pro")
+        return model::GPT_6_2_SOL;
+    if (modelId == "gpt-5-mini")
+        return model::GPT_6_1_TERRA;
+    if (modelId == "gpt-5-nano")
+        return model::GPT_6_LUNA;
+    return modelId;
+}
+
 llm::Provider providerFromString(const std::string& s) {
     if (s == provider::OPENAI_RESPONSES)
         return llm::Provider::OpenAIResponses;
@@ -99,10 +109,8 @@ llm::ProviderConfig toLLMProviderConfig(const Config::AgentLLMConfig& config,
     if (isLocalServer && pc.model.isEmpty())
         pc.model = juce::String(Config::getInstance().getLocalServerModel());
 
-    // Collapse Haiku to its dated snapshot (the id the API accepts). Opus and
-    // Sonnet versions pass through as-is so per-agent Advanced-panel choices are
-    // honoured.
-    if (pc.model.startsWith("claude-haiku-"))
+    // Haiku 4.5 has a dated id; every later model's id has no date.
+    if (pc.model.startsWith("claude-haiku-4-5"))
         pc.model = model::CLAUDE_HAIKU;
 
     // Gate temperature by API, not by model. The Anthropic Messages API and the
@@ -152,7 +160,7 @@ llm::ProviderConfig toLLMProviderConfig(const Config::AgentLLMConfig& config,
         }
     }
 
-    if (requiresOpenAIResponsesAPI(pc.model)) {
+    if (llm::requiresOpenAIResponsesAPI(pc.model)) {
         pc.noTemperature = true;
         if (pc.reasoningEffort.isEmpty())
             pc.reasoningEffort = "low";
@@ -204,7 +212,8 @@ ChatModelState chatModelState(const Config& config) {
 
 bool supportsOpenAICFG(const Config::AgentLLMConfig& config) {
     auto pc = toLLMProviderConfig(config);
-    return pc.provider == llm::Provider::OpenAIResponses && pc.model.startsWith("gpt-5");
+    return pc.provider == llm::Provider::OpenAIResponses &&
+           (pc.model.startsWith("gpt-5") || pc.model.startsWith("gpt-6"));
 }
 
 void setLLMClientProvider(LLMClientProvider provider) {

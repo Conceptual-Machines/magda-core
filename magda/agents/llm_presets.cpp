@@ -40,12 +40,12 @@ const std::vector<LLMPreset>& getBuiltInPresets() {
             preset::CLOUD_OPENAI,
             "Cloud (OpenAI)",
             {
-                {role::CHAT, {provider::OPENAI_RESPONSES, "", "", model::GPT_5}},
-                {role::COMMAND, {provider::OPENAI_RESPONSES, "", "", model::GPT_5}},
+                {role::CHAT, {provider::OPENAI_RESPONSES, "", "", model::GPT_6_2_SOL}},
+                {role::COMMAND, {provider::OPENAI_RESPONSES, "", "", model::GPT_6_2_SOL}},
                 {role::MUSIC, {provider::OPENAI_RESPONSES, "", "", model::GPT_5_5}},
                 {role::FAUST, {provider::OPENAI_RESPONSES, "", "", model::GPT_5_5}},
                 {role::CHORD, {provider::OPENAI_RESPONSES, "", "", model::GPT_5_5}},
-                {role::CONTROLLER, {provider::OPENAI_RESPONSES, "", "", model::GPT_5}},
+                {role::CONTROLLER, {provider::OPENAI_RESPONSES, "", "", model::GPT_6_2_SOL}},
             },
         },
         {
@@ -100,12 +100,12 @@ const std::vector<LLMPreset>& getBuiltInPresets() {
             preset::HYBRID_SPEED,
             "Hybrid - Optimize for Speed",
             {
-                {role::CHAT, {provider::OPENAI_RESPONSES, "", "", model::GPT_5_MINI}},
-                {role::COMMAND, {provider::OPENAI_RESPONSES, "", "", model::GPT_5_NANO}},
-                {role::MUSIC, {provider::OPENAI_RESPONSES, "", "", model::GPT_5_MINI}},
-                {role::FAUST, {provider::OPENAI_RESPONSES, "", "", model::GPT_5_MINI}},
-                {role::CHORD, {provider::OPENAI_RESPONSES, "", "", model::GPT_5_MINI}},
-                {role::CONTROLLER, {provider::OPENAI_RESPONSES, "", "", model::GPT_5_MINI}},
+                {role::CHAT, {provider::OPENAI_RESPONSES, "", "", model::GPT_6_1_TERRA}},
+                {role::COMMAND, {provider::OPENAI_RESPONSES, "", "", model::GPT_6_LUNA}},
+                {role::MUSIC, {provider::OPENAI_RESPONSES, "", "", model::GPT_6_1_TERRA}},
+                {role::FAUST, {provider::OPENAI_RESPONSES, "", "", model::GPT_6_1_TERRA}},
+                {role::CHORD, {provider::OPENAI_RESPONSES, "", "", model::GPT_6_1_TERRA}},
+                {role::CONTROLLER, {provider::OPENAI_RESPONSES, "", "", model::GPT_6_1_TERRA}},
             },
         },
         {
@@ -113,11 +113,11 @@ const std::vector<LLMPreset>& getBuiltInPresets() {
             "Hybrid - Optimize for Quality",
             {
                 {role::CHAT, {provider::OPENAI_RESPONSES, "", "", model::GPT_5_4}},
-                {role::COMMAND, {provider::OPENAI_RESPONSES, "", "", model::GPT_5_MINI}},
+                {role::COMMAND, {provider::OPENAI_RESPONSES, "", "", model::GPT_6_1_TERRA}},
                 {role::MUSIC, {provider::OPENAI_RESPONSES, "", "", model::GPT_5_4}},
                 {role::FAUST, {provider::OPENAI_RESPONSES, "", "", model::GPT_5_4}},
                 {role::CHORD, {provider::OPENAI_RESPONSES, "", "", model::GPT_5_4}},
-                {role::CONTROLLER, {provider::OPENAI_RESPONSES, "", "", model::GPT_5_MINI}},
+                {role::CONTROLLER, {provider::OPENAI_RESPONSES, "", "", model::GPT_6_1_TERRA}},
             },
         },
     };
