@@ -36,7 +36,7 @@ With **Source** set to **Local server**, MAGDA talks to a server that speaks the
 
 MAGDA looks for the server at `http://localhost:11434/v1`, Ollama's default address. To use another address, or a server that needs an API key, quit MAGDA and set `localServerUrl` and `localServerApiKey` in the `ai` block of [`config.json`](../reference/troubleshooting.md#config-file-location).
 
-One server and one model serve all agent roles, the same way the embedded model does.
+The [chat](#chat) needs a model that supports tools, and a context length of 16,000 tokens or more. One server and one model serve all agent roles, the same way the embedded model does.
 
 ### Advanced setup
 
@@ -44,14 +44,28 @@ Advanced replaces the single choice with a grid, one row per agent role. Each ro
 
 | Agent | Handles |
 |-------|---------|
-| **Command** | Turning chat requests into [DSL](../reference/dsl.md) operations on tracks, clips, and devices |
+| **Chat** | The [AI chat](../panels/ai-assistant.md). A cloud provider, a local **Server**, or **Commands only** |
+| **Command** | `/groove`, and each message when Chat is set to **Commands only**: turning it into [DSL](../reference/dsl.md) operations on tracks, clips, and devices |
 | **Music** | Generating musical content — notes, patterns, parts |
 | **Faust** | Writing [Faust DSP](../devices/effects.md) code for custom effects |
 | **Chord** | Chord progressions and harmony |
 | **Controller** | [Controller](controllers.md) profiles and scripts |
 | **Theme** | Colour themes |
+| **Custom agents** | Your own agents from the agents folder |
 
 Choosing a local provider gives a model dropdown of **Embedded** or **Server**. The **Command** row has a third option, **Fast Inference (Command)** — see below.
+
+### Chat
+
+The [AI chat](../panels/ai-assistant.md) needs a model that can call tools, so it has its own setting:
+
+- In **Simple** setup it uses your cloud provider or your local server. **Hybrid** always uses the cloud provider.
+- In **Advanced** setup the **Chat** row takes a cloud provider, a local **Server**, or **Commands only**. With **Commands only** the Command model runs each message as a command.
+- With the **Embedded** source the console takes commands only. The embedded model can't call tools.
+
+Settings saved by an earlier version keep the provider you had chosen.
+
+**Apply edits without asking** makes the chat's edits as soon as it has answered, as one undo step, in place of a [preview card](../panels/ai-assistant.md#preview-card). It is off by default.
 
 ### Fast Inference (Command)
 

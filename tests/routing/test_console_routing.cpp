@@ -52,7 +52,7 @@ TEST_CASE("agent surface registry has distinct bounded capabilities", "[console_
     REQUIRE(containsTool(arrangement, "chordTrack.replaceProgression"));
     REQUIRE(containsProvider(arrangement, magda::AgentContextProvider::ReferenceMidi));
 
-    REQUIRE(containsTool(piano, "clips.addMidiNote"));
+    REQUIRE(containsTool(piano, "clips.addMidiEvents"));
     REQUIRE(containsTool(piano, "clips.move"));
     REQUIRE(containsTool(piano, "clips.resize"));
     REQUIRE(containsTool(piano, "clips.duplicate"));
@@ -86,7 +86,7 @@ TEST_CASE("agent surface registry has distinct bounded capabilities", "[console_
     REQUIRE(containsTool(mixer, "sends.update"));
     REQUIRE(containsTool(mixer, "sends.remove"));
     REQUIRE(containsProvider(mixer, magda::AgentContextProvider::MixAnalysis));
-    REQUIRE_FALSE(containsTool(mixer, "clips.addMidiNote"));
+    REQUIRE_FALSE(containsTool(mixer, "clips.addMidiEvents"));
 
     REQUIRE(containsTool(automation, "automation.createLane"));
     REQUIRE(containsTool(automation, "automation.setPoints"));
@@ -116,7 +116,7 @@ TEST_CASE("agent surface registry has distinct bounded capabilities", "[console_
     REQUIRE(containsTool(device, "devices.openEditor"));
     REQUIRE_FALSE(containsTool(device, "tracks.update"));
 
-    REQUIRE(master.runPolicy.maxMutations == 0);
+    REQUIRE(containsTool(master, "master.update"));
     REQUIRE_FALSE(containsTool(master, "tracks.update"));
 
     REQUIRE(containsTool(drummer, "clips.update"));
@@ -134,7 +134,7 @@ TEST_CASE("surface context is bounded and always revisioned", "[console_routing]
         REQUIRE(containsProvider(surface, magda::AgentContextProvider::ActiveView));
         REQUIRE(containsProvider(surface, magda::AgentContextProvider::Conversation));
         REQUIRE(surface.contextProviders.size() <= 10);
-        REQUIRE(surface.toolAllowlist.size() <= 32);
+        REQUIRE(surface.toolAllowlist.size() <= 48);
     }
 }
 

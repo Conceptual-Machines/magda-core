@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "../../components/common/MarkedText.hpp"
 #include "../../themes/ActiveTheme.hpp"
 #include "../../themes/FontManager.hpp"
 
@@ -34,20 +35,6 @@ juce::Font labelFont() {
     return FontManager::getInstance().getMonoFont(10.5f).withExtraKerningFactor(0.08f);
 }
 
-/// Appends @p text with each closed **pair** drawn bold, as the model writes emphasis in markdown.
-void appendWithBold(juce::AttributedString& s, const juce::String& text, juce::Colour colour) {
-    juce::StringArray parts;
-    parts.addTokens(text, "**", {});
-    // An odd count of markers leaves the last one open; it stays literal until it closes.
-    const int closed = parts.size() % 2 == 1 ? parts.size() : parts.size() - 1;
-    for (int i = 0; i < parts.size(); ++i) {
-        const bool bold = i % 2 == 1 && i < closed;
-        const auto piece = i >= closed ? "**" + parts[i] : parts[i];
-        if (piece.isNotEmpty())
-            s.append(piece, bold ? bodyFont().boldened() : bodyFont(), colour);
-    }
-}
-
 }  // namespace
 
 class ConsoleTranscript::Content : public juce::Component {
@@ -55,7 +42,8 @@ class ConsoleTranscript::Content : public juce::Component {
     explicit Content(ConsoleTranscript& owner) : owner_(owner) {}
 
     void paint(juce::Graphics& g) override {
-        if (owner_.blocks_.empty() && owner_.emptyHint_.isNotEmpty()) {
+        if (owner_.blocks_.empty() && owner_.attachment_ == nullptr &&
+            owner_.emptyHint_.isNotEmpty()) {
             paintEmptyState(g);
             return;
         }
@@ -219,6 +207,17 @@ void ConsoleTranscript::setEmptyHint(const juce::String& hint) {
     repaint();
 }
 
+void ConsoleTranscript::setAttachment(juce::Component* component,
+                                      std::function<int(int width)> heightFor) {
+    if (component != attachment_ && attachment_ != nullptr)
+        content_->removeChildComponent(attachment_);
+    attachment_ = component;
+    attachmentHeight_ = std::move(heightFor);
+    if (component != nullptr)
+        content_->addAndMakeVisible(component);
+    layoutBlocks();
+}
+
 void ConsoleTranscript::resized() {
     viewport_.setBounds(getLocalBounds());
     layoutBlocks();
@@ -287,7 +286,7 @@ void ConsoleTranscript::layoutBlocks() {
         const auto colour = b.error ? ActiveTheme::getColour(ActiveTheme::STATUS_ERROR)
                             : b.dim ? ActiveTheme::getColour(ActiveTheme::TEXT_DIM)
                                     : ActiveTheme::getTextColour();
-        appendWithBold(s, b.text, colour);
+        appendMarkedText(s, b.text, bodyFont(), colour);
 
         b.showLabel = b.role == Role::User || first || previous != Role::Magda;
         if (!first)
@@ -317,6 +316,11 @@ void ConsoleTranscript::layoutBlocks() {
     if (activity_.isNotEmpty()) {
         activityBounds_ = {kPad, y + (blocks_.empty() ? 0 : 8), width - kPad * 2, kActivityHeight};
         y = activityBounds_.getBottom();
+    }
+    if (attachment_ != nullptr && attachmentHeight_) {
+        const int attachmentWidth = width - kPad * 2;
+        attachment_->setBounds(kPad, y + kPad, attachmentWidth, attachmentHeight_(attachmentWidth));
+        y = attachment_->getBottom();
     }
     content_->setSize(width, juce::jmax(y + kPad, viewport_.getHeight()));
     if (wasAtBottom)

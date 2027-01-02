@@ -13,6 +13,7 @@
 #include "magda_api.hpp"
 #include "remote_diagnostics.hpp"
 #include "remote_engine_jobs.hpp"
+#include "remote_handlers.hpp"
 #include "remote_proposals.hpp"
 #include "remote_session_recordings.hpp"
 #include "undo_api.hpp"
@@ -386,17 +387,81 @@ Response RemoteApiService::applyProposal() {
     if (!proposal)
         return Response::failure(ErrorCode::NotFound, "no proposal is waiting", currentRevision());
 
-    auto* input = new juce::DynamicObject();
-    input->setProperty("steps", proposal->steps);
     Response response;
     {
-        // The batch's own step nests inside this one, so the proposal names it.
+        // The steps' own undo steps nest inside this one, so the proposal names it.
         const ScopedUndoStep step(api_.undo(), proposal->name, undoAuthor(proposal->client));
-        response = dispatchSync("batch.apply", juce::var(input), proposal->client);
+        response = runProposedSteps(proposal->steps, proposal->client);
     }
     board.settle({proposal->id, proposal->name, response.ok ? "applied" : "failed",
-                  response.ok ? juce::String() : response.error.message});
+                  response.ok ? juce::String() : response.error.message,
+                  response.ok ? response.result["results"] : juce::var()});
     return response;
+}
+
+Response RemoteApiService::runProposedSteps(const juce::var& steps, const RequestContext& client) {
+    const auto& list = *steps.getArray();
+    const bool batch = std::ranges::all_of(list, [](const juce::var& step) {
+        return std::ranges::contains(batchStepOperations(), step["method"].toString());
+    });
+    if (batch) {
+        auto* input = new juce::DynamicObject();
+        input->setProperty("steps", steps);
+        return dispatchSync("batch.apply", juce::var(input), client);
+    }
+
+    // An edit outside the batch list may not roll back, so a failure keeps the steps before it.
+    std::vector<juce::var> results;
+    juce::Array<juce::var> ids;
+    for (int index = 0; index < list.size(); ++index) {
+        const auto method = list[index]["method"].toString();
+        juce::String missing;
+        const auto params =
+            handlers::resolveStepReferences(list[index]["params"], results, missing);
+        auto response =
+            missing.isEmpty()
+                ? dispatchSync(method, params, client)
+                : Response::failure(ErrorCode::NotFound, "reference '" + missing + "' has no value",
+                                    currentRevision());
+        if (!response.ok) {
+            response.error.message =
+                "step " + juce::String(index) + " (" + method + "): " + response.error.message;
+            if (index > 0)
+                response.error.message += ". The steps before it are made; undo reverses them.";
+            return response;
+        }
+        results.push_back(response.result);
+        ids.add(summaryIds(response.result));
+    }
+    auto* output = new juce::DynamicObject();
+    output->setProperty("results", ids);
+    return Response::success(juce::var(output), currentRevision());
+}
+
+Response RemoteApiService::proposeEdits(const juce::String& name, const juce::var& steps,
+                                        const RequestContext& client) {
+    if (auto error = handlers::checkEditSteps(steps, client))
+        return Response::failure(std::move(*error), currentRevision());
+    if (!ProposalBoard::getInstance().postOrReplace(name, steps, client))
+        return Response::failure(ErrorCode::Conflict, "another proposal is waiting for the user",
+                                 currentRevision());
+    return Response::success(juce::var(true), currentRevision());
+}
+
+juce::String RemoteApiService::checkEdits(const juce::var& steps,
+                                          const RequestContext& client) const {
+    if (const auto error = handlers::checkEditSteps(steps, client)) {
+        constexpr std::size_t kNamed = 6;  // a wrong union option can list dozens
+        auto problem = error->message;
+        for (std::size_t i = 0; i < juce::jmin(kNamed, error->issues.size()); ++i)
+            problem << "\n" << error->issues[i].path << ": " << error->issues[i].message;
+        return problem;
+    }
+    return previewProposal(steps).problem;
+}
+
+ChangePreview RemoteApiService::previewProposal(const juce::var& steps) const {
+    return previewSteps(api_, steps);
 }
 
 Response RemoteApiService::applyEditStep(const juce::String& name,

@@ -8,6 +8,8 @@ target_sources(magda_daw_app PRIVATE
     MediaDbBrowserContent.cpp
     MediaDbFilterWidgets.cpp
     PresetCategoryTree.cpp
+    ChatSetupLine.cpp
+    ConsoleAgentRun.cpp
     ConsoleTranscript.cpp
     PresetBrowserContent.cpp
     EmptyContent.cpp
@@ -39,6 +41,8 @@ target_sources(magda_daw_app PRIVATE
     PresetBrowserContent.hpp
     EmptyContent.hpp
     AIChatConsoleContent.hpp
+    ChatSetupLine.hpp
+    ConsoleAgentRun.hpp
     SpeechModel.hpp
     ScriptingConsoleContent.hpp
     TrackChainContent.hpp

@@ -5,6 +5,8 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <functional>
+#include <memory>
 #include <vector>
 
 namespace magda::daw::ui {
@@ -53,6 +55,10 @@ class ConsoleTranscript : public juce::Component, private juce::Timer {
     /// Shown centred while the log holds nothing but the greeting.
     void setEmptyHint(const juce::String& hint);
 
+    /// Shows @p component under the last block; nullptr takes it away. @p heightFor gives its
+    /// height at a width, and calling again with it lays it out anew.
+    void setAttachment(juce::Component* component, std::function<int(int width)> heightFor = {});
+
     void resized() override;
     void lookAndFeelChanged() override;
 
@@ -82,6 +88,8 @@ class ConsoleTranscript : public juce::Component, private juce::Timer {
     juce::String activity_;
     juce::uint32 activityStartMs_ = 0;
     juce::Rectangle<int> activityBounds_;
+    juce::Component::SafePointer<juce::Component> attachment_;
+    std::function<int(int)> attachmentHeight_;
     float spinnerTurn_ = 0.0f;
     std::unique_ptr<Content> content_;
     juce::Viewport viewport_;

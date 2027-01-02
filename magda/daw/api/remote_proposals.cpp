@@ -27,6 +27,14 @@ std::optional<std::uint64_t> ProposalBoard::post(const juce::String& name, const
     return pending_->id;
 }
 
+std::optional<std::uint64_t> ProposalBoard::postOrReplace(const juce::String& name,
+                                                          const juce::var& steps,
+                                                          const RequestContext& client) {
+    if (pending_ && pending_->client.clientId == client.clientId)
+        pending_.reset();
+    return post(name, steps, client);
+}
+
 std::optional<Proposal> ProposalBoard::take() {
     auto taken = std::move(pending_);
     pending_.reset();

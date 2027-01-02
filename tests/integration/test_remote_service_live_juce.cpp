@@ -2727,6 +2727,73 @@ class RemoteServiceLiveTest final : public juce::UnitTest {
             expectEquals(undo.undoSteps().size(), undoSteps);
         }
 
+        beginTest("The chat's card applies as one undo step, edits outside a batch too (#3927)");
+        {
+            Fixture fixture;
+            auto& board = ProposalBoard::getInstance();
+            auto& undo = UndoManager::getInstance();
+            auto& tracks = TrackManager::getInstance();
+            auto chat = fullyGrantedContext();
+            chat.clientId = "agent:chat";
+            chat.clientName = "magda-agent";
+            const auto step = [](const char* method, juce::var params) {
+                return object({{"method", method}, {"params", std::move(params)}});
+            };
+            const auto kick = tracks.createTrack("Kick");
+            const auto bass = tracks.createTrack("Bass");
+            const auto undoSteps = undo.undoSteps().size();
+            const auto volume = [&] { return tracks.getTrack(bass)->volume; };
+
+            // The sidechain is not a batch operation, so these run one after the other.
+            const juce::Array<juce::var> steps{
+                step("tracks.update", object({{"trackId", bass}, {"volume", 0.5}})),
+                step("devices.add", object({{"trackId", bass}, {"catalogId", "magda_compressor"}})),
+                step("sidechains.set", object({{"ownerPath", object({{"$ref", "1.devicePath"}})},
+                                               {"sourceEndpointId", "track:" + juce::String(kick)},
+                                               {"type", "audio"}}))};
+            expect(fixture.service.checkEdits(steps, chat).isEmpty(),
+                   fixture.service.checkEdits(steps, chat));
+            const auto preview = fixture.service.previewProposal(steps);
+            expectEquals(static_cast<int>(preview.lines.size()), 3);
+            expect(preview.lines.back().after.contains("Kick"), preview.lines.back().after);
+            expect(fixture.service.proposeEdits("Duck the bass", steps, chat).ok);
+            expectEquals(undo.undoSteps().size(), undoSteps);
+            expectWithinAbsoluteError(volume(), 1.0f, 1e-6f);
+
+            const auto applied = fixture.service.applyProposal();
+            expect(applied.ok, applied.error.message);
+            expectEquals(undo.undoSteps().size(), undoSteps + 1);
+            expectWithinAbsoluteError(volume(), 0.5f, 1e-6f);
+            expectEquals(board.lastOutcome()->results.size(), 3);
+            const auto keyed =
+                fixture.run("sidechains.list", object({{"trackId", bass}}), chat).result;
+            expect(juce::JSON::toString(keyed).contains("track:" + juce::String(kick)));
+
+            undo.undo();
+            expectEquals(undo.undoSteps().size(), undoSteps);
+            expectWithinAbsoluteError(volume(), 1.0f, 1e-6f);
+            expectEquals(fixture.run("devices.list", object({{"trackId", bass}}), chat)
+                             .result["devices"]
+                             .size(),
+                         0);
+
+            // A new card takes the chat's own place, never another client's.
+            const juce::Array<juce::var> quieter{
+                step("tracks.update", object({{"trackId", bass}, {"volume", 0.25}}))};
+            expect(fixture.service.proposeEdits("First", steps, chat).ok);
+            expect(fixture.service.proposeEdits("Second", quieter, chat).ok);
+            expect(board.pending()->name == "Second");
+            auto other = fullyGrantedContext();
+            other.clientId = "mcp:a";
+            expect(!fixture.service.proposeEdits("Third", quieter, other).ok);
+            fixture.service.declineProposal();
+            expectEquals(undo.undoSteps().size(), undoSteps);
+
+            // What a step needs goes while the card waits.
+            tracks.deleteTrack(bass);
+            expect(!fixture.service.previewProposal(quieter).applies());
+        }
+
         beginTest("analysis.measurePass measures the latest finished pass in the buffer (#3487)");
         {
             Fixture fixture;

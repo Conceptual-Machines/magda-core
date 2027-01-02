@@ -1,20 +1,16 @@
 # AI Assistant
 
-MAGDA includes a built-in AI chat assistant that lets you control the DAW using natural language. The same console runs [DSL](../reference/dsl.md) code directly with the `/dsl` command.
+MAGDA includes an AI chat. Ask it anything about MAGDA, your project or music production, or tell it what to change. It answers questions in plain text, and shows you each edit before it is made. The same console runs [DSL](../reference/dsl.md) code directly with the `/dsl` command.
 
 <div class="magda-ui mq mq-chat" markdown="span">
-<span class="mq-chead"><span class="mq-mark">MAGDA</span>[<span class="mq-model">Advanced &middot; per-agent :general-chevron_down:</span>](#setup)[:general-delete::general-copy:](#overview){ .mq-push }</span>
+<span class="mq-chead"><span class="mq-mark">MAGDA</span>[<span class="mq-model">Cloud anthropic &middot; claude-sonnet-4-6 :general-chevron_down:</span>](#setup)[:general-delete::general-copy:](#overview){ .mq-push }</span>
 <span class="mq-conv">
-[YOU &rarr; <em>Track 1</em>](#selection-context){ .mq-you }
-<span class="mq-bubble">Add a MIDI track with a bass clip</span>
-<span class="mq-who">MAGDA</span>
-<span class="mq-reply">Created track 'Bass'<br>Set track: colour=#ff9c36<br>Created MIDI clip at bar 1, 4 bars<br>[2.4s agent, 2.6s total]</span>
 [YOU &rarr; <em>Bass</em>](#selection-context){ .mq-you }
-<span class="mq-bubble">Set the tempo to 120 BPM</span>
+<span class="mq-bubble">Why is my bass muddy?</span>
 <span class="mq-who">MAGDA</span>
-<span class="mq-reply">Set tempo to 120.00 BPM<br>[1.1s agent, 1.2s total]</span>
+<span class="mq-reply">The bass and the kick share the range below 100 Hz. I could cut the bass a little there with an EQ, or duck it from the kick with a sidechain. I would start with the EQ. Shall I set it up?</span>
 </span>
-[<span class="mq-prompt"></span>](#making-requests)
+[<span class="mq-prompt"></span>](#asking-and-editing)
 <span class="mq-ctrl">[<span class="mq-target">on <b>Bass</b> :general-chevron_down:</span>](#selection-context)<span class="mq-hint"><kbd>&#8679;&#8629;</kbd>newline</span>[<span class="mq-hint"><kbd>@</kbd>plugin</span>](#plugin-and-parameter-aliases)[<span class="mq-hint"><kbd>/</kbd>command</span>](#slash-commands)<span class="mq-send">:general-enter:</span></span>
 <span class="mq-ptabs"><span>:panels-icon-inspector-boldm:</span>[<span class="on">:panels-icon-console-boldm:</span>](#overview)</span>
 </div>
@@ -24,28 +20,43 @@ MAGDA includes a built-in AI chat assistant that lets you control the DAW using 
 The AI Assistant is the **AI Chat** tab of the right panel. From top to bottom it has:
 
 - **Header** — the MAGDA mark, a **model chip**, and the **Clear chat** and **Copy chat to clipboard** buttons. The chip names the current AI setup and model, with a dot that turns green while a model is ready; click it to open [Settings > AI](../interface/ai-settings.md). With the embedded local model, a button beside the chip loads or unloads it.
-- **Conversation** — your messages appear as bubbles labelled `YOU → <target>`, with MAGDA's replies under a **MAGDA** label. Copy takes the whole conversation; Clear empties it and resets the assistant's memory of every view.
+- **Conversation** — your messages appear as bubbles labelled `YOU → <target>`, with MAGDA's replies under a **MAGDA** label. Copy takes the whole conversation; Clear empties it and starts a new one. A preview card that is still waiting is discarded.
 - **Prompt box** — where you type. ++enter++ sends, ++shift+enter++ adds a line.
 - **Controls row** — under the prompt: the **target chip** (see [Selection Context](#selection-context)), key hints for ++shift+enter++, `@` and `/`, and the send button. The send button lights once there is something to send, and turns into a stop button while a request runs: click it to cancel.
 
-## Making Requests
+## Asking and Editing
 
-Type a request in natural language and the assistant translates it into actions:
+The assistant decides from your message what you want:
 
-- "Add a MIDI track with a bass clip"
-- "Transpose the selected notes up an octave"
-- "Set the tempo to 120 BPM"
-- "Mute tracks 3 and 4"
+- **A question** gets an answer and changes nothing: "what is a macro?", "which tracks have a compressor?", "why is my bass muddy?". When the answer suggests a change, the assistant describes it and offers to make it.
+- **A request** gets an edit: "add a bass track with a four-bar line", "make this clip an octave higher", "turn the drums down 3 dB". It works from any view.
+- **Something that can be done in several ways** gets options. Ask "how do I set up a sidechain?" and it lists the ways that work in your project, recommends one, and offers to set it up. Name the way you want and it skips the list: "sidechain the bass from the kick with the Compressor".
 
-The assistant is **context-aware** — it knows which tracks, clips, and devices exist in your project and what is currently selected.
+The assistant reads the project as it needs to: tracks, clips, notes, devices, the mixer and the latest [mix analysis](../mixer-view.md#mix-analysis). While it works, the console shows each thing it reads.
+
+The conversation continues when you switch views. It is not saved with the project.
+
+### Preview Card
+
+Edits are not made straight away. One card under the reply lists everything the request would change:
+
+- **+** is something added, **−** something removed, and **~** a value that changes, with the value now and the new one.
+- New or rewritten MIDI shows a small picture of its notes.
+- A change with no value to compare is described in words, marked **•**.
+
+**Apply** makes all the changes as one undo step, so a single undo takes them all back. **Discard** leaves the project and its undo history as they were. You can also answer instead: "make it 5 dB" replaces the card with a new one.
+
+The card follows the project. If you change a level while it waits, the card shows the new current value. If something it needs is gone, it says that it no longer applies and **Apply** is off.
+
+Playback, selecting and switching views happen at once, without a card. To have edits made without asking, switch on **Apply edits without asking** in [Settings > AI](../interface/ai-settings.md#chat). Edits that a stopped request left unfinished still wait on a card.
+
+Changes proposed by an app connected through the [Remote API](../interface/connections.md) show on the same card, with the app's name.
 
 ### Selection Context
 
 The target chip under the prompt shows what your next request is aimed at: a coloured square, the word *on*, and the target, such as `on Bass`, `on Bass > Verse` or `on Bass > Poly Synth`. The square takes the target track's colour. The square and the label do different jobs.
 
-**The square** controls whether your current selection is sent at all. When it is on, the AI treats the selected track, clip, or device as the default target — a request like "add a bassline" with a track selected targets that track instead of creating a new one. Click it to turn it off, and requests are interpreted without a default target; the chip dims while it is off.
-
-Creating a new track still works either way — just be explicit in the request ("new track", "another track") when the selection context is on.
+**The square** controls whether your current selection is sent at all. When it is on, the assistant is told what is selected, so "this clip" and "this track" mean the selected ones. Click it to turn it off, and requests are sent without it; the chip dims while it is off.
 
 **The label** opens a picker for attaching MIDI clips explicitly. It reads *Add MIDI context* when nothing is selected or attached. Once clips are attached it summarises them instead of the selection (`Bass > Verse`, `Bass · all MIDI`, `6 MIDI · 3 tracks`).
 
@@ -64,61 +75,35 @@ Attaching context turns the selection context back on. Audio clips cannot be att
 !!! note "Bounded on purpose"
     However much you tick, MAGDA sends at most 16 clips, 128 notes per clip, and 256 notes in total, plus up to 32 chord annotations per clip. Selecting an entire project therefore cannot exhaust the model's context window — but it does mean a very large selection is sent in part rather than in full. Attach the clips that matter.
 
-### How It Works
-
-1. You type a natural-language request in the chat
-2. The assistant translates your request into MAGDA's internal DSL (domain-specific language)
-3. The DSL commands are executed as actions in the project
-4. The assistant confirms what was done
-
 ### Setup
 
-The AI Assistant supports both cloud LLM providers and a fully offline local model. Configure them under **Settings > AI**: choose providers on the **Assistant** tab, add API keys on the **Providers** tab, and set up the embedded model on the **Local models** tab. See [AI](../interface/ai-settings.md).
+The chat needs a model that can call tools: a cloud provider, or a local server such as Ollama. While there is none, the console shows one line with links to add a key, use a local server, or turn the console off. Choose the model in **Settings > AI**; see [AI](../interface/ai-settings.md#chat).
+
+With a local server:
+
+- Pick a model that supports **tools**. The console says so when a model can't call them.
+- Raise the server's context length to 16,000 tokens or more. Ollama's default can be as low as 4,096, which cuts off part of each request. Set `OLLAMA_CONTEXT_LENGTH` before starting Ollama.
+
+With the **Embedded** model or **Fast Inference** and no Chat model, the console takes [commands only](#commands-only).
 
 ### Usage Tips
 
-- Be specific: "Add a reverb to Track 2" works better than "make it sound spacey"
+- Be specific: "add a reverb to Track 2" says more than "make it sound spacey"
 - The assistant can handle multi-step requests: "Create 4 MIDI tracks and name them Kick, Snare, HiHat, Bass"
 - Use it for repetitive tasks: "Set all tracks to -6 dB"
 - Prefix a message with `/dsl` to execute DSL directly from the AI chat without making an AI call
 
-## Drummer Agent
+## Drums and Mixing
 
-When you select a track whose [Drum Grid](../devices/drum-grid.md) has at least one row with a [role](drum-grid-editor.md#row-labels-and-roles), or a MIDI clip on such a track, the AI chat automatically switches into **Drummer** mode. The target chip reads `Drummer · <track name>`, and your requests are routed to a specialised agent that writes drum patterns instead of the general DAW assistant.
+When the selected track's [Drum Grid](../devices/drum-grid.md) has rows with a [role](drum-grid-editor.md#row-labels-and-roles), the assistant is told which note plays the kick, the snare, the hats and so on. Ask for "four on the floor with offbeat open hats" or "busier hats in the second bar" and the notes land on the right pads. The target chip reads `Drummer · <track name>`.
 
-In this mode, describe the groove you want in plain language:
+Run an analysis from the mixer's [Analyze button](../mixer-view.md#mix-analysis) and the assistant grounds its mix advice in the measured loudness, peaks, stereo width and frequency collisions. A **mix analysis ready** chip appears beside the send button in the mixer once results exist. Then ask things like "what is fighting with the bass?" or "is the master loud enough for streaming?".
 
-- "four on the floor with offbeat open hats"
-- "a half-time hip-hop beat, snare on 3"
-- "busier hats in the second bar"
+## Commands Only
 
-The agent works in terms of drum **roles** (kick, snare, closed hat, and so on), so it places hits on the pads you have labelled with matching roles. If a Drum Grid clip is selected, its current pattern is sent along as context, so follow-up requests like "add a crash on the downbeat" build on what is already there. The generated pattern is written straight into the selected clip.
+With the **Embedded** model or **Fast Inference** and no Chat model, the console turns each message into [DSL](../reference/dsl.md) and runs it at once, without a preview card. It doesn't answer questions.
 
-Drummer mode is automatic and context-driven; there is no slash command to type. Select a non-drum track to return to the general assistant. To send a single request to the drummer from anywhere else, use [`/agent drummer`](#agent-override-routing).
-
-## View Context
-
-The console follows the view you are working in:
-
-- **Arrangement view** — requests go to the arrangement agent: tracks, clips, devices, composition and project timing.
-- **Session view** — there is no session agent yet, so a request sent from here gets a reply saying it isn't available. Use [`/agent`](#agent-override-routing) to send it to another agent.
-- **Mixer and master views** — requests are routed to the **mixing agent**.
-
-What you have selected narrows this. With notes selected, a request goes to the piano-roll agent; with an automation lane, clip or point selected, to the automation agent; and with a device selected, to the device agent. A Drum Grid track or clip goes to the [Drummer Agent](#drummer-agent).
-
-Each view keeps its own conversation, so switching between Arrangement, Session, and Mixer picks up the thread you left in that view rather than mixing them together.
-
-## Mixing Agent
-
-In the mixer view, the console talks to a specialised mixing agent. It can read the per-track measurement layer — loudness, peaks, stereo width and correlation, and detected frequency collisions between tracks — and ground its feedback in those numbers.
-
-Run an analysis from the mixer's [Analyze button](../mixer-view.md#mix-analysis) first; a **mix analysis ready** chip appears beside the send button once results exist. Then ask things like:
-
-- "what is fighting with the bass?"
-- "is the master loud enough for streaming?"
-- "which tracks are mono-incompatible?"
-
-The agent reads the measured findings rather than guessing from track names, and can suggest concrete moves (level trims, EQ areas to look at) based on them.
+The view decides what handles the command. The arrangement takes tracks, clips, devices, composition and timing. The mixer and master views give mix feedback. The session view has no commands of its own, so use [`/agent`](#agent-override-routing) there. What you have selected narrows this to notes, automation, a device or a drum track. Each view keeps its own conversation.
 
 ## Running DSL Directly
 
@@ -152,14 +137,14 @@ Prefix your message with a slash command to run a tool directly or constrain the
 | `/groove <request>` | Create, extract or apply grooves (see [below](#groove-grooves)) |
 | `/theme <description>` | Generate a UI colour theme from a natural-language description and apply it live |
 | `/controller <description>` | Generate a hardware [controller profile](../interface/controllers.md) from a description of the surface |
-| `/agent <surface> <request>` | Send one request to a specific agent, overriding the view's usual routing |
+| `/agent <surface> <request>` | Limit one request to the tools of one area |
 | `/dsl <code>` | Execute [DSL](../reference/dsl.md) directly, with no AI call |
 
 Typing `/` shows an autocomplete popup with available commands. Run a command with `--help`, or on its own, for its in-app cheat sheet, and with `--examples` for example prompts.
 
 ### `/agent` — Override Routing
 
-Requests are normally routed by the view you are in (see [View Context](#view-context)). `/agent` overrides that for a single message when you want a different specialist:
+The assistant can normally use every tool, starting with those for the view you are in. `/agent` limits a single message to one area, so nothing else can change:
 
 ```
 /agent drummer busier hats in bar 2
@@ -170,7 +155,7 @@ Available surfaces: `arrangement`, `piano-roll`, `session`, `mixer`, `automation
 
 ### `/groove` — Grooves
 
-`/groove` keeps the AI to groove operations: creating a groove, extracting one from an audio clip, applying one, or listing them. It never writes notes or clips.
+`/groove` keeps the AI to groove operations: creating a groove, extracting one from an audio clip, applying one, or listing them. It never writes notes or clips, and runs at once, without a preview card.
 
 ```
 /groove make a shuffled 16th-note groove with subtle delay on the off-beats

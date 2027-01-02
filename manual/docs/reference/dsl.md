@@ -1,6 +1,6 @@
 # MAGDA DSL Reference
 
-The MAGDA DSL is a functional scripting language for DAW operations. The [AI Assistant](../panels/ai-assistant.md) translates natural language into DSL, and the [`/dsl` command](../panels/ai-assistant.md#running-dsl-directly) in the AI chat runs it directly:
+The MAGDA DSL is a functional scripting language for DAW operations. With the embedded model, the [AI Assistant](../panels/ai-assistant.md#commands-only) translates requests into DSL. The [`/dsl` command](../panels/ai-assistant.md#running-dsl-directly) in the AI chat runs it directly:
 
 ```
 /dsl track(name="Bass", new=true).clip.new(bar=1, length_bars=4)

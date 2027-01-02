@@ -1152,23 +1152,21 @@ class Config {
                 music != agentInferenceConfigs.end())
                 return music->second;
         }
+        if (agentRole == "chat")
+            return inheritedChatConfig();
         return {};
     }
     void setAgentInferenceConfig(const std::string& agentRole, const AgentInferenceConfig& config) {
         agentInferenceConfigs[agentRole] = config;
     }
 
-    /**
-     * Whether console agents run the tool-calling loop (AgentRuntime over
-     * RemoteApiService, #2295) instead of the DSL/IR workflows. Off by
-     * default: the tool loop needs a provider with native tool calling, and
-     * the DSL paths stay the shipped behaviour until it has soaked.
+    /** @brief Whether the chat's edits run without showing the card first (#3927). Off by default.
      */
-    bool getAgentToolLoopEnabled() const {
-        return agentToolLoopEnabled;
+    bool getAIApplyEditsWithoutAsking() const {
+        return aiApplyEditsWithoutAsking;
     }
-    void setAgentToolLoopEnabled(bool enabled) {
-        agentToolLoopEnabled = enabled;
+    void setAIApplyEditsWithoutAsking(bool enabled) {
+        aiApplyEditsWithoutAsking = enabled;
     }
 
     // Temporary backend-specific bridge for existing LLM agents and settings
@@ -1974,7 +1972,9 @@ class Config {
 
     // AI settings
     std::string aiPreset = "local_embedded";
-    bool agentToolLoopEnabled = false;
+    bool aiApplyEditsWithoutAsking = false;
+    /// The chat model for settings saved before there was one (#3924).
+    AgentInferenceConfig inheritedChatConfig() const;
     std::map<std::string, AgentInferenceConfig> agentInferenceConfigs = {
         {"command", {"llm", {"llama_local", "", "", ""}}},
         {"music", {"llm", {"llama_local", "", "", ""}}},

@@ -125,6 +125,25 @@ std::map<std::string, magda::ChannelNames> channelNamesFrom(const juce::var& val
 
 namespace magda {
 
+Config::AgentInferenceConfig Config::inheritedChatConfig() const {
+    const auto toolCapable = [this](const char* agentRole) -> const AgentInferenceConfig* {
+        const auto it = agentInferenceConfigs.find(agentRole);
+        return it != agentInferenceConfigs.end() && it->second.usesLLM() &&
+                       providerCallsTools(it->second.llm.provider)
+                   ? &it->second
+                   : nullptr;
+    };
+    // Hybrid may run Command on the embedded model; its cloud provider is on Music.
+    if (aiPreset.starts_with("hybrid"))
+        if (const auto* music = toolCapable(role::MUSIC))
+            return *music;
+    if (const auto* command = toolCapable(role::COMMAND))
+        return *command;
+    AgentInferenceConfig commandsOnly;
+    commandsOnly.llm.provider = provider::COMMANDS_ONLY;
+    return commandsOnly;
+}
+
 Config& Config::getInstance() {
     static Config instance;
     return instance;
@@ -325,7 +344,7 @@ juce::var Config::toVar() const {
     {
         auto* aiObj = new juce::DynamicObject();
         aiObj->setProperty("preset", toJuceString(aiPreset));
-        aiObj->setProperty("toolLoop", agentToolLoopEnabled);
+        aiObj->setProperty("applyEditsWithoutAsking", aiApplyEditsWithoutAsking);
 
         auto* agentsObj = new juce::DynamicObject();
         for (const auto& [role, profile] : agentInferenceConfigs) {
@@ -789,8 +808,9 @@ void Config::fromVar(const juce::var& parsed) {
         auto aiVar = obj->getProperty("ai");
         if (auto* aiObj = aiVar.getDynamicObject()) {
             aiPreset = aiObj->getProperty("preset").toString().toStdString();
-            if (aiObj->hasProperty("toolLoop"))
-                agentToolLoopEnabled = static_cast<bool>(aiObj->getProperty("toolLoop"));
+            if (aiObj->hasProperty("applyEditsWithoutAsking"))
+                aiApplyEditsWithoutAsking =
+                    static_cast<bool>(aiObj->getProperty("applyEditsWithoutAsking"));
             auto agentsVar = aiObj->getProperty("agents");
             if (auto* agentsObj = agentsVar.getDynamicObject()) {
                 bool jsonHadController = false;

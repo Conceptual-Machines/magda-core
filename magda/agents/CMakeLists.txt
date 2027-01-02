@@ -14,6 +14,8 @@ set(AGENTS_SOURCES
     fast_inference_policy.cpp
     agent_tool_bridge.hpp
     agent_tool_bridge.cpp
+    chat_assistant.hpp
+    chat_assistant.cpp
     user_agents.hpp
     user_agents.cpp
     skill_bundle.hpp

@@ -31,6 +31,7 @@
 #include "../../../../agents/user_agents.hpp"
 #include "../../../api/magda_api_live.hpp"
 #include "../../../api/remote_api_host.hpp"
+#include "../../../api/remote_proposals.hpp"
 #include "../../../api/remote_service.hpp"
 #include "../../../audio/analysis/OfflineMixAnalysis.hpp"
 #include "../../../core/AppPaths.hpp"
@@ -72,265 +73,6 @@ namespace {
 // next to isDrummerTrack().
 juce::String formatClipAsDrummerContext(magda::ClipId clipId);
 juce::String formatSelectedClipsAsDrummerContext();
-
-/// A client that can carry tool calls for the console's provider, or nullptr.
-std::unique_ptr<::llm::LLMClient> toolCallingClient(
-    const magda::Config::AgentLLMConfig& llmConfig =
-        magda::Config::getInstance().getAgentLLMConfig(magda::role::COMMAND)) {
-    // The on-device command model is an intent tagger, and the embedded llama client refuses
-    // any request that carries tools; neither can run the loop.
-    if (llmConfig.provider == magda::provider::FAST_INFERENCE ||
-        llmConfig.provider == magda::provider::LLAMA_LOCAL)
-        return nullptr;
-    return magda::createLLMClient(llmConfig, "tool-loop");
-}
-
-using AgentStream = std::function<bool(const juce::String&)>;
-/// What a run is doing now, shown beside the console's spinner; empty when it is done.
-using AgentActivity = std::function<void(const juce::String&)>;
-const juce::String kActivityDetail = ConsoleTranscript::activityDetailSeparator();
-
-/// Streams a line as each tool call starts and how it ended.
-class StreamingToolExecutor final : public ::llm::agents::ToolExecutor {
-  public:
-    StreamingToolExecutor(::llm::agents::ToolExecutor& inner, AgentStream stream,
-                          AgentActivity activity)
-        : inner_(inner), stream_(std::move(stream)), activity_(std::move(activity)) {}
-
-    ::llm::agents::ToolOutcome execute(const ::llm::agents::ToolCallRequest& request,
-                                       const ::llm::CancellationToken& cancellation) override {
-        stream_("\n> " + request.call.name);
-        activity_("Running " + request.call.name);
-        // A job the call starts reports each new stage as a line, and its percentage beside the
-        // spinner.
-        auto tracked = request;
-        juce::String lastStage;
-        tracked.onProgress = [&](double progress, const juce::String& stage) {
-            if (stage.isNotEmpty() && stage != lastStage) {
-                lastStage = stage;
-                stream_("\n  " + stage);
-            }
-            const auto percent = juce::String(juce::roundToInt(progress * 100.0)) + "%";
-            activity_((lastStage.isEmpty() ? "Running " + request.call.name : lastStage) +
-                      kActivityDetail + percent);
-        };
-        auto outcome = inner_.execute(tracked, cancellation);
-        activity_("Thinking");
-        if (!outcome.result) {
-            stream_(" failed: " + describe(outcome.result.error()) + "\n");
-            return outcome;
-        }
-        if (const auto* steps = (*outcome.result)["results"].getArray();
-            steps != nullptr && request.call.name == "batch.apply")
-            stream_("\n  " + juce::String(steps->size()) + " steps applied as one undo step");
-        stream_("\n");
-        return outcome;
-    }
-
-  private:
-    ::llm::agents::ToolExecutor& inner_;
-    AgentStream stream_;
-    AgentActivity activity_;
-};
-
-/// Run @p definition to the end, streaming its text and tool calls, and format its outcome as
-/// the console's reply.
-std::string runAgentDefinition(const ::llm::agents::AgentDefinition& definition,
-                               ::llm::agents::ToolExecutor& remoteExecutor,
-                               ::llm::LLMClient& client, magda::remote::RemoteApiHost& host,
-                               const std::string& message, const std::string& priorConversation,
-                               const ::llm::CancellationToken& cancellation,
-                               const AgentStream& stream, const AgentActivity& activity,
-                               ::llm::Conversation* followUp = nullptr) {
-    // A batch shows how many steps the model has written so far, counted on its "method" keys.
-    juce::String writing;
-    int stepsWritten = 0;
-    juce::String carry;
-    // The model's thinking summary streams as dim lines, closed by its next text or tool call.
-    bool thinking = false;
-    const auto endThinking = [&] {
-        if (std::exchange(thinking, false))
-            stream("\n");
-    };
-    const AgentStream text = [&](const juce::String& piece) {
-        endThinking();
-        return stream(piece);
-    };
-    const auto onToolCall = [&](const juce::String& name) {
-        endThinking();
-        writing = name;
-        stepsWritten = 0;
-        carry.clear();
-        activity("Writing " + name);
-    };
-    const auto onToolArguments = [&](const juce::String& piece) {
-        if (writing != "batch.apply")
-            return;
-        const auto text = carry + piece;
-        const int before = stepsWritten;
-        for (int at = text.indexOf("\"method\""); at >= 0; at = text.indexOf(at + 1, "\"method\""))
-            ++stepsWritten;
-        carry = text.getLastCharacters(7);  // too short to hold a whole "method"
-        if (stepsWritten != before)
-            activity("Writing batch.apply" + kActivityDetail + juce::String(stepsWritten) +
-                     (stepsWritten == 1 ? " step" : " steps"));
-    };
-    const auto onThinking = [&](const juce::String& piece) {
-        const auto mark = ConsoleTranscript::dimMark();
-        stream((std::exchange(thinking, true) ? juce::String() : "\n" + mark) +
-               piece.replace("\n", "\n" + mark));
-    };
-    ::llm::agents::LlmToolModel model(client, {.onText = text,
-                                               .onThinking = onThinking,
-                                               .onToolCall = onToolCall,
-                                               .onToolArguments = onToolArguments});
-    StreamingToolExecutor executor(remoteExecutor, stream, activity);
-    activity("Thinking");
-    // Approving here matches the DSL executors, which apply mutations without a per-step
-    // prompt; the hook is where an approval UI lands.
-    ::llm::agents::Hooks hooks;
-    hooks.approve = [](const ::llm::agents::ApprovalRequest&) {
-        return ::llm::agents::ApprovalDecision{};
-    };
-    ::llm::agents::AgentRuntime runtime(model, executor, std::move(hooks));
-
-    ::llm::agents::RunInput input;
-    // A follow-up carries the run it continues, which already holds the chat before it.
-    if (followUp != nullptr && !followUp->messages.empty()) {
-        input.conversation = std::move(*followUp);
-        input.userMessage = juce::String(message);
-    } else {
-        input.userMessage = priorConversation.empty()
-                                ? juce::String(message)
-                                : juce::String(priorConversation) + "\nUser request: " + message;
-    }
-    input.revision = host.service().currentRevision();
-    const auto runStart = input.conversation.messages.size();
-
-    const auto result = runtime.run(definition, input, cancellation);
-    if (followUp != nullptr)
-        *followUp = magda::agent::followUpConversation(result.conversation, runStart);
-
-    std::string response = result.finalText.toStdString();
-    if (!result.completed()) {
-        if (!response.empty())
-            response += "\n";
-        response += "[agent stopped: " + std::string(::llm::agents::toString(result.reason));
-        if (result.detail.isNotEmpty())
-            response += ": " + result.detail.toStdString();
-        response += "]";
-        // The streamed lines are replaced by this reply, so the last refusal is restated here.
-        for (auto step = result.trace.rbegin(); step != result.trace.rend(); ++step) {
-            const auto failed = std::ranges::find_if(
-                step->calls, [](const auto& trace) { return !trace.outcome.result; });
-            if (failed == step->calls.end())
-                continue;
-            response += "\n[" + failed->call.name.toStdString() +
-                        " failed: " + describe(failed->outcome.result.error()).toStdString() + "]";
-            break;
-        }
-    }
-    if (result.mutations > 0)
-        response += "\n[" + std::to_string(result.mutations) +
-                    (result.mutations == 1 ? " edit in " : " edits in ") +
-                    std::to_string(result.steps) + (result.steps == 1 ? " turn]" : " turns]");
-    return response;
-}
-
-/**
- * The tool-calling console path (#2295): the surface's agent acts through RemoteApiService with
- * the ConsoleRouting allowlist as its tool set.
- *
- * nullopt is a preflight refusal (loop off, no host, no tool-calling provider) and the DSL
- * workflows run instead. Once the run starts its outcome is the reply: mutations have gone
- * through the service, so a fallback would apply the request twice.
- */
-std::optional<std::string> runAgentToolLoop(magda::AgentSurfaceId surfaceId,
-                                            const std::string& message,
-                                            const std::string& priorConversation,
-                                            const ::llm::CancellationToken& cancellation,
-                                            const AgentStream& stream,
-                                            const AgentActivity& activity) {
-    if (!magda::Config::getInstance().getAgentToolLoopEnabled())
-        return std::nullopt;
-    // The host is created at startup and destroyed after this panel and its request threads.
-    auto* host = magda::remote::activeHost();
-    if (host == nullptr)
-        return std::nullopt;
-    auto client = toolCallingClient();
-    if (client == nullptr)
-        return std::nullopt;
-
-    const auto& surface = magda::agentSurface(surfaceId);
-    auto tools = magda::agent::agentToolsForSurface(surface);
-    if (tools.empty())
-        return std::nullopt;
-
-    ::llm::agents::AgentDefinition definition;
-    definition.id = "console-" + juce::String(surface.name);
-    definition.systemPrompt = "You are MAGDA's " + juce::String(surface.name) + " agent. " +
-                              juce::String(surface.responsibility);
-    for (const auto& fragment : surface.promptFragments)
-        definition.systemPrompt += "\n" + juce::String(fragment);
-    definition.systemPrompt +=
-        "\nAct by calling tools; inspect state before mutating it. When the work is done, "
-        "reply with a short summary and no further tool calls.";
-    definition.tools = std::move(tools);
-    definition.budget.maxSteps = surface.runPolicy.maxSteps;
-    definition.budget.maxMutations = surface.runPolicy.maxMutations;
-    definition.budget.maxTokens = surface.runPolicy.maxTokens;
-
-    magda::agent::RemoteAgentToolExecutor executor(host->service(), surface);
-    return runAgentDefinition(definition, executor, *client, *host, message, priorConversation,
-                              cancellation, stream, activity);
-}
-
-/**
- * A message addressed to a user agent (#3443) runs it whatever the tool-loop setting, since it
- * has no DSL workflow to fall back to. nullopt when no agent folder claims the alias.
- */
-std::optional<std::string> runUserAgent(const std::string& message,
-                                        const std::string& priorConversation,
-                                        const ::llm::CancellationToken& cancellation,
-                                        const AgentStream& stream, const AgentActivity& activity,
-                                        magda::agent::AgentFollowUp& followUp) {
-    const auto alias =
-        juce::String(magda::explicitAgentOverrideFromMessage(message)).toLowerCase().toStdString();
-    if (alias.empty() || magda::agentSurfaceForAlias(alias) != nullptr)
-        return std::nullopt;
-
-    // Read on every request, so an edited folder takes effect without a restart.
-    const auto loads =
-        magda::agent::loadAgents(magda::paths::stockAgentsDir(), magda::paths::agentsDir());
-    const auto* agent = magda::agent::findUserAgent(loads, alias);
-    const auto handle = "@" + alias;
-    if (agent == nullptr) {
-        if (const auto* failed = magda::agent::findFailedUserAgent(loads, alias))
-            return "Error: " + handle + " did not load. " + failed->error.toStdString();
-        return std::nullopt;
-    }
-    auto* host = magda::remote::activeHost();
-    if (host == nullptr)
-        return "Error: " + handle + " cannot run: the remote API is not running.";
-    auto client =
-        toolCallingClient(magda::Config::getInstance().getAgentLLMConfig(magda::role::CUSTOM));
-    if (client == nullptr)
-        return "Error: " + handle +
-               " needs a model that calls tools. Choose one for Custom agents in Settings > AI > "
-               "Assistant.";
-
-    magda::agent::RemoteAgentToolExecutor executor(host->service(), juce::String(handle),
-                                                   agent->tools);
-    // The prompt carries the task, so a bare call runs it as written.
-    auto request = juce::String(magda::messageWithoutAgentOverride(message)).trim();
-    if (request.isEmpty())
-        request = "Do your task on the current project.";
-    if (followUp.alias != juce::String(alias))
-        followUp = {.alias = juce::String(alias), .conversation = {}};
-    return runAgentDefinition(magda::agent::toAgentDefinition(*agent), executor, *client, *host,
-                              request.toStdString(), priorConversation, cancellation, stream,
-                              activity, &followUp.conversation);
-}
 }  // namespace
 
 // ============================================================================
@@ -787,24 +529,9 @@ magda::ConversationStore::Channel AIChatConsoleContent::conversationChannel(magd
     return magda::ConversationStore::Channel::Arrangement;
 }
 
-AIChatConsoleContent::RequestThread::RequestThread(AIChatConsoleContent& owner,
-                                                   juce::String message, juce::String midiContext,
-                                                   juce::String drummerContext)
-    : juce::Thread("AI Chat Request"),
-      owner_(owner),
-      message_(std::move(message)),
-      midiContext_(std::move(midiContext)),
-      drummerContext_(std::move(drummerContext)) {}
-
-void AIChatConsoleContent::RequestThread::run() {
-    auto message = message_.toStdString();
-    auto safeThis = juce::Component::SafePointer<AIChatConsoleContent>(&owner_);
-
-    auto totalStart = std::chrono::steady_clock::now();
-    double agentMs = 0.0;
-
-    // The active or explicitly invoked surface is the routing decision. No
-    // model call or intent classifier sits between context and the workflow.
+// The active or explicitly invoked surface is the routing decision. No model call or intent
+// classifier sits between context and the workflow.
+magda::AgentSurfaceDecision AIChatConsoleContent::surfaceFor(const juce::String& message) const {
     auto invocation = magda::AgentInvocationSurface::ViewDefault;
     switch (magda::SelectionManager::getInstance().getSelectionType()) {
         case magda::SelectionType::AutomationLane:
@@ -824,15 +551,27 @@ void AIChatConsoleContent::RequestThread::run() {
         default:
             break;
     }
-    const auto surfaceDecision = magda::resolveAgentSurface(
-        {.view = owner_.currentViewMode_,
+    const auto decision = magda::resolveAgentSurface(
+        {.view = currentViewMode_,
          .invocation = invocation,
-         .explicitOverride = magda::explicitAgentOverrideFromMessage(message),
+         .explicitOverride = magda::explicitAgentOverrideFromMessage(message.toStdString()),
          .drummerModeActive =
-             owner_.drummerModeActive_ && invocation == magda::AgentInvocationSurface::ViewDefault,
+             drummerModeActive_ && invocation == magda::AgentInvocationSurface::ViewDefault,
          .mixCaptureAttached = false});
-    DBG("MAGDA Agent: routed to " + juce::String(magda::toSurfaceString(surfaceDecision.surface)) +
-        " (" + juce::String(surfaceDecision.source) + ")");
+    DBG("MAGDA Agent: routed to " + juce::String(magda::toSurfaceString(decision.surface)) + " (" +
+        juce::String(decision.source) + ")");
+    return decision;
+}
+
+AIChatConsoleContent::RequestThread::RequestThread(AIChatConsoleContent& owner, Request request)
+    : juce::Thread("AI Chat Request"), owner_(owner), request_(std::move(request)) {}
+
+void AIChatConsoleContent::RequestThread::run() {
+    auto message = request_.message.toStdString();
+    auto safeThis = juce::Component::SafePointer<AIChatConsoleContent>(&owner_);
+
+    auto totalStart = std::chrono::steady_clock::now();
+    double agentMs = 0.0;
 
     if (threadShouldExit())
         return;
@@ -945,12 +684,8 @@ void AIChatConsoleContent::RequestThread::run() {
 
     auto agentStart = std::chrono::steady_clock::now();
 
-    // Tool-calling path first (#2295): when enabled, the agent acts through
-    // RemoteApiService with the surface allowlist as its tool set, and its
-    // summary flows through the same prose channel the mix agent uses. A
-    // nullopt is a preflight refusal, and the DSL workflows below run instead.
     const ::llm::CancellationToken cancellation([this] { return threadShouldExit(); });
-    // The mix-analysis caveat belongs to that agent's prose, not to a tool loop's summary.
+    // The mix-analysis caveat belongs to that agent's prose, not to a user agent's reply.
     bool mixCaveat = false;
     // Read here and written back by the completion below; a new request waits for this thread.
     auto followUp = owner_.agentFollowUp_;
@@ -962,19 +697,23 @@ void AIChatConsoleContent::RequestThread::run() {
         mixAnalysis = std::move(*userAgentResponse);
         ranUserAgent = followUp.alias ==
                        juce::String(magda::explicitAgentOverrideFromMessage(message)).toLowerCase();
-    } else if (auto toolLoopResponse =
-                   runAgentToolLoop(surfaceDecision.surface, message, priorContext, cancellation,
-                                    onToken, onActivity)) {
+    } else if (request_.chat) {
+        auto reply = runChat(*request_.chat, cancellation, onToken, onActivity);
         if (threadShouldExit())
             return;
-        mixAnalysis = std::move(*toolLoopResponse);
+        juce::MessageManager::callAsync([safeThis, reply = std::move(reply), streamAnchor,
+                                         sent = request_.chat->message]() mutable {
+            if (safeThis)
+                safeThis->finishChat(std::move(reply), sent, streamAnchor->load());
+        });
+        return;
     } else {
         magda::agent::ConsoleRunRequest request{
-            .surface = surfaceDecision.surface,
+            .surface = request_.surface.surface,
             .userMessage = message,
             .priorConversation = priorContext,
-            .midiContext = midiContext_.toStdString(),
-            .drummerContext = drummerContext_.toStdString(),
+            .midiContext = request_.midiContext.toStdString(),
+            .drummerContext = request_.drummerContext.toStdString(),
         };
         auto output = owner_.agentOrchestrator_->run(
             request,
@@ -1057,34 +796,12 @@ void AIChatConsoleContent::RequestThread::run() {
             };
             response += "\n[" + formatMs(agentMs) + " agent, " + formatMs(totalMs) + " total]";
 
-            safeThis->stopTimer();
-
-            auto currentText = safeThis->chatHistory_.getText();
-
-            // Replace streamed raw output with execution results
-            if (anchor >= 0 && anchor <= currentText.length()) {
-                currentText = currentText.substring(0, anchor);
-            } else {
-                // Streaming never started — remove "Thinking..." if present
-                auto thinkingPos =
-                    currentText.lastIndexOf(juce::String::charToString(0x25C6) + " Thinking");
-                if (thinkingPos >= 0) {
-                    auto lineEnd = currentText.indexOf(thinkingPos, "\n");
-                    if (lineEnd < 0)
-                        lineEnd = currentText.length();
-                    currentText =
-                        currentText.substring(0, thinkingPos) + currentText.substring(lineEnd + 1);
-                }
-            }
-
             juce::String formattedResponse(response);
             if (formattedResponse.startsWith("Error:") ||
                 formattedResponse.startsWith("DSL execution error:")) {
                 formattedResponse = "[!] " + formattedResponse;
             }
-
-            currentText += juce::String::charToString(0x25C6) + " " + formattedResponse + "\n\n";
-            safeThis->chatHistory_.setText(currentText);
+            safeThis->finishReply(anchor, formattedResponse);
 
             // Append the mixing-agent caveat in a dim secondary colour after the
             // main response. Inserted after setText so it does not enter the plain
@@ -1094,13 +811,133 @@ void AIChatConsoleContent::RequestThread::run() {
                     juce::String(magda::MixAnalysisAgent::getUserCaveat()) + "\n\n");
             }
 
-            safeThis->inputBox_->setEnabled(true);
-            safeThis->processing_ = false;
-            safeThis->chatHistory_.setActivity({});
-            safeThis->restoreSendIcon();
-            safeThis->refocusInput();
             juce::MouseCursor::hideWaitCursor();
         });
+}
+
+// Puts @p text in place of the streamed output, or of the "Thinking" line, and takes input again.
+void AIChatConsoleContent::finishReply(int anchor, const juce::String& text) {
+    stopTimer();
+    auto log = chatHistory_.getText();
+    if (anchor >= 0 && anchor <= log.length()) {
+        log = log.substring(0, anchor);
+    } else if (const auto thinking =
+                   log.lastIndexOf(juce::String::charToString(0x25C6) + " Thinking");
+               thinking >= 0) {
+        auto lineEnd = log.indexOf(thinking, "\n");
+        if (lineEnd < 0)
+            lineEnd = log.length();
+        log = log.substring(0, thinking) + log.substring(lineEnd + 1);
+    }
+    chatHistory_.setText(log + juce::String::charToString(0x25C6) + " " + text + "\n\n");
+
+    inputBox_->setEnabled(true);
+    processing_ = false;
+    chatHistory_.setActivity({});
+    restoreSendIcon();
+    refocusInput();
+    updateCard();
+}
+
+void AIChatConsoleContent::finishChat(ChatReply reply, const juce::String& message, int anchor) {
+    const bool hasEdits = !reply.steps.isEmpty();
+    if (hasEdits && !reply.completed)
+        reply.text = (reply.text + "\n\n" + tr("ai_chat.partial")).trim();
+    else if (reply.text.isEmpty())
+        reply.text = tr(hasEdits ? "ai_chat.edits_ready" : "ai_chat.no_answer");
+
+    if (!reply.failed) {
+        constexpr std::size_t kKeptMessages = 24;  // twelve exchanges
+        auto& messages = chatConversation_.messages;
+        messages.emplace_back("user", message);
+        messages.emplace_back("assistant", reply.text);
+        if (messages.size() > kKeptMessages)
+            messages.erase(messages.begin(),
+                           messages.begin() +
+                               static_cast<std::ptrdiff_t>(messages.size() - kKeptMessages));
+    }
+    finishReply(anchor, (reply.failed ? "[!] " : "") + reply.text);
+
+    if (!hasEdits)
+        return;
+    constexpr int kShortestName = 12;  // "yes, do it" says nothing in the undo history
+    constexpr int kLongestName = 90;
+    auto name = message.upToFirstOccurrenceOf("\n", false, false).trim();
+    if (name.length() < kShortestName)
+        name = tr("ai_chat.edit_name");
+    else if (name.length() > kLongestName)
+        name = name.substring(0, kLongestName).trimEnd() + juce::String::charToString(0x2026);
+    // Half a request is never made without asking, whatever the setting.
+    const bool applyNow =
+        reply.completed && magda::Config::getInstance().getAIApplyEditsWithoutAsking();
+    showChatCard({name, reply.steps, reply.client}, applyNow);
+}
+
+void AIChatConsoleContent::showChatCard(HeldCard card, bool applyNow) {
+    auto* host = magda::remote::activeHost();
+    if (host == nullptr)
+        return;
+    const auto response = host->service().proposeEdits(card.name, card.steps, card.client);
+    const auto& pending = magda::remote::ProposalBoard::getInstance().pending();
+    if (!response.ok) {
+        chatHistory_.appendDim(
+            (pending ? tr("ai_chat.card_held")
+                     : tr("ai_chat.card_failed").replace("{0}", response.error.message)) +
+            "\n\n");
+        if (pending)
+            heldCard_ = std::move(card);
+        return;
+    }
+    heldCard_.reset();
+    chatCardId_ = pending ? pending->id : 0;
+    constexpr int kLongestSteps = 12000;
+    chatCardNote_ =
+        "It waits for the user. New edits replace the whole card, so to change it make every edit "
+        "again that should stay. {\"$ref\": \"N.field\"} is what step N creates. Its steps:\n" +
+        juce::JSON::toString(card.steps, true).substring(0, kLongestSteps);
+    if (applyNow)
+        host->service().applyProposal();
+}
+
+void AIChatConsoleContent::cardSettled(const magda::remote::ProposalOutcome& outcome) {
+    if (outcome.id == chatCardId_ && chatCardId_ != 0) {
+        chatCardId_ = 0;
+        if (outcome.status == "applied") {
+            chatCardNote_ = "The user applied it. What its steps created: " +
+                            juce::JSON::toString(outcome.results, true);
+            chatHistory_.appendDim(tr("ai_chat.card_applied") + "\n\n");
+        } else if (outcome.status == "declined") {
+            chatCardNote_ = "The user discarded it. The project was not changed.";
+            chatHistory_.appendDim(tr("ai_chat.card_discarded") + "\n\n");
+        } else {
+            chatCardNote_ = "The user applied it and it failed: " + outcome.message;
+            chatHistory_.appendDim(tr("ai_chat.card_failed").replace("{0}", outcome.message) +
+                                   "\n\n");
+        }
+    }
+    if (heldCard_ && !magda::remote::ProposalBoard::getInstance().pending())
+        showChatCard(std::move(*heldCard_), false);
+}
+
+// Out of the way while the chat answers, since its new card takes this one's place.
+void AIChatConsoleContent::updateCard() {
+    if (proposalControls_.hasProposal() && !processing_)
+        chatHistory_.setAttachment(&proposalControls_, [this](int width) {
+            return proposalControls_.getIdealHeight(width);
+        });
+    else
+        chatHistory_.setAttachment(nullptr);
+}
+
+void AIChatConsoleContent::forgetChat() {
+    chatConversation_.clear();
+    chatCardNote_.clear();
+    heldCard_.reset();
+    chatCardId_ = 0;
+    const auto& pending = magda::remote::ProposalBoard::getInstance().pending();
+    if (pending && pending->client.clientId == kChatClientId)
+        if (auto* host = magda::remote::activeHost())
+            host->service().declineProposal();
 }
 
 // ============================================================================
@@ -1110,16 +947,11 @@ void AIChatConsoleContent::RequestThread::run() {
 AIChatConsoleContent::AIChatConsoleContent() {
     setName("AI Chat");
 
-    addChildComponent(proposalControls_);
-    proposalControls_.setVisible(proposalControls_.hasProposal());
-    proposalControls_.onPresenceChanged = [this] {
-        proposalControls_.setVisible(proposalControls_.hasProposal());
-        resized();
-    };
+    proposalControls_.onLayoutChanged = [this] { updateCard(); };
+    proposalControls_.onSettled = [this](const auto& outcome) { cardSettled(outcome); };
+    addChildComponent(setupLine_);
 
     auto monoFont = FontManager::getInstance().getMonoFont(13.0f);
-    chatHistory_.setEmptyHint("Describe what you want to hear. MAGDA writes clips, edits "
-                              "selections and arranges on the target track.");
     chatHistory_.setText(juce::String::charToString(0x25C6) + " MAGDA\n\n");
     addAndMakeVisible(chatHistory_);
 
@@ -1232,6 +1064,7 @@ AIChatConsoleContent::AIChatConsoleContent() {
         conversation_.clearAll();
         agentFollowUp_ = {};
         setActiveAgent({});
+        forgetChat();
     };
     addAndMakeVisible(clearButton_);
 
@@ -1326,6 +1159,7 @@ AIChatConsoleContent::AIChatConsoleContent() {
     addChildComponent(*serverToggleButton_);  // hidden by default
 
     updateConfigStatus();
+    updateCard();
 
     // Register for selection changes and seed the context bar from the
     // currently-selected track/clip. Without this, opening the panel after
@@ -1506,6 +1340,16 @@ void AIChatConsoleContent::sendMessage(const juce::String& text) {
     else if (activeAgent_.isNotEmpty())
         resolvedText = "@" + activeAgent_ + " " + resolvedText;
 
+    const bool toUserAgent = userAgentCommands_.contains(
+        juce::String(magda::explicitAgentOverrideFromMessage(resolvedText.toStdString()))
+            .toLowerCase());
+    if (!toUserAgent && magda::chatModelState() == magda::ChatModelState::NotSetUp) {
+        appendToChat(juce::String::charToString(0x25CF) + " " + text);
+        appendToChat(juce::String::charToString(0x25C6) + " " + tr("ai_chat.setup") + "\n");
+        clearInput();
+        return;
+    }
+
     processing_ = true;
     clearInput();
     inputBox_->setEnabled(false);
@@ -1517,6 +1361,7 @@ void AIChatConsoleContent::sendMessage(const juce::String& text) {
     chatHistory_.noteNextUserTarget(contextEnabled_ ? contextText_ : juce::String());
     appendToChat(juce::String::charToString(0x25CF) + " " + text);
     appendToChat(juce::String::charToString(0x25C6) + " Thinking");
+    updateCard();
 
     // Reset cancel state and start new request
     shouldStop_ = false;
@@ -1527,14 +1372,36 @@ void AIChatConsoleContent::sendMessage(const juce::String& text) {
     std::vector<magda::ClipId> requestContextClips;
     if (contextEnabled_)
         requestContextClips.assign(midiContextClipIds_.begin(), midiContextClipIds_.end());
-    auto midiContext = magda::buildMidiContext(*magdaApi_, requestContextClips);
-    auto drummerContext = contextEnabled_ ? formatSelectedClipsAsDrummerContext() : juce::String{};
+
+    Request request{.message = resolvedText, .surface = surfaceFor(resolvedText)};
+    // `/groove` constrains the command model, so it stays with that model.
+    if (!toUserAgent && !resolvedText.startsWith("[COMMAND:") && chatIsReady()) {
+        const bool onlySurface =
+            request.surface.usedExplicitOverride && request.surface.overrideRecognized;
+        ChatRequest chat{
+            .context = gatherChatContext(*magdaApi_, request.surface.surface, onlySurface,
+                                         currentViewMode_, contextEnabled_, requestContextClips),
+            .message =
+                onlySurface
+                    ? juce::String(magda::messageWithoutAgentOverride(resolvedText.toStdString()))
+                    : resolvedText,
+            .conversation = chatConversation_};
+        // The `<alias>` form is the command language's; the chat is given the plug-in's name.
+        for (const auto& entry : allAliases_)
+            chat.message =
+                chat.message.replace("<" + entry.alias + ">", "\"" + entry.pluginName + "\"");
+        chat.context.lastCard = chatCardNote_.toStdString();
+        request.chat = std::move(chat);
+    } else {
+        request.midiContext = magda::buildMidiContext(*magdaApi_, requestContextClips);
+        if (contextEnabled_)
+            request.drummerContext = formatSelectedClipsAsDrummerContext();
+    }
 
     dotCount_ = 0;
     startTimer(400);  // Animate dots every 400ms
 
-    requestThread_ = std::make_unique<RequestThread>(*this, resolvedText, std::move(midiContext),
-                                                     std::move(drummerContext));
+    requestThread_ = std::make_unique<RequestThread>(*this, std::move(request));
     requestThread_->startThread();
 }
 
@@ -1555,6 +1422,7 @@ void AIChatConsoleContent::cancelRequest() {
     stopTimer();
     processing_ = false;
     chatHistory_.setActivity({});
+    updateCard();
 
     appendToChat("[cancelled]\n");
     inputBox_->setEnabled(true);
@@ -1848,9 +1716,12 @@ void AIChatConsoleContent::resized() {
     contextLabel_.setBounds(chip.withTrimmedRight(4));
     hintsBounds_ = controls.withTrimmedLeft(12);
 
-    if (proposalControls_.isVisible())
-        proposalControls_.setBounds(
-            bounds.removeFromBottom(proposalControls_.getIdealHeight()).reduced(12, 0));
+    if (setupLine_.isVisible()) {
+        const int width = bounds.getWidth() - 24;
+        bounds.removeFromBottom(8);
+        setupLine_.setBounds(
+            bounds.removeFromBottom(setupLine_.getIdealHeight(width)).reduced(12, 0));
+    }
 
     bounds.removeFromBottom(10);
     chatHistory_.setBounds(bounds);
@@ -1888,6 +1759,7 @@ void AIChatConsoleContent::resetForProjectBoundary() {
     conversation_.clearAll();
     agentFollowUp_ = {};
     setActiveAgent({});
+    forgetChat();
     clearMidiContext();
 
     // Cancel any in-flight request
@@ -2432,7 +2304,16 @@ void AIChatConsoleContent::updateContextBar() {
 void AIChatConsoleContent::updateConfigStatus() {
     auto& config = magda::Config::getInstance();
     auto preset = config.getAIPreset();
-    auto musicCfg = config.getAgentLLMConfig(magda::role::MUSIC);
+    const auto state = magda::chatModelState();
+    const bool chatReady = state == magda::ChatModelState::Ready;
+    const auto shownCfg =
+        config.getAgentLLMConfig(chatReady ? magda::role::CHAT : magda::role::MUSIC);
+    setupLine_.setVisible(state == magda::ChatModelState::NotSetUp);
+    chatHistory_.setEmptyHint(
+        state == magda::ChatModelState::CommandsOnly
+            ? "Describe what you want to hear. MAGDA writes clips, edits selections and arranges "
+              "on the target track."
+            : tr("ai_chat.hint"));
 
     juce::String status;
 
@@ -2445,21 +2326,21 @@ void AIChatConsoleContent::updateConfigStatus() {
             status = status.substring(0, 1).toUpperCase() + status.substring(1);
     }
 
-    if (preset == magda::preset::ADVANCED) {
+    if (preset == magda::preset::ADVANCED && !chatReady) {
         // Per-agent config: each surface selects its workflow directly.
         status += juce::String::fromUTF8(" \xc2\xb7 per-agent");
     } else if (preset == magda::preset::LOCAL_SERVER) {
         auto serverModel = config.getLocalServerModel();
         status += juce::String::fromUTF8(" \xc2\xb7 ") +
                   (serverModel.empty() ? juce::String("No model") : juce::String(serverModel));
-    } else if (musicCfg.model.empty()) {
+    } else if (shownCfg.model.empty()) {
         status += juce::String::fromUTF8(" \xc2\xb7 Embedded");
     } else {
-        status += juce::String::fromUTF8(" \xc2\xb7 ") + juce::String(musicCfg.model);
+        status += juce::String::fromUTF8(" \xc2\xb7 ") + juce::String(shownCfg.model);
     }
 
     // If embedded local provider, show model status + toggle button
-    if (isLocalPreset() && serverToggleButton_) {
+    if (state == magda::ChatModelState::CommandsOnly && isLocalPreset() && serverToggleButton_) {
         auto& mgr = magda::LlamaModelManager::getInstance();
         if (mgr.isLoaded()) {
             auto modelName = juce::File(mgr.getLoadedModelPath()).getFileName();
@@ -2488,6 +2369,8 @@ void AIChatConsoleContent::updateConfigStatus() {
                                      ActiveTheme::getSecondaryTextColour());
     }
 
+    if (state == magda::ChatModelState::NotSetUp)
+        status = tr("ai_chat.setup.status");
     configStatusLabel_.setText(status, juce::dontSendNotification);
     resized();
 }

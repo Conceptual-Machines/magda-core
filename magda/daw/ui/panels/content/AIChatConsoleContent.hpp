@@ -21,6 +21,7 @@
 #include "../../../../agents/mixing_agent.hpp"
 #include "../../../../agents/user_agents.hpp"
 #include "../../../core/Config.hpp"
+#include "../../../core/ConsoleRouting.hpp"
 #include "../../../core/MixAnalysisService.hpp"
 #include "../../../core/PluginPreferences.hpp"
 #include "../../../core/SelectionManager.hpp"
@@ -29,6 +30,8 @@
 #include "../../../project/ProjectManager.hpp"
 #include "../../code/ChatPromptTokeniser.hpp"
 #include "../../components/common/ProposalControls.hpp"
+#include "ChatSetupLine.hpp"
+#include "ConsoleAgentRun.hpp"
 #include "ConsoleTranscript.hpp"
 #include "PanelContent.hpp"
 #include "SlashCommands.hpp"
@@ -113,21 +116,30 @@ class AIChatConsoleContent : public PanelContent,
     void chainNodeSelectionChanged(const magda::ChainNodePath& path) override;
 
   private:
+    /** @brief One message, with what was read from the app when it was sent. */
+    struct Request {
+        juce::String message;
+        magda::AgentSurfaceDecision surface;
+        juce::String midiContext{};
+        juce::String drummerContext{};
+        std::optional<ChatRequest> chat{};  ///< Empty when the console takes commands only.
+    };
+
     // Background thread for AI requests
     class RequestThread : public juce::Thread {
       public:
-        RequestThread(AIChatConsoleContent& owner, juce::String message, juce::String midiContext,
-                      juce::String drummerContext);
+        RequestThread(AIChatConsoleContent& owner, Request request);
         void run() override;
 
       private:
         AIChatConsoleContent& owner_;
-        juce::String message_;
-        juce::String midiContext_;
-        juce::String drummerContext_;
+        Request request_;
     };
 
     void sendMessage(const juce::String& text);
+    magda::AgentSurfaceDecision surfaceFor(const juce::String& message) const;
+    void finishReply(int anchor, const juce::String& text);
+    void finishChat(ChatReply reply, const juce::String& message, int anchor);
     void cancelRequest();
     void resetForProjectBoundary();
     void restoreSendIcon();
@@ -187,7 +199,23 @@ class AIChatConsoleContent : public PanelContent,
         void paint(juce::Graphics& g) override;
     };
     ContextLabel contextLabel_;
-    ProposalControls proposalControls_;  ///< shown while an agent proposal is staged (#3488)
+    ProposalControls proposalControls_;  ///< the preview card, under the log (#3488, #3927)
+    ChatSetupLine setupLine_;
+    void updateCard();
+
+    /** @brief Edits of the chat that wait for their card while another client's one shows. */
+    struct HeldCard {
+        juce::String name;
+        juce::var steps;
+        magda::remote::RequestContext client;
+    };
+    std::optional<HeldCard> heldCard_;
+    std::uint64_t chatCardId_ = 0;
+    juce::String chatCardNote_;  ///< what the assistant is told about its last card
+    ::llm::Conversation chatConversation_;
+    void showChatCard(HeldCard card, bool applyNow);
+    void cardSettled(const magda::remote::ProposalOutcome& outcome);
+    void forgetChat();
     // Track whose colour fills the chip's square; invalid for multi-track targets.
     magda::TrackId contextTrackId_ = magda::INVALID_TRACK_ID;
     juce::DrawableButton sendButton_{"send", juce::DrawableButton::ImageFitted};

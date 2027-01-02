@@ -20,6 +20,14 @@ namespace remote::handlers {
 HandlerResult batchApply(MagdaApi&, const juce::var&, const RequestContext&);
 /// The batch checks run before any step, for steps that will run later (#3488).
 std::optional<Error> checkBatchSteps(const juce::var& steps, const RequestContext& context);
+/** @brief checkBatchSteps for steps that may name any edit, batch or not (#3927). */
+std::optional<Error> checkEditSteps(const juce::var& steps, const RequestContext& context);
+/**
+ * @brief @p params with each `{"$ref": "N.field"}` replaced from the earlier steps' @p results.
+ * @param missing Set to the reference that has no value, if one has none.
+ */
+juce::var resolveStepReferences(const juce::var& params, const std::vector<juce::var>& results,
+                                juce::String& missing);
 
 /// Every parameter for a client granted all-params, else those selected for agents (#3623).
 ParameterAccess parameterAccess(const RequestContext& context);
